@@ -2,7 +2,8 @@
 # Runs every test on an iPhone simulator. Results, converted files and screenshots go to /tmp/results.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-. scripts/newest-xcode.sh
+# Intel Macs couldn't start the iOS 26 simulator, so they test on iOS 18 with their default Xcode.
+if [ "$(uname -m)" = arm64 ]; then . scripts/newest-xcode.sh; else xcodebuild -version; fi
 mkdir -p /tmp/results build
 
 # Samples only a Mac can make.
@@ -10,20 +11,25 @@ STAGE=$(mktemp -d); mkdir "$STAGE/root"; echo "Hello from a disk image" > "$STAG
 hdiutil create -quiet -srcfolder "$STAGE/root" -volname Hello -format UDZO "$STAGE/disk.dmg" && cp "$STAGE/disk.dmg" Tests/Fixtures/
 pkgbuild --quiet --root "$STAGE/root" --identifier com.example.hello --version 1 "$STAGE/installer.pkg" && cp "$STAGE/installer.pkg" Tests/Fixtures/
 
-DEVICE=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys, re
-found = [(tuple(map(int, re.findall(r"\d+", runtime)[-2:])), d["name"], d["udid"])
-         for runtime, devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime
+SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
+# The newest iPhone whose iOS this Xcode knows.
+DEVICE=$(xcrun simctl list devices available -j | SDK_VERSION=$SDK_VERSION python3 -c '
+import json, os, re, sys
+numbers = lambda text: tuple(map(int, re.findall(r"\d+", text)))
+newest = numbers(os.environ["SDK_VERSION"])[:2]
+found = [(numbers(runtime.split("iOS-")[1])[:2], numbers(d["name"]), d["name"], d["udid"])
+         for runtime, devices in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime
          for d in devices if re.fullmatch(r"iPhone \d+( Pro)?", d["name"])]
-print(max(found)[2])')
-echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE")"
+print(max(f for f in found if f[0] <= newest)[3])')
+echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE"), SDK $SDK_VERSION"
 xcrun simctl boot "$DEVICE" 2>/dev/null
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \
-  ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
+  ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
 status=$?
 grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
+if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
 for shot in /tmp/results/screens/*.png; do
   [ -f "$shot" ] || continue
