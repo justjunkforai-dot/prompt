@@ -1,0 +1,29 @@
+name: AnyFile iOS app
+on:
+  push:
+    paths: ['AnyFile/**', '.github/workflows/anyfile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: anyfile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  engines:
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iphoneos, iphonesimulator]
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: AnyFile/build/deps/${{ matrix.platform }}
+          key: engines-${{ matrix.platform }}-${{ hashFiles('AnyFile/scripts/build-deps.sh', 'AnyFile/scripts/patch-fftools.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          which pkg-config || brew install pkgconf
+          AnyFile/scripts/build-deps.sh ${{ matrix.platform }}
