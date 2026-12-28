@@ -31,7 +31,8 @@ struct GlassSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.glassEffect((interactive ? .regular.interactive() : .regular).tint(smoked ? .black.opacity(0.62) : nil), in: shape)
+            let base: Glass = interactive ? Glass.regular.interactive() : Glass.regular
+            content.glassEffect(smoked ? base.tint(Color.black.opacity(0.62)) : base, in: shape)
         } else { frosted(content, shape) }
         #else
         frosted(content, shape)
