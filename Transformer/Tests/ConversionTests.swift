@@ -241,6 +241,41 @@ final class ConversionTests: XCTestCase {
         _ = try await makeSound()
     }
 
+    /// Guards against a miscompiled scaler or colour converter: files that open fine but look wrong.
+    func testColoursSurvive() async throws {
+        let colours: [UIColor] = [.init(red: 0.8, green: 0.1, blue: 0.1, alpha: 1), .init(red: 0.1, green: 0.7, blue: 0.2, alpha: 1), .init(red: 0.1, green: 0.2, blue: 0.8, alpha: 1), .init(white: 0.9, alpha: 1)]
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 402, height: 302), format: format).image { c in
+            for (i, colour) in colours.enumerated() { colour.setFill(); c.fill(CGRect(x: i % 2 * 201, y: i / 2 * 151, width: 201, height: 151)) }
+        }
+        let png = try Paths.temporary().appendingPathComponent("quarters.png")
+        try XCTUnwrap(picture.pngData()).write(to: png)
+
+        func quarters(_ url: URL) async throws -> [[Int]] {
+            let image = try await Images.load(url)[0]
+            let small = try XCTUnwrap(Images.draw(4, 4, true) { $0.interpolationQuality = .none; $0.draw(image, in: CGRect(x: 0, y: 0, width: 4, height: 4)) })
+            let bytes = try XCTUnwrap(small.dataProvider?.data as Data?)
+            return [(0, 0), (3, 0), (0, 3), (3, 3)].map { x, y in (0..<3).map { Int(bytes[y * small.bytesPerRow + x * 4 + $0]) } }
+        }
+        let expected = try await quarters(png)
+        func compare(_ url: URL, _ name: String) async throws {
+            for (got, want) in zip(try await quarters(url), expected) {
+                for (g, w) in zip(got, want) where abs(g - w) > 45 { XCTFail("\(name): colours changed, \(got) instead of \(want)"); return }
+            }
+        }
+        for ext in Images.targets where !["pbm", "pgm", "xbm", "wbmp", "fits", "exr", "hdr", "pfm", "phm", "ico", "icns"].contains(ext) {
+            let made = try await Converter.convert(png, kind: .image, to: ext, group: "Pictures", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+            try await compare(made[0], ext)
+        }
+        for ext in ["mp4", "mov", "webm", "avi", "wmv", "mpg", "3gp", "gif"] {
+            let folder = try Paths.temporary(), video = folder.appendingPathComponent("v." + ext), frame = folder.appendingPathComponent("f.png")
+            try await Media.imageToVideo(png, animated: false, to: video, ext: ext, quality: .best, progress: { _ in })
+            try await Media.poster(video, to: frame)
+            try await compare(frame, ext)
+        }
+    }
+
     func testCombinesIntoOnePDF() async throws {
         let out = try Paths.temporary().appendingPathComponent("all.pdf")
         try await Converter.combine([try await makePhoto(), try fixture("sample.pdf"), try fixture("sample.md")], to: out) { _ in }

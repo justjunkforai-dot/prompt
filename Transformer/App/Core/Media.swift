@@ -131,9 +131,10 @@ enum Media {
         case "swf": try await run(inputs + ["-c:v", "flv", "-q:v", q] + mp3)
         case "nut": try await run(inputs + ["-c:v", "mpeg4", "-q:v", q] + mp3)
         case "rm":
-            try await run(inputs + ["-c:v", "rv20", "-q:v", "7", "-c:a", "ac3", "-ar", "44100", "-ac", "2"])
+            try await run(inputs + ["-c:v", "rv20", "-q:v", "7", "-c:a", "ac3", "-ar", "44100", "-ac", "2", "-b:a", "128k"])
         case "dv":
-            try await run(inputs + ["-r", "25", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"])
+            // DV rejects a file whose sound ends a moment before its picture, so pad it.
+            try await run(inputs + ["-r", "25", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-af", "apad=pad_dur=0.5"])
         case "amv":
             try await run(inputs + ["-r", "30", "-c:v", "amv", "-c:a", "adpcm_ima_amv", "-ar", "22050", "-ac", "1", "-block_size", "735", "-strict", "-1"])
         case "y4m": try await run(inputs)

@@ -1,0 +1,41 @@
+# Transformer
+
+An iPhone app that opens, unpacks and converts files. Everything happens on the phone: no account, no uploads, no ads.
+
+## Install it on your iPhone
+
+You need the `Transformer.ipa` file and a computer (Windows or Mac) once.
+
+1. **Get the file.** On GitHub open **Actions**, choose the latest green *Transformer iOS app* run, and download **Transformer-ipa** at the bottom. Unzip it to get `Transformer.ipa`.
+2. **Install [Sideloadly](https://sideloadly.io)** on the computer and connect the iPhone with a cable. On Windows, also install iTunes from Apple's website (not the Microsoft Store version).
+3. **Drag `Transformer.ipa` into Sideloadly**, enter your Apple ID and press **Start**.
+4. On the iPhone: **Settings → General → VPN & Device Management**, tap your Apple ID, **Trust**.
+5. **Settings → Privacy & Security → Developer Mode**: turn it on and restart when asked.
+
+With a free Apple ID, Apple makes the app expire after **7 days**. Your files stay; repeat step 3, or let Sideloadly refresh it automatically over Wi-Fi. A paid Apple Developer account ($99 a year) makes that a year.
+
+Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen`, open `Transformer.xcodeproj`, choose your team and press Run.
+
+## What it handles
+
+| Kind | Opens | Converts to |
+|---|---|---|
+| Archives and disk images | zip, 7z, rar, tar, gz, bz2, xz, zst, lz, iso, dmg, img, wim, vhd, vmdk, qcow2, cab, msi, exe, deb, rpm, pkg, apk, ipa, jar, cbz, cbr, arj, lzh, chm, squashfs… including passwords and multi-part files | 24 archive formats, with passwords for zip and 7z |
+| Pictures | jpg, png, heic, webp, avif, gif, tiff, svg, psd, ico, camera raw, jp2, tga, exr, hdr, jxl… | 30+ picture formats, PDF, Word, PowerPoint, text (reads the words in the picture), video |
+| Video | mp4, mov, mkv, webm, avi, wmv, flv, mpg, vob, ts, 3gp, rm… | 24 video formats, GIF, WebP, any audio format, still pictures |
+| Audio | mp3, m4a, wav, flac, ogg, opus, wma, ac3, dts, ape, amr… | 29 audio formats, video with a sound wave |
+| Documents | docx, doc, pdf, rtf, odt, html, md, epub, mobi, fb2, pptx, ppt, odp, pages, key, txt, code… | pdf, docx, rtf, txt, html, md, epub, odt, fb2, tex, pptx, pictures, read aloud as audio |
+| Tables and data | xlsx, xls, ods, csv, tsv, numbers, sqlite, json, yaml, xml, plist | each other, SQL, PDF, Word, pictures |
+| Subtitles, 3D, fonts | srt, vtt, ass; obj, stl, ply, usdz; ttf, otf | each other; pictures; sample sheets |
+| Anything else | shown as text or bytes | any archive, base64, hex, readable text |
+
+### What it can't do
+
+- Create `.rar` (only WinRAR's makers can), or invent content that isn't there: a song can't become a spreadsheet.
+- Open copy-protected books, music or films.
+- Keep a PDF's exact layout when turning it into Word: the text comes across, the design doesn't. PowerPoint made from a PDF has one picture per slide.
+- `svg` output wraps the picture; it doesn't trace it into shapes.
+
+## How it's built
+
+SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.

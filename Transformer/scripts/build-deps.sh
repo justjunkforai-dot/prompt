@@ -39,7 +39,7 @@ case $PLATFORM in
   linux)
     export CC=gcc CXX=g++ AR=ar RANLIB=ranlib STRIP=strip
     FLAGS="-O2 -fPIC"; HOST=(); VPX=(--target=x86_64-linux-gcc)
-    FF=(--disable-x86asm) ;;
+    FF=() ;;  # needs nasm: without it FFmpeg's x86 scaler produces garbage
   iphoneos|iphonesimulator)
     SDK=$(xcrun --sdk "$PLATFORM" --show-sdk-path)
     SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
