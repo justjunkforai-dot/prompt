@@ -246,11 +246,18 @@ enum Archive {
         var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
         if let only { arguments += only.sorted() }
         let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel)
-        // Links could point outside the folder, so none are kept.
-        let fm = FileManager.default
-        for case let item as URL in fm.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey]) ?? .init()
-        where (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { try? fm.removeItem(at: item) }
+        removeLinks(in: folder)
         guard status <= 1 else { throw reason(log(logFile), password: password) }
+    }
+
+    /// Links could point outside the folder, so none are kept.
+    private static func removeLinks(in folder: URL) {
+        let fm = FileManager.default
+        guard let items = fm.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return }
+        for case let item as URL in items {
+            let values = try? item.resourceValues(forKeys: [.isSymbolicLinkKey])
+            if values?.isSymbolicLink == true { try? fm.removeItem(at: item) }
+        }
     }
 
     private static func create7z(_ url: URL, from items: [URL], type: String, password: String?) async throws {

@@ -86,8 +86,8 @@ struct PreviewView: View {
         case .video, .audio:
             if try await AVURLAsset(url: url).load(.isPlayable) { return .video(url) }
             // mkv, avi, flac-in-ogg…: make a quick playable copy.
-            let info = Media.probe(url)
-            let isVideo = info.map { $0.has_video != 0 } ?? (kind == .video)
+            var isVideo = kind == .video
+            if let info = Media.probe(url) { isVideo = info.has_video != 0 }
             let copy = try Paths.temporary().appendingPathComponent("preview." + (isVideo ? "mp4" : "m4a"))
             try await Media.convert(url, to: copy, ext: copy.pathExtension, quality: .balanced, progress: { _ in })
             return .video(copy)

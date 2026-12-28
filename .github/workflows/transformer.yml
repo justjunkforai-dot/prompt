@@ -6,52 +6,55 @@ on:
 permissions:
   contents: read
 jobs:
-  # Finds Swift mistakes in a couple of minutes, without waiting for the engines.
-  typecheck:
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: ls -d /Applications/Xcode*.app; xcrun simctl list runtimes
-      - run: Transformer/scripts/typecheck.sh
-
-  engines:
+  ipa:
     runs-on: macos-15
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [iphoneos, iphonesimulator]
     steps:
       - uses: actions/checkout@v4
       - id: cache
         uses: actions/cache/restore@v4
         with:
-          path: Transformer/build/deps/${{ matrix.platform }}
-          key: engines3-${{ matrix.platform }}-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
-          restore-keys: engines3-${{ matrix.platform }}-
+          path: Transformer/build/deps/iphoneos
+          key: engines3-iphoneos-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
+          restore-keys: engines3-iphoneos-
       - id: build
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           which pkg-config || brew install pkgconf
-          Transformer/scripts/build-deps.sh ${{ matrix.platform }}
+          Transformer/scripts/build-deps.sh iphoneos
       - if: always() && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: Transformer/build/deps/${{ matrix.platform }}
-          key: engines3-${{ matrix.platform }}-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
+          path: Transformer/build/deps/iphoneos
+          key: engines3-iphoneos-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
+      - run: brew install xcodegen
+      - run: Transformer/scripts/make-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transformer-ipa
+          path: Transformer/build/Transformer.ipa
 
   test:
-    needs: engines
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - id: cache
+        uses: actions/cache/restore@v4
         with:
           path: Transformer/build/deps/iphonesimulator
           key: engines3-iphonesimulator-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
-          fail-on-cache-miss: true
+          restore-keys: engines3-iphonesimulator-
+      - id: build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          which pkg-config || brew install pkgconf
+          Transformer/scripts/build-deps.sh iphonesimulator
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Transformer/build/deps/iphonesimulator
+          key: engines3-iphonesimulator-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
       - run: brew install xcodegen
       - run: Transformer/scripts/test.sh
       - if: always()
@@ -59,21 +62,3 @@ jobs:
         with:
           name: test-results
           path: /tmp/results
-
-  ipa:
-    needs: engines
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with:
-          path: Transformer/build/deps/iphoneos
-          key: engines3-iphoneos-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
-          fail-on-cache-miss: true
-      - run: brew install xcodegen
-      - run: Transformer/scripts/make-ipa.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Transformer-ipa
-          path: Transformer/build/Transformer.ipa
