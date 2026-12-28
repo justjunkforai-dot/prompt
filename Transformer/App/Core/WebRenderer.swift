@@ -48,27 +48,31 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
     }
 
     private final class Printer: UIPrintPageRenderer {
-        let page: CGRect
-        init(page: CGRect) { self.page = page; super.init() }
+        let page: CGRect, margin: CGFloat
+        init(page: CGRect, margin: CGFloat) { self.page = page; self.margin = margin; super.init() }
         override var paperRect: CGRect { page }
-        override var printableRect: CGRect { page.insetBy(dx: 28, dy: 28) }
+        override var printableRect: CGRect { page.insetBy(dx: margin, dy: margin) }
     }
 
     private func print(landscape: Bool) throws -> Data {
-        let a4 = landscape ? CGRect(x: 0, y: 0, width: 841.8, height: 595.2) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
-        let printer = Printer(page: a4)
+        try print(on: landscape ? CGRect(x: 0, y: 0, width: 841.8, height: 595.2) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8), margin: 28)
+    }
+
+    private func print(on page: CGRect, margin: CGFloat, limit: Int = .max) throws -> Data {
+        let printer = Printer(page: page, margin: margin)
         printer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, nil)
-        defer { UIGraphicsEndPDFContext() }
-        let pages = printer.numberOfPages
-        guard pages > 0 else { throw AppError.message("This document couldn't be drawn.") }
+        UIGraphicsBeginPDFContextToData(data, page, nil)
+        let pages = min(limit, printer.numberOfPages)
         printer.prepare(forDrawingPages: NSRange(location: 0, length: pages))
         for i in 0..<pages {
             UIGraphicsBeginPDFPage()
-            printer.drawPage(at: i, in: a4)
+            printer.drawPage(at: i, in: page)
         }
-        return data as Data
+        // The file is only complete once the context is closed, so this must come before reading `data`.
+        UIGraphicsEndPDFContext()
+        guard pages > 0 else { throw AppError.message("This document couldn't be drawn.") }
+        return Data(referencing: data)
     }
 
     static func pdf(file: URL, landscape: Bool = false) async throws -> Data {
@@ -111,10 +115,11 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         (w, h) = ((w * scale).rounded(.up), (h * scale).rounded(.up))
         let r = await WebRenderer(width: w)
         r.web.frame.size.height = h
-        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
+        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h - 1)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
         try await r.load { $0.loadHTMLString(html, baseURL: nil) }
-        let configuration = WKPDFConfiguration()
-        configuration.rect = CGRect(x: 0, y: 0, width: w, height: h)
-        return try await r.web.pdf(configuration: configuration)
+        // Printed rather than captured: capturing left out whatever lay below the first part of the drawing.
+        let drawing = try r.print(on: CGRect(x: 0, y: 0, width: w, height: h), margin: 0, limit: 1)
+        withExtendedLifetime(r) {}
+        return drawing
     }
 }

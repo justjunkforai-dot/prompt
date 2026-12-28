@@ -29,7 +29,9 @@ enum Images {
         if let images = decode(url), !images.isEmpty { return images }
         // Not something iOS knows: let FFmpeg try.
         let png = try Paths.temporary().appendingPathComponent("image.png")
-        do { try await Media.ffmpeg(["-i", url.path, "-frames:v", "1", "-update", "1", png.path]) }
+        // FFmpeg labels DPX as linear light, which would make ordinary pictures look washed out.
+        let colour = url.pathExtension.lowercased() == "dpx" ? ["-vf", "setparams=color_trc=iec61966-2-1"] : []
+        do { try await Media.ffmpeg(["-i", url.path] + colour + ["-frames:v", "1", "-update", "1", png.path]) }
         catch is CancellationError { throw CancellationError() }
         catch { throw AppError.message("This picture couldn't be read. It may be damaged.") }
         guard let images = decode(png), !images.isEmpty else { throw AppError.message("This picture couldn't be read. It may be damaged.") }

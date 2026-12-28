@@ -11,6 +11,15 @@ final class ScreenTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
     }
 
+    /// On failure, shows what was really on screen.
+    override func tearDown() {
+        if (testRun?.failureCount ?? 0) > 0 {
+            snap("failed-" + name.filter(\.isLetter))
+            print("SCREEN-TREE\n" + app.debugDescription.prefix(6000))
+        }
+        super.tearDown()
+    }
+
     func testWalkthrough() throws {
         continueAfterFailure = false
         app.launchArguments = ["-empty"]
@@ -21,7 +30,7 @@ final class ScreenTests: XCTestCase {
 
         app.launchArguments = ["-samples"]
         app.launch()
-        let word = app.staticTexts["Report.docx"]
+        let word = app.buttons["Report.docx"].firstMatch
         XCTAssert(word.waitForExistence(timeout: 20))
         sleep(4)
         snap("2-files")
@@ -44,7 +53,7 @@ final class ScreenTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         sleep(1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.staticTexts["Holiday.zip"].tap()
+        app.buttons["Holiday.zip"].firstMatch.tap()
         XCTAssert(app.buttons["Extract"].waitForExistence(timeout: 20))
         sleep(1)
         snap("7-archive")
@@ -52,7 +61,7 @@ final class ScreenTests: XCTestCase {
         sleep(3)
         snap("8-extracted")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.staticTexts["Photo.jpg"].tap()
+        app.buttons["Photo.jpg"].firstMatch.tap()
         XCTAssert(app.buttons["Convert"].waitForExistence(timeout: 20))
         app.buttons["Convert"].tap()
         XCTAssert(app.buttons["png"].waitForExistence(timeout: 20))
@@ -66,8 +75,8 @@ final class ScreenTests: XCTestCase {
         continueAfterFailure = false
         app.launchArguments = ["-samples"]
         app.launch()
-        XCTAssert(app.staticTexts["Holiday.zip"].waitForExistence(timeout: 20))
-        app.staticTexts["Holiday.zip"].tap()
+        XCTAssert(app.buttons["Holiday.zip"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Holiday.zip"].firstMatch.tap()
         XCTAssert(app.staticTexts["itinerary.txt"].waitForExistence(timeout: 20))
         app.staticTexts["itinerary.txt"].tap()
         XCTAssert(app.buttons["Done"].waitForExistence(timeout: 20), "the file should open without extracting")
@@ -76,18 +85,18 @@ final class ScreenTests: XCTestCase {
         app.buttons["Done"].tap()
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssert(app.staticTexts["Notes.txt"].waitForExistence(timeout: 10))
-        app.staticTexts["Notes.txt"].press(forDuration: 1.2)
+        XCTAssert(app.buttons["Notes.txt"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Notes.txt"].firstMatch.press(forDuration: 1.2)
         XCTAssert(app.buttons["Move…"].waitForExistence(timeout: 10))
         snap("11-menu")
         app.buttons["Move…"].tap()
         XCTAssert(app.navigationBars.buttons["Cancel"].waitForExistence(timeout: 10))
         sleep(1)
         snap("12-move")
+        app.buttons["to Projects"].tap()
+        XCTAssert(app.buttons["Notes.txt"].firstMatch.waitToVanish(timeout: 10), "the file should have left this folder")
         app.buttons["Projects"].firstMatch.tap()
-        XCTAssert(app.staticTexts["Notes.txt"].waitToVanish(timeout: 10), "the file should have left this folder")
-        app.staticTexts["Projects"].tap()
-        XCTAssert(app.staticTexts["Notes.txt"].waitForExistence(timeout: 10), "the file should be in the new folder")
+        XCTAssert(app.buttons["Notes.txt"].firstMatch.waitForExistence(timeout: 10), "the file should be in the new folder")
     }
 }
 

@@ -25,6 +25,7 @@ struct MoveView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(TileButton())
+                        .accessibilityIdentifier("to " + folder.url.lastPathComponent)
                     }
                     if folders.count == 1 {
                         Text("Make folders with ••• → New folder.").font(.footnote).foregroundStyle(.secondary).padding(.top, 12)

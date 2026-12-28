@@ -257,6 +257,9 @@ enum Archive {
             out.append(Entry(id: out.count, path: String(path), size: Int64(fields["Size"] ?? "") ?? -1,
                              isFolder: fields["Folder"] == "+" || attributes.lowercased().hasPrefix("d"), isEncrypted: fields["Encrypted"] == "+"))
         }
+        if out.isEmpty, !output.allSatisfy(\.isWhitespace) {
+            throw AppError.message("The contents of this archive couldn't be listed: \(output.prefix(300))")
+        }
         return out
     }
 

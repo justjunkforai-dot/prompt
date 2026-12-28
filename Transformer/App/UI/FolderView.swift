@@ -103,8 +103,19 @@ struct FolderView: View {
     }
 
     private var list: some View {
-        List(shown, selection: $selection) { item in
-            NavigationLink(value: item.url) { FileRow(item: item) }
+        List(shown, selection: editMode.isEditing ? $selection : nil) { item in
+            // Plain buttons, not navigation links: in a list with selection, taps on links didn't always arrive.
+            Button { if !editMode.isEditing { library.path.append(item.url) } } label: {
+                HStack {
+                    FileRow(item: item)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+                .buttonStyle(.plain)
+                .allowsHitTesting(!editMode.isEditing)
+                .accessibilityIdentifier(item.url.lastPathComponent)
                 .padding(.horizontal, 14).padding(.vertical, 6).pane(18)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))

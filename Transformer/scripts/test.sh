@@ -29,7 +29,8 @@ export TEST_RUNNER_RESULTS=/tmp/results
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \
   ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
 status=$?
-grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
+grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|has crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
+sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
 for shot in /tmp/results/screens/*.png; do

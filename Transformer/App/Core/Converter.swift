@@ -77,14 +77,17 @@ enum Converter {
                 if try await Archive.extract(url, to: contents, password: options.password, progress: { progress($0 / 2) }) != nil { throw damaged }
                 let items = try FileManager.default.contentsOfDirectory(at: contents, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }
                 guard !items.isEmpty else { throw AppError.message("This archive is empty.") }
-                try await Archive.create(output, from: items, format: format, password: options.newPassword) { progress(0.5 + $0 / 2) }
+                // "gz" and friends hold one file; for more, tar.gz is what people mean.
+                let bundle = Archive.singleFile.contains(format) && (items.count > 1 || FileKind.quick(items[0]) == .folder)
+                let target = bundle ? folder.appendingPathComponent("\(name).tar.\(format)") : output
+                try await Archive.create(target, from: items, format: bundle ? "tar." + format : format, password: options.newPassword) { progress(0.5 + $0 / 2) }
+                return [target]
             } else {
                 // "photo.jpg.gz" is how single-file formats remember the original name.
                 let target = Archive.singleFile.contains(format) ? folder.appendingPathComponent("\(url.lastPathComponent).\(format)") : output
                 try await Archive.create(target, from: [url], format: format, password: options.newPassword, progress: progress)
                 return [target]
             }
-            return [output]
         case "Raw bytes as text":
             try dump(url, hex: format == "hex", to: output, progress: progress)
             return [output]
