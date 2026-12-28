@@ -224,7 +224,8 @@ final class ConversionTests: XCTestCase {
         for i in 1...4 { try Data((0..<200_000).map { _ in UInt8.random(in: 0...255, using: &random) }).write(to: folder.appendingPathComponent("\(i).mp4")) }
         let archive = try Paths.temporary().appendingPathComponent("a.zip"), out = try Paths.temporary()
         try await Archive.create(archive, from: [folder], format: "zip")
-        XCTAssertNil(try await Archive.extract(archive, to: Paths.temporary()), "a healthy zip must not be called damaged")
+        let healthy = try await Archive.extract(archive, to: Paths.temporary())
+        XCTAssertNil(healthy, "a healthy zip must not be called damaged")
         var bytes = try Data(contentsOf: archive)
         for i in 300_000..<300_500 { bytes[i] ^= 0x55 }
         try bytes.write(to: archive)
@@ -300,10 +301,11 @@ final class ConversionTests: XCTestCase {
     }
 
     func testWrongExtensionIsSeenThrough() async throws {
-        XCTAssertEqual(FileKind.detect(try await makePhoto().renamed("notes.txt")), .image)
+        let photo = try await makePhoto().renamed("notes.txt"), movie = try await makeVideo().renamed("movie")
+        XCTAssertEqual(FileKind.detect(photo), .image)
         XCTAssertEqual(FileKind.detect(try fixture("sample.pdf").renamed("noext")), .pdf)
         XCTAssertEqual(FileKind.detect(try fixture("rar4.rar").renamed("thing.dat")), .archive)
-        XCTAssertEqual(FileKind.detect(try await makeVideo().renamed("movie")), .video)
+        XCTAssertEqual(FileKind.detect(movie), .video)
     }
 
     func testJobsCleanUpAfterThemselves() async throws {
