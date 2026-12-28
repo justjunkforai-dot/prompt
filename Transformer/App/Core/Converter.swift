@@ -1,4 +1,5 @@
 import AVFoundation
+import Metal
 import ModelIO
 import PDFKit
 import SceneKit.ModelIO
@@ -53,7 +54,8 @@ enum Converter {
         if kind != .archive { out.append(archives) }
         out.append(raw)
         // Turning a file into what it already is would be pointless, except to make it smaller.
-        let own = [url.pathExtension.lowercased()].map { ["jpeg": "jpg", "tif": "tiff", "htm": "html", "yml": "yaml", "markdown": "md"][$0] ?? $0 }[0]
+        let ext = url.pathExtension.lowercased()
+        let own = ["jpeg": "jpg", "tif": "tiff", "htm": "html", "yml": "yaml", "markdown": "md"][ext] ?? ext
         let keep: Set<FileKind> = [.image, .video, .audio]
         return out.map { TargetGroup(title: $0.title, formats: $0.formats.filter { keep.contains(kind) || $0 != own }) }.filter { !$0.formats.isEmpty }
     }
@@ -139,7 +141,10 @@ enum Converter {
         case .archive:
             return [try await fromArchive(url, name: name, to: output, format: format, options: options, progress: progress)]
         case .table, .data:
-            if let sheets = try await sheets(url, kind: kind), (Tables.targets.contains(format) && kind == .table) || ["xlsx", "csv", "tsv", "ods", "sql"].contains(format) {
+            // Checked before reading: a JSON file with a typo should still become a PDF.
+            let tabular = ["xlsx", "csv", "tsv", "ods", "sql"].contains(format) || (kind == .table && Tables.targets.contains(format))
+            if tabular {
+                guard let sheets = try await Self.sheets(url, kind: kind) else { throw AppError.message("This file has no list of records in it, so it can't become a table.") }
                 switch format {
                 case "xml", "yaml":
                     let value: Any = Dictionary(sheets.map { ($0.name, ["row": Tables.records($0)] as Any) }, uniquingKeysWith: { a, _ in a })
@@ -404,11 +409,12 @@ enum Converter {
         if asset.count == 0, let scene = try? SCNScene(url: url) { asset = MDLAsset(scnScene: scene) }
         guard asset.count > 0 else { throw AppError.message("This 3D model couldn't be read.") }
         if ["png", "jpg", "webp"].contains(format) {
+            let loaded = asset
             let image = try await MainActor.run { () throws -> CGImage in
                 guard let device = MTLCreateSystemDefaultDevice() else { throw AppError.message("3D drawing isn't available on this device.") }
-                asset.loadTextures()
-                let renderer = SCNRenderer(device: device)
-                renderer.scene = SCNScene(mdlAsset: asset)
+                loaded.loadTextures()
+                let renderer = SCNRenderer(device: device, options: nil)
+                renderer.scene = SCNScene(mdlAsset: loaded)
                 renderer.autoenablesDefaultLighting = true
                 guard let image = renderer.snapshot(atTime: 0, with: CGSize(width: 1600, height: 1600), antialiasingMode: .multisampling4X).cgImage else { throw AppError.message("This 3D model couldn't be drawn.") }
                 return image
@@ -432,14 +438,15 @@ enum Converter {
             for descriptor in fonts {
                 c.beginPage()
                 var y: CGFloat = 40
-                func line(_ s: String, _ font: UIFont) {
+                // Core Text fonts can be used directly; going through UIFont would need the font installed.
+                func line(_ s: String, _ font: Any) {
                     let text = NSAttributedString(string: s, attributes: [.font: font])
                     let size = text.boundingRect(with: CGSize(width: 515, height: 800), options: .usesLineFragmentOrigin, context: nil).size
                     text.draw(with: CGRect(x: 40, y: y, width: 515, height: size.height + 4), options: .usesLineFragmentOrigin, context: nil)
                     y += size.height + 16
                 }
-                let sized = { (s: CGFloat) in CTFontCreateWithFontDescriptor(descriptor, s, nil) as UIFont }
-                line((CTFontCopyFullName(sized(12) as CTFont) as String), .systemFont(ofSize: 13))
+                func sized(_ s: CGFloat) -> CTFont { CTFontCreateWithFontDescriptor(descriptor, s, nil) }
+                line(CTFontCopyFullName(sized(12)) as String, UIFont.systemFont(ofSize: 13))
                 line("Aa Bb Cc", sized(72))
                 line("ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789 !?&@#%()", sized(26))
                 for s: CGFloat in [12, 16, 20, 28, 40] { line("The quick brown fox jumps over the lazy dog", sized(s)) }
@@ -464,7 +471,8 @@ private final class Speaker {
         }
         if !current.isEmpty { pieces.append(current) }
         let language = NSLinguisticTagger.dominantLanguage(for: String(text.prefix(2000)))
-        var file: AVAudioFile?
+        final class Recording { var file: AVAudioFile? }
+        let recording = Recording()
         for (i, piece) in pieces.enumerated() {
             try Task.checkCancellation()
             let utterance = AVSpeechUtterance(string: piece)
@@ -476,13 +484,14 @@ private final class Speaker {
                 synthesizer.write(utterance) { buffer in
                     guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else { return finish(.success(())) }
                     do {
-                        if file == nil { file = try AVAudioFile(forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved) }
-                        try file?.write(from: pcm)
+                        if recording.file == nil { recording.file = try AVAudioFile(forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved) }
+                        try recording.file?.write(from: pcm)
                     } catch { finish(.failure(error)) }
                 }
             }
             progress(Double(i + 1) / Double(pieces.count))
         }
-        guard file != nil else { throw AppError.message("The voice couldn't be recorded.") }
+        guard recording.file != nil else { throw AppError.message("The voice couldn't be recorded.") }
+        recording.file = nil  // closes it
     }
 }

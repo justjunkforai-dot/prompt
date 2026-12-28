@@ -3,10 +3,13 @@ import SwiftUI
 /// The user's files plus the queue of work being done on them.
 @MainActor
 final class Library: ObservableObject {
+    /// @Sendable matters: without it these closures would inherit the main actor and freeze the screen while converting.
+    typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> [URL]
+
     struct Job: Identifiable {
         let id = UUID()
         let title: String
-        let work: (@escaping (Double) -> Void) async throws -> [URL]
+        let work: Work
         let name: String
         var retry: ((String) -> Void)?
     }
@@ -38,7 +41,7 @@ final class Library: ObservableObject {
 
     // MARK: Queue
 
-    private func enqueue(_ title: String, name: String, retry: ((String) -> Void)? = nil, _ work: @escaping (@escaping (Double) -> Void) async throws -> [URL]) {
+    private func enqueue(_ title: String, name: String, retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
         jobs.append(Job(title: title, work: work, name: name, retry: retry))
         if jobs.count == 1 { runNext() }
     }
@@ -52,7 +55,7 @@ final class Library: ObservableObject {
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(background); background = .invalid }
         running = Task {
-            let report: (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
+            let report: @Sendable (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
             do {
                 let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in try await work(report) }.valueCancellingInner()
                 result = made.first

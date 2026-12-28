@@ -21,7 +21,7 @@ struct Backdrop: View {
     }
 }
 
-struct Glass: ViewModifier {
+struct GlassSurface: ViewModifier {
     var radius: CGFloat
     var interactive = false
 
@@ -45,7 +45,7 @@ struct Glass: ViewModifier {
 
 extension View {
     /// Floating controls: real glass.
-    func glass(_ radius: CGFloat = 22, interactive: Bool = false) -> some View { modifier(Glass(radius: radius, interactive: interactive)) }
+    func glass(_ radius: CGFloat = 22, interactive: Bool = false) -> some View { modifier(GlassSurface(radius: radius, interactive: interactive)) }
 
     /// Repeated content (rows, format tiles): a quieter pane, cheap enough for long lists.
     func pane(_ radius: CGFloat = 16, pressed: Bool = false) -> some View {
