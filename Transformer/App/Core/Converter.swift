@@ -74,7 +74,7 @@ enum Converter {
             if kind == .archive {
                 // Unpack, then pack again in the new format.
                 let contents = try Paths.temporary()
-                try await Archive.extract(url, to: contents, password: options.password) { progress($0 / 2) }
+                if try await Archive.extract(url, to: contents, password: options.password, progress: { progress($0 / 2) }) != nil { throw damaged }
                 let items = try FileManager.default.contentsOfDirectory(at: contents, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }
                 guard !items.isEmpty else { throw AppError.message("This archive is empty.") }
                 try await Archive.create(output, from: items, format: format, password: options.newPassword) { progress(0.5 + $0 / 2) }
@@ -384,6 +384,9 @@ enum Converter {
 
     // MARK: Archives, 3D, fonts
 
+    /// Converting would quietly lose files, so it stops instead.
+    private static let damaged = AppError.message("Some files in this archive are damaged. Use Extract to rescue the good ones.")
+
     private static func fromArchive(_ url: URL, name: String, to output: URL, format: String, options: ConvertOptions, progress: @escaping (Double) -> Void) async throws -> URL {
         if ["txt", "csv", "json"].contains(format) {
             let entries = try Archive.list(url)
@@ -392,7 +395,7 @@ enum Converter {
         }
         // Comic books, scans in a zip…
         let contents = try Paths.temporary()
-        try await Archive.extract(url, to: contents, password: options.password) { progress($0 / 2) }
+        if try await Archive.extract(url, to: contents, password: options.password, progress: { progress($0 / 2) }) != nil { throw damaged }
         let files = (FileManager.default.enumerator(at: contents, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
             .filter { FileKind.quick($0) == .image }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         guard !files.isEmpty else { throw AppError.message("There are no pictures inside this archive.") }

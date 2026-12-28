@@ -4,7 +4,12 @@ import SwiftUI
 @MainActor
 final class Library: ObservableObject {
     /// @Sendable matters: without it these closures would inherit the main actor and freeze the screen while converting.
-    typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> [URL]
+    typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Made
+    struct Made {
+        var urls: [URL]
+        /// Something the user should know even though it worked.
+        var note: String?
+    }
 
     struct Job: Identifiable {
         let id = UUID()
@@ -21,6 +26,7 @@ final class Library: ObservableObject {
     @Published var progress = 0.0
     @Published var result: URL?
     @Published var failure: String?
+    @Published var note: String?
     @Published var passwordRequest: PasswordRequest?
     @Published var converting: Selection?
     /// Bumped whenever files change, so open folders reload.
@@ -58,7 +64,8 @@ final class Library: ObservableObject {
             let report: @Sendable (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
             do {
                 let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in try await work(report) }.valueCancellingInner()
-                result = made.first
+                result = made.urls.first
+                note = made.note
             } catch is CancellationError {
             } catch AppError.needsPassword {
                 if let retry = job.retry { passwordRequest = PasswordRequest(name: job.name, retry: retry) } else { failure = AppError.needsPassword.localizedDescription }
@@ -78,7 +85,7 @@ final class Library: ObservableObject {
     func add(_ urls: [URL]) {
         let folder = currentFolder
         enqueue(urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) files", name: "") { _ in
-            try urls.map { url in
+            Made(urls: try urls.map { url in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let target = Paths.unique(url.lastPathComponent, in: folder)
@@ -89,7 +96,7 @@ final class Library: ObservableObject {
                 }
                 if let error = failed ?? inner { throw error }
                 return target
-            }
+            })
         }
     }
 
@@ -104,7 +111,7 @@ final class Library: ObservableObject {
                 let temp = try Paths.temporary()
                 let made = try await Converter.convert(url, kind: FileKind.detect(url), to: format, group: group, options: options, into: temp, progress: progress)
                 try Task.checkCancellation()
-                return try Self.keep(made, name: Paths.stem(name), in: folder)
+                return Made(urls: try Self.keep(made, name: Paths.stem(name), in: folder))
             }
         }
     }
@@ -127,10 +134,10 @@ final class Library: ObservableObject {
         let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
         enqueue("Extracting \(name)", name: name, retry: { [weak self] in self?.extract(url, only: only, password: $0) }) { progress in
             let temp = try Paths.temporary()
-            try await Archive.extract(url, to: temp, password: password, only: only, progress: progress)
+            let damage = try await Archive.extract(url, to: temp, password: password, only: only, progress: progress)
             let items = try FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)
             guard !items.isEmpty else { throw AppError.message("This archive is empty.") }
-            return try Self.keep(items, name: Paths.stem(name), in: folder)
+            return Made(urls: try Self.keep(items, name: Paths.stem(name), in: folder), note: damage?.summary)
         }
     }
 
@@ -141,7 +148,7 @@ final class Library: ObservableObject {
         enqueue("Compressing \(urls.count) items", name: name) { progress in
             let target = try Paths.temporary().appendingPathComponent("\(name).\(format)")
             try await Archive.create(target, from: urls, format: format, password: options.newPassword, progress: progress)
-            return try Self.keep([target], name: name, in: folder)
+            return Made(urls: try Self.keep([target], name: name, in: folder))
         }
     }
 
@@ -150,7 +157,7 @@ final class Library: ObservableObject {
         enqueue("Making one PDF", name: "") { progress in
             let target = try Paths.temporary().appendingPathComponent("Combined.pdf")
             try await Converter.combine(urls, to: target, progress: progress)
-            return try Self.keep([target], name: "Combined", in: first.deletingLastPathComponent())
+            return Made(urls: try Self.keep([target], name: "Combined", in: first.deletingLastPathComponent()))
         }
     }
 

@@ -38,6 +38,9 @@ struct RootView: View {
         .alert("Something went wrong", isPresented: .init(get: { library.failure != nil }, set: { if !$0 { library.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.failure ?? "") }
+        .alert("Partly rescued", isPresented: .init(get: { library.note != nil }, set: { if !$0 { library.note = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(library.note ?? "") }
         .alert("Password needed", isPresented: .init(get: { library.passwordRequest != nil }, set: { if !$0 { library.passwordRequest = nil } })) {
             SecureField("Password", text: $password)
             Button("Open") { [request = library.passwordRequest] in request?.retry(password); password = "" }

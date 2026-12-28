@@ -131,17 +131,34 @@ enum Archive {
         return parts
     }
 
+    /// What went wrong in an archive that could still be partly rescued.
+    struct Damage {
+        var files: [String]  // names that came out broken
+        var isCutShort: Bool
+        var good: Int
+
+        var summary: String {
+            let names = files.prefix(6).map { "• " + ($0 as NSString).lastPathComponent }.joined(separator: "\n") + (files.count > 6 ? "\n• and \(files.count - 6) more" : "")
+            var text = good == 1 ? "1 file was rescued." : "\(good) files were rescued."
+            if !files.isEmpty { text += "\n\nDamaged inside the archive:\n\(names)\n\nWhat could be read of them is saved as “(damaged)” and may play or open partly." }
+            if isCutShort { text += "\n\nThe archive also stops too early, so files at its end may be missing." }
+            return text + "\n\nThis usually means the download didn't finish properly. Downloading it again normally fixes it."
+        }
+    }
+
     /// Extracts everything, or just the entries whose paths are in `only`.
+    /// A damaged archive doesn't fail as long as something in it is intact: the result then says what was lost.
+    @discardableResult
     static func extract(_ url: URL, to folder: URL, password: String? = nil, only: Set<String>? = nil,
-                        progress: @escaping (Double) -> Void = { _ in }) async throws {
+                        progress: @escaping (Double) -> Void = { _ in }) async throws -> Damage? {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if password == nil {
-            do { return try extractStreaming(url, to: folder, only: only, progress: progress) }
+            do { try extractStreaming(url, to: folder, only: only, progress: progress); return nil }
             catch is CancellationError { throw CancellationError() }
             catch AppError.outOfSpace { throw AppError.outOfSpace }
             catch {}
         }
-        try await extract7z(url, to: folder, password: password, only: only)
+        return try await extract7z(url, to: folder, password: password, only: only)
     }
 
     /// Synchronous, for the small zips inside documents.
@@ -214,6 +231,9 @@ enum Archive {
         if output.contains("Cannot open the file as archive") || output.contains("Can not open the file as archive") {
             return .message("This file isn't an archive that can be opened, or it is damaged.")
         }
+        if ["Data Error", "CRC Failed", "Unexpected end"].contains(where: output.contains) {
+            return .message("This archive is damaged and nothing in it could be rescued. The download probably didn't finish; try downloading it again.")
+        }
         // The reason sits on the "ERROR" line or right below it.
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let at = lines.firstIndex { $0.uppercased().contains("ERROR") }
@@ -240,14 +260,41 @@ enum Archive {
         return out
     }
 
-    private static func extract7z(_ url: URL, to folder: URL, password: String?, only: Set<String>?) async throws {
+    private static func extract7z(_ url: URL, to folder: URL, password: String?, only: Set<String>?) async throws -> Damage? {
         try requireFreeSpace()
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
         var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
         if let only { arguments += only.sorted() }
         let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel)
         removeLinks(in: folder)
-        guard status <= 1 else { throw reason(log(logFile), password: password) }
+        if status <= 1 { return nil }
+        let output = log(logFile)
+        guard status == 2, let damage = salvage(folder, output) else { throw reason(output, password: password) }
+        return damage
+    }
+
+    /// After a failed extraction: sorts good files from broken ones. Nil when nothing usable came out.
+    private static func salvage(_ folder: URL, _ output: String) -> Damage? {
+        if output.contains("Wrong password") || output.contains("encrypted archive") || output.contains("Unsupported Method") { return nil }
+        let fm = FileManager.default
+        var broken: [String] = []
+        for line in output.split(separator: "\n") where line.hasPrefix("ERROR: ") {
+            // "ERROR: CRC Failed : folder/name.mp4"
+            guard let separator = line.range(of: " : ") else { continue }
+            let path = String(line[separator.upperBound...])
+            let file = safeComponents(path).reduce(folder) { $0.appendingPathComponent($1) }
+            broken.append(path)
+            guard fm.fileExists(atPath: file.path) else { continue }
+            if fileSize(file) == 0 { try? fm.removeItem(at: file); continue }
+            let ext = file.pathExtension
+            let name = file.deletingPathExtension().lastPathComponent + " (damaged)" + (ext.isEmpty ? "" : "." + ext)
+            try? fm.moveItem(at: file, to: Paths.unique(name, in: file.deletingLastPathComponent()))
+        }
+        let left = (fm.enumerator(atPath: folder.path)?.allObjects as? [String] ?? [])
+            .filter { FileKind.quick(folder.appendingPathComponent($0)) != .folder }
+        guard !left.isEmpty else { return nil }
+        let good = left.filter { !(($0 as NSString).deletingPathExtension.hasSuffix(" (damaged)")) }.count
+        return Damage(files: broken, isCutShort: output.contains("Unexpected end"), good: good)
     }
 
     /// Links could point outside the folder, so none are kept.

@@ -217,6 +217,23 @@ final class ConversionTests: XCTestCase {
         }
     }
 
+    func testDamagedZipKeepsTheGoodFiles() async throws {
+        let folder = try Paths.temporary().appendingPathComponent("Clips")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var random = SystemRandomNumberGenerator()
+        for i in 1...4 { try Data((0..<200_000).map { _ in UInt8.random(in: 0...255, using: &random) }).write(to: folder.appendingPathComponent("\(i).mp4")) }
+        let archive = try Paths.temporary().appendingPathComponent("a.zip"), out = try Paths.temporary()
+        try await Archive.create(archive, from: [folder], format: "zip")
+        XCTAssertNil(try await Archive.extract(archive, to: Paths.temporary()), "a healthy zip must not be called damaged")
+        var bytes = try Data(contentsOf: archive)
+        for i in 300_000..<300_500 { bytes[i] ^= 0x55 }
+        try bytes.write(to: archive)
+        let damage = try await Archive.extract(archive, to: out)
+        XCTAssertEqual(damage?.good, 3)
+        XCTAssertEqual(damage?.files.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.appendingPathComponent("Clips").path).filter { !$0.contains("damaged") }.count, 3)
+    }
+
     func testExtractsOneFile() async throws {
         let archive = try Paths.temporary().appendingPathComponent("a.zip"), out = try Paths.temporary()
         try await Archive.create(archive, from: [try sampleFolder()], format: "zip")
