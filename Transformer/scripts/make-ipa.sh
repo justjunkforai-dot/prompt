@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/newest-xcode.sh
+. scripts/get-xcodegen.sh
 xcodegen generate --quiet
 xcodebuild -project Transformer.xcodeproj -scheme Transformer -configuration Release -sdk iphoneos -destination generic/platform=iOS \
   -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build/device.log 2>&1 \

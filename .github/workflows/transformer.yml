@@ -33,7 +33,6 @@ jobs:
         with:
           path: Transformer/build/deps/iphoneos
           key: engines3-iphoneos-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
-      - run: brew install xcodegen
       - run: Transformer/scripts/make-ipa.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -66,7 +65,6 @@ jobs:
         with:
           path: Transformer/build/deps/iphonesimulator
           key: engines3${{ runner.arch == 'X64' && 'x64' || '' }}-iphonesimulator-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
-      - run: brew install xcodegen
       - run: Transformer/scripts/test.sh
       - if: always()
         uses: actions/upload-artifact@v4

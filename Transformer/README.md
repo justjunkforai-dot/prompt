@@ -14,7 +14,7 @@ You need the `Transformer.ipa` file and a computer (Windows or Mac) once.
 
 With a free Apple ID, Apple makes the app expire after **7 days**. Your files stay; repeat step 3, or let Sideloadly refresh it automatically over Wi-Fi. A paid Apple Developer account ($99 a year) makes that a year.
 
-Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen`, open `Transformer.xcodeproj`, choose your team and press Run.
+Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install xcodegen`), open `Transformer.xcodeproj`, choose your team and press Run.
 
 ## What it handles
 

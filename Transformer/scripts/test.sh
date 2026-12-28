@@ -23,6 +23,7 @@ found = [(numbers(runtime.split("iOS-")[1])[:2], numbers(d["name"]), d["name"], 
 print(max(f for f in found if f[0] <= newest)[3])')
 echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE"), SDK $SDK_VERSION"
 xcrun simctl boot "$DEVICE" 2>/dev/null
+. scripts/get-xcodegen.sh
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \

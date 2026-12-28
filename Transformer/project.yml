@@ -11,6 +11,8 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     "ARCHS[sdk=iphoneos*]": arm64
+    # For every target: the tests import the app, and with it the app's bridging header.
+    HEADER_SEARCH_PATHS: [$(SRCROOT)/build/deps/$(PLATFORM_NAME)/include, $(SDKROOT)/usr/include/libxml2]
 targets:
   Transformer:
     type: application
@@ -44,7 +46,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_OBJC_BRIDGING_HEADER: Native/Bridging.h
-        HEADER_SEARCH_PATHS: [$(SRCROOT)/build/deps/$(PLATFORM_NAME)/include, $(SDKROOT)/usr/include/libxml2]
         LIBRARY_SEARCH_PATHS: [$(SRCROOT)/build/deps/$(PLATFORM_NAME)/lib]
         ENABLE_USER_SCRIPT_SANDBOXING: false
         # 7-Zip's format handlers register themselves from static constructors, so its whole library must be linked.
