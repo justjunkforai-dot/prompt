@@ -9,6 +9,15 @@ concurrency:
   group: anyfile-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Finds Swift mistakes in a couple of minutes, without waiting for the engines.
+  typecheck:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ls -d /Applications/Xcode*.app; xcrun simctl list runtimes
+      - run: AnyFile/scripts/typecheck.sh
+
   engines:
     runs-on: macos-15
     timeout-minutes: 60
@@ -19,11 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: AnyFile/build/deps/${{ matrix.platform }}
-          key: engines-${{ matrix.platform }}-${{ hashFiles('AnyFile/scripts/*') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+          key: engines3-${{ matrix.platform }}-${{ hashFiles('AnyFile/scripts/build-deps.sh', 'AnyFile/scripts/patch-*.py') }}
+          restore-keys: engines3-${{ matrix.platform }}-
+      - id: build
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           which pkg-config || brew install pkgconf
           AnyFile/scripts/build-deps.sh ${{ matrix.platform }}
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: AnyFile/build/deps/${{ matrix.platform }}
+          key: engines3-${{ matrix.platform }}-${{ steps.build.outcome == 'success' && hashFiles('AnyFile/scripts/build-deps.sh', 'AnyFile/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}

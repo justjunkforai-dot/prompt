@@ -1,0 +1,82 @@
+name: AnyFile
+options:
+  bundleIdPrefix: com.anyfile
+  deploymentTarget: { iOS: "16.0" }
+  createIntermediateGroups: true
+packages:
+  Yams: { url: https://github.com/jpsim/Yams, exactVersion: 5.1.3 }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ARCHS: arm64
+targets:
+  AnyFile:
+    type: application
+    platform: iOS
+    sources: [App, Native]
+    dependencies: [{ package: Yams }]
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: AnyFile
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UIUserInterfaceStyle: Dark
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Any file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.data, public.content, public.item, public.archive]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_OBJC_BRIDGING_HEADER: Native/Bridging.h
+        HEADER_SEARCH_PATHS: [$(SRCROOT)/build/deps/$(PLATFORM_NAME)/include, $(SDKROOT)/usr/include/libxml2]
+        LIBRARY_SEARCH_PATHS: [$(SRCROOT)/build/deps/$(PLATFORM_NAME)/lib]
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+        # 7-Zip's format handlers register themselves from static constructors, so its whole library must be linked.
+        OTHER_LDFLAGS: >-
+          -force_load $(SRCROOT)/build/deps/$(PLATFORM_NAME)/lib/lib7zz.a
+          -larchive -lfftools -lavfilter -lavformat -lavcodec -lswresample -lswscale -lavutil
+          -lmp3lame -lopus -lvpx -lwebpmux -lwebp -lsharpyuv -llzma -lzstd
+          -lz -lbz2 -liconv -lxml2 -lsqlite3 -lc++
+          -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework Security
+  AnyFileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+        excludes: [Fixtures]
+      - path: Tests/Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies: [{ target: AnyFile }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.tests
+  AnyFileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: AnyFile }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.uitests
+        TEST_TARGET_NAME: AnyFile
+schemes:
+  AnyFile:
+    build: { targets: { AnyFile: all, AnyFileTests: [test], AnyFileUITests: [test] } }
+    test: { targets: [AnyFileTests, AnyFileUITests], gatherCoverageData: false }

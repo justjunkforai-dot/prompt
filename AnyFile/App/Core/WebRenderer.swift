@@ -1,0 +1,120 @@
+import UIKit
+import WebKit
+
+/// iOS's web engine also opens Word, Excel, PowerPoint, Pages, Numbers, Keynote and RTF,
+/// which makes it the best printer available for them. Runs offline: network addresses are blocked.
+@MainActor
+final class WebRenderer: NSObject, WKNavigationDelegate {
+    private let web: WKWebView
+    private var loaded: CheckedContinuation<Void, Error>?
+
+    private static var blocker: WKContentRuleList?
+
+    private init(width: CGFloat) async {
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        if Self.blocker == nil {
+            let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
+            Self.blocker = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules)
+        }
+        if let blocker = Self.blocker { configuration.userContentController.add(blocker) }
+        web = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 1100), configuration: configuration)
+        super.init()
+        web.navigationDelegate = self
+        web.isOpaque = false
+        web.backgroundColor = .clear
+    }
+
+    private func load(_ start: (WKWebView) -> Void) async throws {
+        let timeout = Task { try await Task.sleep(nanoseconds: 90_000_000_000); finish(.failure(AppError.message("Opening this document took too long."))) }
+        defer { timeout.cancel() }
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            loaded = c
+            start(web)
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)  // let layout and pictures settle
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        loaded?.resume(with: result)
+        loaded = nil
+    }
+
+    nonisolated func webView(_ w: WKWebView, didFinish n: WKNavigation!) { MainActor.assumeIsolated { finish(.success(())) } }
+    nonisolated func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { MainActor.assumeIsolated { finish(.failure(e)) } }
+    nonisolated func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { MainActor.assumeIsolated { finish(.failure(e)) } }
+    nonisolated func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+        MainActor.assumeIsolated { finish(.failure(AppError.message("This document is too large to open on this iPhone."))) }
+    }
+
+    private final class Printer: UIPrintPageRenderer {
+        let page: CGRect
+        init(page: CGRect) { self.page = page; super.init() }
+        override var paperRect: CGRect { page }
+        override var printableRect: CGRect { page.insetBy(dx: 28, dy: 28) }
+    }
+
+    private func print(landscape: Bool) throws -> Data {
+        let a4 = landscape ? CGRect(x: 0, y: 0, width: 841.8, height: 595.2) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
+        let printer = Printer(page: a4)
+        printer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
+        let data = NSMutableData()
+        UIGraphicsBeginPDFContextToData(data, a4, nil)
+        defer { UIGraphicsEndPDFContext() }
+        let pages = printer.numberOfPages
+        guard pages > 0 else { throw AppError.message("This document couldn't be drawn.") }
+        printer.prepare(forDrawingPages: NSRange(location: 0, length: pages))
+        for i in 0..<pages {
+            UIGraphicsBeginPDFPage()
+            printer.drawPage(at: i, in: a4)
+        }
+        return data as Data
+    }
+
+    static func pdf(file: URL, landscape: Bool = false) async throws -> Data {
+        let r = await WebRenderer(width: landscape ? 1100 : 800)
+        try await r.load { $0.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent()) }
+        let data = try r.print(landscape: landscape)
+        withExtendedLifetime(r) {}
+        return try finished(data)
+    }
+
+    static func pdf(html: String) async throws -> Data {
+        let r = await WebRenderer(width: 800)
+        try await r.load { $0.loadHTMLString(html, baseURL: nil) }
+        let data = try r.print(landscape: false)
+        withExtendedLifetime(r) {}
+        return try finished(data)
+    }
+
+    private static func finished(_ data: Data) throws -> Data {
+        guard data.count > 500 else { throw AppError.message("This document couldn't be drawn.") }
+        return data
+    }
+
+    /// The page's HTML after iOS has translated the document.
+    static func html(file: URL) async throws -> String {
+        let r = await WebRenderer(width: 800)
+        try await r.load { $0.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent()) }
+        let html = try await r.web.evaluateJavaScript("document.documentElement.outerHTML") as? String
+        return html ?? ""
+    }
+
+    static func svg(_ url: URL) async throws -> Data {
+        let data = try Data(contentsOf: url)
+        guard let root = XNode.parse(data), root.name == "svg" else { throw AppError.message("This SVG drawing is damaged.") }
+        func number(_ s: String?) -> Double? { s.flatMap { $0.contains("%") ? nil : Double($0.prefix { $0.isNumber || $0 == "." }) } }
+        let box = (root["viewBox"] ?? "").split { $0 == " " || $0 == "," }.compactMap { Double($0) }
+        var w = number(root["width"]) ?? (box.count == 4 ? box[2] : 300), h = number(root["height"]) ?? (box.count == 4 ? box[3] : 300)
+        guard w > 0, h > 0 else { throw AppError.message("This SVG drawing is empty.") }
+        let scale = 1000 / max(w, h)
+        (w, h) = ((w * scale).rounded(.up), (h * scale).rounded(.up))
+        let r = await WebRenderer(width: w)
+        r.web.frame.size.height = h
+        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
+        try await r.load { $0.loadHTMLString(html, baseURL: nil) }
+        let configuration = WKPDFConfiguration()
+        configuration.rect = CGRect(x: 0, y: 0, width: w, height: h)
+        return try await r.web.pdf(configuration: configuration)
+    }
+}

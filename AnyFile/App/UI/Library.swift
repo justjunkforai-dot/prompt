@@ -1,0 +1,178 @@
+import SwiftUI
+
+/// The user's files plus the queue of work being done on them.
+@MainActor
+final class Library: ObservableObject {
+    struct Job: Identifiable {
+        let id = UUID()
+        let title: String
+        let work: (@escaping (Double) -> Void) async throws -> [URL]
+        let name: String
+        var retry: ((String) -> Void)?
+    }
+    struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
+    struct PasswordRequest { let name: String; let retry: (String) -> Void }
+
+    @Published var path: [URL] = []
+    @Published var jobs: [Job] = []
+    @Published var progress = 0.0
+    @Published var result: URL?
+    @Published var failure: String?
+    @Published var passwordRequest: PasswordRequest?
+    @Published var converting: Selection?
+    /// Bumped whenever files change, so open folders reload.
+    @Published var version = 0
+
+    private var running: Task<Void, Never>?
+
+    /// Where new files go: the folder on screen.
+    var currentFolder: URL {
+        guard let last = path.last else { return Paths.documents }
+        return FileKind.quick(last) == .folder ? last : last.deletingLastPathComponent()
+    }
+
+    func open(_ url: URL) {
+        result = nil
+        if path.last != url { path.append(url) }
+    }
+
+    // MARK: Queue
+
+    private func enqueue(_ title: String, name: String, retry: ((String) -> Void)? = nil, _ work: @escaping (@escaping (Double) -> Void) async throws -> [URL]) {
+        jobs.append(Job(title: title, work: work, name: name, retry: retry))
+        if jobs.count == 1 { runNext() }
+    }
+
+    private func runNext() {
+        guard let job = jobs.first else { UIApplication.shared.isIdleTimerDisabled = false; return }
+        progress = 0
+        result = nil
+        UIApplication.shared.isIdleTimerDisabled = true
+        // Finish what we can if the user switches apps.
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(background); background = .invalid }
+        running = Task {
+            let report: (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
+            do {
+                let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in try await work(report) }.valueCancellingInner()
+                result = made.first
+            } catch is CancellationError {
+            } catch AppError.needsPassword {
+                if let retry = job.retry { passwordRequest = PasswordRequest(name: job.name, retry: retry) } else { failure = AppError.needsPassword.localizedDescription }
+            } catch { failure = error.localizedDescription }
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            jobs.removeFirst()
+            version += 1
+            runNext()
+        }
+    }
+
+    func cancel() { running?.cancel() }
+
+    // MARK: Actions
+
+    /// Copies files in from other apps.
+    func add(_ urls: [URL]) {
+        let folder = currentFolder
+        enqueue(urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) files", name: "") { _ in
+            try urls.map { url in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let target = Paths.unique(url.lastPathComponent, in: folder)
+                var failed: NSError?, inner: Error?
+                // The coordinator downloads iCloud files first.
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &failed) { source in
+                    do { try FileManager.default.copyItem(at: source, to: target) } catch { inner = error }
+                }
+                if let error = failed ?? inner { throw error }
+                return target
+            }
+        }
+    }
+
+    func convert(_ urls: [URL], to format: String, group: String, options: ConvertOptions) {
+        for url in urls {
+            let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+            enqueue("Converting \(name) to \(format)", name: name, retry: { [weak self] password in
+                var unlocked = options
+                unlocked.password = password
+                self?.convert([url], to: format, group: group, options: unlocked)
+            }) { progress in
+                let temp = try Paths.temporary()
+                let made = try await Converter.convert(url, kind: FileKind.detect(url), to: format, group: group, options: options, into: temp, progress: progress)
+                try Task.checkCancellation()
+                return try Self.keep(made, name: Paths.stem(name), in: folder)
+            }
+        }
+    }
+
+    /// Moves finished files next to the original; several files get a folder of their own.
+    nonisolated private static func keep(_ made: [URL], name: String, in folder: URL) throws -> [URL] {
+        let fm = FileManager.default
+        if made.count == 1 {
+            let target = Paths.unique(made[0].lastPathComponent, in: folder)
+            try fm.moveItem(at: made[0], to: target)
+            return [target]
+        }
+        let home = Paths.unique(name, in: folder)
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        for item in made { try fm.moveItem(at: item, to: home.appendingPathComponent(item.lastPathComponent)) }
+        return [home]
+    }
+
+    func extract(_ url: URL, only: Set<String>? = nil, password: String? = nil) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Extracting \(name)", name: name, retry: { [weak self] in self?.extract(url, only: only, password: $0) }) { progress in
+            let temp = try Paths.temporary()
+            try await Archive.extract(url, to: temp, password: password, only: only, progress: progress)
+            let items = try FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)
+            guard !items.isEmpty else { throw AppError.message("This archive is empty.") }
+            return try Self.keep(items, name: Paths.stem(name), in: folder)
+        }
+    }
+
+    func compress(_ urls: [URL], format: String, options: ConvertOptions) {
+        guard let first = urls.first else { return }
+        let folder = first.deletingLastPathComponent()
+        let name = urls.count == 1 ? Paths.stem(first.lastPathComponent) : "Archive"
+        enqueue("Compressing \(urls.count) items", name: name) { progress in
+            let target = try Paths.temporary().appendingPathComponent("\(name).\(format)")
+            try await Archive.create(target, from: urls, format: format, password: options.newPassword, progress: progress)
+            return try Self.keep([target], name: name, in: folder)
+        }
+    }
+
+    func combine(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        enqueue("Making one PDF", name: "") { progress in
+            let target = try Paths.temporary().appendingPathComponent("Combined.pdf")
+            try await Converter.combine(urls, to: target, progress: progress)
+            return try Self.keep([target], name: "Combined", in: first.deletingLastPathComponent())
+        }
+    }
+
+    func delete(_ urls: [URL]) {
+        for url in urls { do { try FileManager.default.removeItem(at: url) } catch { failure = error.localizedDescription } }
+        if let result, urls.contains(result) { self.result = nil }
+        version += 1
+    }
+
+    func rename(_ url: URL, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
+        guard !clean.isEmpty, clean != url.lastPathComponent, !clean.hasPrefix(".") else { return }
+        do { try FileManager.default.moveItem(at: url, to: Paths.unique(clean, in: url.deletingLastPathComponent())) } catch { failure = error.localizedDescription }
+        version += 1
+    }
+
+    func newFolder() {
+        do { try FileManager.default.createDirectory(at: Paths.unique("New Folder", in: currentFolder), withIntermediateDirectories: true) } catch { failure = error.localizedDescription }
+        version += 1
+    }
+}
+
+private extension Task where Failure == Error {
+    /// Awaits a detached task and passes our own cancellation on to it.
+    func valueCancellingInner() async throws -> Success {
+        try await withTaskCancellationHandler { try await value } onCancel: { cancel() }
+    }
+}

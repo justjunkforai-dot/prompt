@@ -1,0 +1,269 @@
+import AVFoundation
+import PDFKit
+import XCTest
+@testable import AnyFile
+
+/// Runs the app's real converters on real files and reads every result back.
+final class ConversionTests: XCTestCase {
+    /// Where results are kept for a second opinion from other programs (LibreOffice, ffprobe…).
+    private static let keep = ProcessInfo.processInfo.environment["RESULTS"].map { URL(fileURLWithPath: $0) }
+
+    private func fixture(_ name: String) throws -> URL {
+        let bundle = Bundle(for: Self.self)
+        let source = try XCTUnwrap(bundle.url(forResource: name, withExtension: nil) ?? bundle.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"), "missing \(name)")
+        let copy = try Paths.temporary().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: source, to: copy)
+        return copy
+    }
+
+    private func makePhoto() async throws -> URL {
+        let url = try Paths.temporary().appendingPathComponent("photo.jpg")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { c in
+            UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+            UIColor.systemRed.setFill(); c.fill(CGRect(x: 0, y: 150, width: 320, height: 50))
+            ("HELLO WORLD" as NSString).draw(at: CGPoint(x: 20, y: 50), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 38)])
+        }
+        try XCTUnwrap(image.jpegData(compressionQuality: 0.9)).write(to: url)
+        return url
+    }
+
+    private func makeVideo() async throws -> URL {
+        let url = try Paths.temporary().appendingPathComponent("clip.mp4")
+        try await Media.ffmpeg(["-filter_complex", "testsrc=s=321x241:d=2,scale=320:240[v];sine=d=2[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-c:a", "aac", url.path])
+        return url
+    }
+
+    private func makeSound() async throws -> URL {
+        let url = try Paths.temporary().appendingPathComponent("tone.wav")
+        try await Media.ffmpeg(["-filter_complex", "sine=d=2", url.path])
+        return url
+    }
+
+    /// Converts into everything offered, collecting all failures instead of stopping at the first.
+    private func convertToEverything(_ url: URL, expect kind: FileKind, skip: Set<String> = [], file: StaticString = #filePath, line: UInt = #line) async throws {
+        XCTAssertEqual(FileKind.detect(url), kind, "wrong kind for \(url.lastPathComponent)", file: file, line: line)
+        var failures: [String] = [], count = 0
+        for group in Converter.groups(for: kind, url: url) where !skip.contains(group.title) {
+            for format in group.formats {
+                count += 1
+                do {
+                    let out = try Paths.temporary()
+                    let made = try await Converter.convert(url, kind: kind, to: format, group: group.title, options: ConvertOptions(), into: out, progress: { _ in })
+                    guard let first = made.first else { failures.append("\(format): nothing made"); continue }
+                    try await verify(first, format: format, group: group.title)
+                    if let keep = Self.keep {
+                        let folder = keep.appendingPathComponent(url.lastPathComponent)
+                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        try? FileManager.default.copyItem(at: first, to: folder.appendingPathComponent(group.title.prefix(4) + "-" + first.lastPathComponent))
+                    }
+                } catch { failures.append("\(group.title)/\(format): \(error.localizedDescription)") }
+            }
+        }
+        print("CHECKED \(url.lastPathComponent): \(count) formats, \(failures.count) failed")
+        XCTAssert(failures.isEmpty, "\(url.lastPathComponent) → " + failures.joined(separator: " | "), file: file, line: line)
+    }
+
+    private func verify(_ url: URL, format: String, group: String) async throws {
+        func need(_ ok: Bool, _ why: String) throws { if !ok { throw AppError.message(why) } }
+        try need(Archive.fileSize(url) > 0, "empty file")
+        if group == "Archives" { try need(!Archive.list(url).isEmpty, "empty archive"); return }
+        if group == "Raw bytes as text" { return }
+        if Images.targets.contains(format) && !(group == "Animations") {
+            if format == "svg" { try need(try await !Images.load(url).isEmpty, "unreadable"); return }
+            let image = try await Images.load(url)[0]
+            try need(image.width >= 16 && image.height >= 16, "bad size \(image.width)x\(image.height)")
+            return
+        }
+        if Media.videoTargets.contains(format) || (Media.audioTargets.contains(format)) {
+            let info = try XCTUnwrap(Media.probe(url))
+            try need(Media.audioTargets.contains(format) ? info.has_audio != 0 : info.has_video != 0, "missing stream")
+            return
+        }
+        switch format {
+        case "pdf": try need((PDFDocument(url: url)?.pageCount ?? 0) > 0, "no pages")
+        case "docx", "odt", "epub", "rtf", "html", "md", "fb2", "pptx":
+            try need(try await !Converter.richDoc(url, kind: .document, ConvertOptions()).isEmpty, "reads back empty")
+        case "xlsx", "ods", "csv", "tsv": try need(try Tables.read(url)?.first?.rows.isEmpty == false, "reads back empty")
+        case "json", "yaml", "plist": _ = try Structured.read(url)
+        case "usdz", "obj", "stl", "ply", "usdc", "usda", "srt", "vtt", "ass", "xml", "sql", "tex", "txt": break
+        default: break
+        }
+    }
+
+    // MARK: One per kind, every format
+
+    func testPhoto() async throws { try await convertToEverything(try await makePhoto(), expect: .image) }
+    func testSVG() async throws { try await convertToEverything(try fixture("sample.svg"), expect: .image, skip: ["Video", "Documents"]) }
+    func testVideo() async throws { try await convertToEverything(try await makeVideo(), expect: .video) }
+    func testSound() async throws { try await convertToEverything(try await makeSound(), expect: .audio) }
+    func testPDF() async throws { try await convertToEverything(try fixture("sample.pdf"), expect: .pdf, skip: ["Read aloud"]) }
+    func testWord() async throws { try await convertToEverything(try fixture("sample.docx"), expect: .document, skip: ["Read aloud"]) }
+    func testSpreadsheet() async throws { try await convertToEverything(try fixture("sample.xlsx"), expect: .table) }
+    func testJSON() async throws { try await convertToEverything(try fixture("sample.json"), expect: .data) }
+    func testSubtitles() async throws { try await convertToEverything(try fixture("sample.srt"), expect: .subtitle) }
+    func testModel() async throws { try await convertToEverything(try fixture("cube.obj"), expect: .model) }
+    func testArchive() async throws { try await convertToEverything(try fixture("sample.epub").renamed("book.zip"), expect: .archive, skip: ["Pictures inside, as one document"]) }
+    func testUnknownBytes() async throws {
+        let url = try Paths.temporary().appendingPathComponent("mystery.qqq")
+        try Data([1, 0, 255, 254, 3] + Array("readable words here".utf8) + [0, 200, 7]).write(to: url)
+        try await convertToEverything(url, expect: .other)
+    }
+
+    // MARK: Every input we claim to read
+
+    func testAllDocumentInputs() async throws {
+        for name in ["sample.docx", "sample.doc", "sample.rtf", "sample.odt", "sample.html", "sample.md", "sample.epub", "sample.mobi", "sample.ipynb", "sample.pptx",
+                     "sample.ppt", "sample.odp", "sample.txt", "sample.swift", "sample.xlsx", "sample.xls", "sample.ods", "sample.csv", "sample.sqlite", "sample.json",
+                     "sample.yaml", "sample.xml", "sample.pdf"] {
+            do {
+                let url = try fixture(name)
+                let kind = FileKind.detect(url)
+                let text = try await Converter.richDoc(url, kind: kind, ConvertOptions()).text()
+                XCTAssert(text.contains("Hello"), "\(name) → text lost its words: \(text.prefix(200))")
+                let made = try await Converter.convert(url, kind: kind, to: kind == .pdf ? "docx" : "pdf", group: "Documents", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+                if kind != .pdf { XCTAssert(PDFDocument(url: made[0])?.string?.contains("Hello") == true, "\(name) → PDF lost its words") }
+                if case .failed(let why) = try await PreviewView.mode(for: url, kind: kind, choice: "auto") { XCTFail("\(name) preview: \(why)") }
+            } catch { XCTFail("\(name): \(error.localizedDescription)") }
+        }
+    }
+
+    func testSpreadsheetInputsKeepCells() async throws {
+        for name in ["sample.csv", "sample.xlsx", "sample.xls", "sample.ods"] {
+            let url = try fixture(name)
+            let sheets = try await Converter.sheets(url, kind: .table)
+            let rows = try XCTUnwrap(sheets?.first?.rows)
+            XCTAssertEqual(rows.dropFirst().first?.prefix(3).map { $0 }, ["Tea", "12", "hot, black"], name)
+        }
+    }
+
+    func testFormattingSurvivesDocx() throws {
+        let doc = RichDoc.markdown("# Title\n\nSome **bold** and [link](https://example.com)\n\n1. one\n2. two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+        for ext in ["docx", "odt", "epub", "html"] {
+            let url = try Paths.temporary().appendingPathComponent("x." + ext)
+            try doc.write(to: url, ext: ext)
+            let back = try XCTUnwrap(RichDoc.read(url, kind: .document))
+            XCTAssertEqual(back.tables.first, [["a", "b"], ["1", "2"]], ext)
+            XCTAssert(back.blocks.contains { if case .heading(1, let r) = $0 { return r.map(\.text).joined() == "Title" } else { return false } }, ext)
+            XCTAssert(back.blocks.contains { if case .paragraph(let r) = $0 { return r.contains { $0.bold && $0.text == "bold" } } else { return false } }, ext)
+        }
+    }
+
+    func testReadsTextInPictures() async throws {
+        let url = try await makePhoto()
+        let made = try await Converter.convert(url, kind: .image, to: "txt", group: "Documents", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+        XCTAssert(try String(contentsOf: made[0], encoding: .utf8).uppercased().contains("HELLO"))
+    }
+
+    func testReadAloud() async throws {
+        let made = try await Converter.convert(try fixture("sample.txt"), kind: .text, to: "mp3", group: "Read aloud", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+        XCTAssertGreaterThan(try XCTUnwrap(Media.probe(made[0])).duration, 1)
+    }
+
+    // MARK: Archives
+
+    private func sampleFolder() throws -> URL {
+        let folder = try Paths.temporary().appendingPathComponent("Stuff")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("inner"), withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: folder.appendingPathComponent("日本 é.txt"))
+        try Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) }).write(to: folder.appendingPathComponent("inner/data.bin"))
+        return folder
+    }
+
+    func testArchivesRoundTrip() async throws {
+        let folder = try sampleFolder()
+        for format in Archive.writable where !Archive.singleFile.contains(format) {
+            do {
+                let archive = try Paths.temporary().appendingPathComponent("a." + format), out = try Paths.temporary()
+                try await Archive.create(archive, from: [folder], format: format)
+                try await Archive.extract(archive, to: out)
+                XCTAssertEqual(try String(contentsOf: out.appendingPathComponent("Stuff/日本 é.txt"), encoding: .utf8), "hello", format)
+                XCTAssertEqual(try Data(contentsOf: out.appendingPathComponent("Stuff/inner/data.bin")), try Data(contentsOf: folder.appendingPathComponent("inner/data.bin")), format)
+            } catch { XCTFail("\(format): \(error.localizedDescription)") }
+        }
+        for format in Archive.singleFile {
+            let archive = try Paths.temporary().appendingPathComponent("data.bin." + format), out = try Paths.temporary()
+            try await Archive.create(archive, from: [folder.appendingPathComponent("inner/data.bin")], format: format)
+            try await Archive.extract(archive, to: out)
+            XCTAssertEqual(try Data(contentsOf: out.appendingPathComponent("data.bin")).count, 300_000, format)
+        }
+    }
+
+    func testPasswords() async throws {
+        let folder = try sampleFolder()
+        for format in ["zip", "7z"] {
+            let archive = try Paths.temporary().appendingPathComponent("locked." + format)
+            try await Archive.create(archive, from: [folder], format: format, password: "s3cret é")
+            do { try await Archive.extract(archive, to: Paths.temporary()); XCTFail("\(format) opened without its password") } catch AppError.needsPassword {}
+            do { try await Archive.extract(archive, to: Paths.temporary(), password: "wrong"); XCTFail("\(format) opened with a wrong password") } catch AppError.message {}
+            let out = try Paths.temporary()
+            try await Archive.extract(archive, to: out, password: "s3cret é")
+            XCTAssert(FileManager.default.fileExists(atPath: out.appendingPathComponent("Stuff/inner/data.bin").path), format)
+        }
+        do { try await Archive.extract(try fixture("locked.rar"), to: Paths.temporary()); XCTFail("locked.rar opened") } catch AppError.needsPassword {}
+    }
+
+    func testForeignArchives() async throws {
+        for name in ["rar4.rar", "rar5.rar", "sample.cab", "sample.lzh", "disk.dmg", "installer.pkg"] {
+            // The last two are made by the build machine.
+            guard let url = try? fixture(name) else { if name.hasPrefix("sample") || name.hasSuffix("rar") { XCTFail("missing \(name)") }; continue }
+            do {
+                XCTAssertEqual(FileKind.detect(url), .archive, name)
+                XCTAssertFalse(try Archive.list(url).isEmpty, name)
+                let out = try Paths.temporary()
+                try await Archive.extract(url, to: out)
+                XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty, name)
+            } catch { XCTFail("\(name): \(error.localizedDescription)") }
+        }
+    }
+
+    func testExtractsOneFile() async throws {
+        let archive = try Paths.temporary().appendingPathComponent("a.zip"), out = try Paths.temporary()
+        try await Archive.create(archive, from: [try sampleFolder()], format: "zip")
+        try await Archive.extract(archive, to: out, only: ["Stuff/日本 é.txt"])
+        XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: out.path).sorted(), ["Stuff", "Stuff/日本 é.txt"])
+    }
+
+    func testHostilePathsStayInside() {
+        XCTAssertEqual(Archive.safeComponents("../../etc/passwd"), ["etc", "passwd"])
+        XCTAssertEqual(Archive.safeComponents("/abs/./x"), ["abs", "x"])
+        XCTAssertEqual(Archive.safeComponents("..\\..\\win.ini"), ["win.ini"])
+    }
+
+    // MARK: Behaviour
+
+    func testCancellingStopsAndRecovers() async throws {
+        let long = try Paths.temporary().appendingPathComponent("long.mp4")
+        let task = Task { try await Media.ffmpeg(["-filter_complex", "testsrc=s=1280x720:d=3600", "-c:v", "mpeg4", long.path]) }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        task.cancel()
+        do { try await task.value; XCTFail("not cancelled") } catch is CancellationError {}
+        _ = try await makeSound()
+    }
+
+    func testCombinesIntoOnePDF() async throws {
+        let out = try Paths.temporary().appendingPathComponent("all.pdf")
+        try await Converter.combine([try await makePhoto(), try fixture("sample.pdf"), try fixture("sample.md")], to: out) { _ in }
+        XCTAssertGreaterThanOrEqual(PDFDocument(url: out)?.pageCount ?? 0, 3)
+    }
+
+    func testWrongExtensionIsSeenThrough() async throws {
+        XCTAssertEqual(FileKind.detect(try await makePhoto().renamed("notes.txt")), .image)
+        XCTAssertEqual(FileKind.detect(try fixture("sample.pdf").renamed("noext")), .pdf)
+        XCTAssertEqual(FileKind.detect(try fixture("rar4.rar").renamed("thing.dat")), .archive)
+        XCTAssertEqual(FileKind.detect(try await makeVideo().renamed("movie")), .video)
+    }
+
+    func testUniqueNames() throws {
+        let folder = try Paths.temporary()
+        try Data().write(to: folder.appendingPathComponent("a.tar.gz"))
+        XCTAssertEqual(Paths.unique("a.tar.gz", in: folder).lastPathComponent, "a 2.tar.gz")
+    }
+}
+
+private extension URL {
+    func renamed(_ name: String) throws -> URL {
+        let target = deletingLastPathComponent().appendingPathComponent(name)
+        try FileManager.default.moveItem(at: self, to: target)
+        return target
+    }
+}

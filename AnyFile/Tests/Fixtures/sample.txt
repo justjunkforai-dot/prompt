@@ -1,0 +1,4 @@
+Hello Report
+
+This is plain text with Zażółć 日本語.
+Second line.
