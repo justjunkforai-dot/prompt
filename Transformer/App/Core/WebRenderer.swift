@@ -104,22 +104,44 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         return html ?? ""
     }
 
-    static func svg(_ url: URL) async throws -> Data {
+    enum Drawing: String, CaseIterable { case snapshot, capture, print }
+
+    static func svg(_ url: URL, by method: Drawing = .snapshot) async throws -> CGImage {
         let data = try Data(contentsOf: url)
         guard let root = XNode.parse(data), root.name == "svg" else { throw AppError.message("This SVG drawing is damaged.") }
         func number(_ s: String?) -> Double? { s.flatMap { $0.contains("%") ? nil : Double($0.prefix { $0.isNumber || $0 == "." }) } }
         let box = (root["viewBox"] ?? "").split { $0 == " " || $0 == "," }.compactMap { Double($0) }
         var w = number(root["width"]) ?? (box.count == 4 ? box[2] : 300), h = number(root["height"]) ?? (box.count == 4 ? box[3] : 300)
         guard w > 0, h > 0 else { throw AppError.message("This SVG drawing is empty.") }
-        let scale = 1000 / max(w, h)
+        let scale = 700 / max(w, h)
         (w, h) = ((w * scale).rounded(.up), (h * scale).rounded(.up))
+        let failure = AppError.message("This SVG drawing couldn't be drawn.")
+
         let r = await WebRenderer(width: w)
         r.web.frame.size.height = h
-        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:99.9%;aspect-ratio:\(w)/\(h)}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
+        r.web.scrollView.contentInsetAdjustmentBehavior = .never
+        // Snapshots need the view to be in a window; it goes behind everything else.
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        window?.insertSubview(r.web, at: 0)
+        defer { r.web.removeFromSuperview() }
+        let html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
         try await r.load { $0.loadHTMLString(html, baseURL: nil) }
-        // Printed rather than captured: capturing left out whatever lay below the first part of the drawing.
-        let drawing = try r.print(on: CGRect(x: 0, y: 0, width: w, height: h), margin: 0, limit: 1)
-        withExtendedLifetime(r) {}
-        return drawing
+
+        let area = CGRect(x: 0, y: 0, width: w, height: h)
+        switch method {
+        case .snapshot:
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = area
+            guard let image = try await r.web.takeSnapshot(configuration: configuration).cgImage else { throw failure }
+            return image
+        case .capture:
+            let configuration = WKPDFConfiguration()
+            configuration.rect = area
+            guard let image = try Images.pages(of: try await r.web.pdf(configuration: configuration), pixels: 2048, opaque: false).first else { throw failure }
+            return image
+        case .print:
+            guard let image = try Images.pages(of: try r.print(on: area, margin: 0, limit: 1), pixels: 2048, opaque: false).first else { throw failure }
+            return image
+        }
     }
 }

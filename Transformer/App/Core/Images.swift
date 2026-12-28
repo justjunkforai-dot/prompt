@@ -23,8 +23,7 @@ enum Images {
     /// Every page of a picture file (several for multi-page TIFFs), upright.
     static func load(_ url: URL) async throws -> [CGImage] {
         if url.pathExtension.lowercased() == "svg" {
-            let pdf = try await WebRenderer.svg(url)
-            return try pages(of: pdf, pixels: 2048, opaque: false)
+            return [try await WebRenderer.svg(url)]
         }
         if let images = decode(url), !images.isEmpty { return images }
         // Not something iOS knows: let FFmpeg try.

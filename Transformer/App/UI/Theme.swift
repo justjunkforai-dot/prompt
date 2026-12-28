@@ -30,9 +30,9 @@ struct GlassSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            let base: Glass = interactive ? Glass.regular.interactive() : Glass.regular
-            content.glassEffect(smoked ? base.tint(Color.black.opacity(0.62)) : base, in: shape)
+        // Over a white page, system glass turns its text black; the smoked kind has to stay dark.
+        if #available(iOS 26.0, *), !smoked {
+            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else { frosted(content, shape) }
         #else
         frosted(content, shape)
@@ -41,7 +41,7 @@ struct GlassSurface: ViewModifier {
 
     private func frosted(_ content: Content, _ shape: RoundedRectangle) -> some View {
         content
-            .background(.black.opacity(smoked ? 0.62 : 0), in: shape)
+            .background(.black.opacity(smoked ? 0.74 : 0), in: shape)
             .background(.ultraThinMaterial, in: shape)
             .overlay(shape.strokeBorder(Theme.edge, lineWidth: 0.7))
     }

@@ -61,7 +61,7 @@ struct ActivityBar: View {
             if let job = library.jobs.first {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(job.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text(job.title).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1)
                         if library.progress > 0 { ProgressView(value: library.progress) } else { ProgressView().progressViewStyle(.linear) }
                     }
                     if library.jobs.count > 1 { Text("+\(library.jobs.count - 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
@@ -70,7 +70,7 @@ struct ActivityBar: View {
             } else if let result = library.result {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.silver)
-                    Text(result.lastPathComponent).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                    Text(result.lastPathComponent).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     ShareLink(item: result) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
                     Button("Open") { library.open(result) }.font(.subheadline.weight(.semibold))
