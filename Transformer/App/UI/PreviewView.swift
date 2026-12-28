@@ -256,25 +256,14 @@ struct ArchivePreview: View {
             Section {
                 ForEach(shown) { e in
                     HStack(spacing: 12) {
-                        Image(systemName: e.isFolder ? "folder.fill" : Thumbnail.symbol(FileKind.quick(URL(fileURLWithPath: "/nowhere/" + e.path))))
-                            .foregroundStyle(e.isFolder ? Color.white : .secondary).frame(width: 26)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text((e.path as NSString).lastPathComponent).lineLimit(2)
-                            let parent = (e.path as NSString).deletingLastPathComponent
-                            if !parent.isEmpty { Text(parent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
-                        }
-                        Spacer(minLength: 0)
-                        if e.isEncrypted { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Locked") }
-                        if !e.isFolder, e.size >= 0 { Text(ByteCountFormatter.string(fromByteCount: e.size, countStyle: .file)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+                        Button { look(at: e) } label: { row(e) }
+                            .buttonStyle(.plain).disabled(e.isFolder).accessibilityIdentifier(e.path)
                         if opening == e.id { ProgressView() }
                         else if !e.isFolder, !isNested {
                             Button { library.extract(url, only: [e.path]) } label: { Image(systemName: "arrow.down.circle") }
                                 .buttonStyle(.borderless).accessibilityLabel("Extract \(e.path)")
                         }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { look(at: e) }
-                    .accessibilityAddTraits(e.isFolder ? [] : .isButton)
                     .listRowBackground(Color.clear).listRowSeparatorTint(.white.opacity(0.1))
                 }
             } header: { Text(entries.count == 1 ? "1 item" : "\(entries.count) items") }
@@ -288,6 +277,22 @@ struct ArchivePreview: View {
             .preferredColorScheme(.dark)
             .onDisappear { try? FileManager.default.removeItem(at: item.folder) }
         }
+    }
+
+    private func row(_ e: Archive.Entry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: e.isFolder ? "folder.fill" : Thumbnail.symbol(FileKind.quick(URL(fileURLWithPath: "/nowhere/" + e.path))))
+                .foregroundStyle(e.isFolder ? Color.white : .secondary).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text((e.path as NSString).lastPathComponent).lineLimit(2)
+                let parent = (e.path as NSString).deletingLastPathComponent
+                if !parent.isEmpty { Text(parent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+            }
+            Spacer(minLength: 0)
+            if e.isEncrypted { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Locked") }
+            if !e.isFolder, e.size >= 0 { Text(ByteCountFormatter.string(fromByteCount: e.size, countStyle: .file)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+        }
+        .contentShape(Rectangle())
     }
 
     /// Opens one file without unpacking the rest.

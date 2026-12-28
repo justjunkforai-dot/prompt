@@ -24,12 +24,14 @@ struct Backdrop: View {
 struct GlassSurface: ViewModifier {
     var radius: CGFloat
     var interactive = false
+    /// Keeps white text readable when something bright, like a page, is behind the glass.
+    var smoked = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            content.glassEffect((interactive ? .regular.interactive() : .regular).tint(smoked ? .black.opacity(0.62) : nil), in: shape)
         } else { frosted(content, shape) }
         #else
         frosted(content, shape)
@@ -38,6 +40,7 @@ struct GlassSurface: ViewModifier {
 
     private func frosted(_ content: Content, _ shape: RoundedRectangle) -> some View {
         content
+            .background(.black.opacity(smoked ? 0.62 : 0), in: shape)
             .background(.ultraThinMaterial, in: shape)
             .overlay(shape.strokeBorder(Theme.edge, lineWidth: 0.7))
     }
@@ -45,7 +48,9 @@ struct GlassSurface: ViewModifier {
 
 extension View {
     /// Floating controls: real glass.
-    func glass(_ radius: CGFloat = 22, interactive: Bool = false) -> some View { modifier(GlassSurface(radius: radius, interactive: interactive)) }
+    func glass(_ radius: CGFloat = 22, interactive: Bool = false, smoked: Bool = false) -> some View {
+        modifier(GlassSurface(radius: radius, interactive: interactive, smoked: smoked))
+    }
 
     /// Repeated content (rows, format tiles): a quieter pane, cheap enough for long lists.
     func pane(_ radius: CGFloat = 16, pressed: Bool = false) -> some View {

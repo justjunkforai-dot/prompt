@@ -115,7 +115,7 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         (w, h) = ((w * scale).rounded(.up), (h * scale).rounded(.up))
         let r = await WebRenderer(width: w)
         r.web.frame.size.height = h
-        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h - 1)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
+        let html = "<html><head><meta name=\"viewport\" content=\"width=\(Int(w))\"/><style>html,body{margin:0;background:transparent}img{display:block;width:99.9%;aspect-ratio:\(w)/\(h)}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
         try await r.load { $0.loadHTMLString(html, baseURL: nil) }
         // Printed rather than captured: capturing left out whatever lay below the first part of the drawing.
         let drawing = try r.print(on: CGRect(x: 0, y: 0, width: w, height: h), margin: 0, limit: 1)

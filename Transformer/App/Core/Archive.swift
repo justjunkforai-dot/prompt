@@ -243,7 +243,8 @@ enum Archive {
 
     private static func list7z(_ url: URL) throws -> [Entry] {
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
-        let status = Engine.runBlocking(["7zz", "l", "-slt", "-ba", "-p", "--", url.path]) { af_7z_run($0, $1, logFile.path) }
+        // -bsp0: progress text would otherwise run into the first entry.
+        let status = Engine.runBlocking(["7zz", "l", "-slt", "-ba", "-bd", "-bsp0", "-p", "--", url.path]) { af_7z_run($0, $1, logFile.path) }
         let output = log(logFile)
         guard status <= 1 else { throw reason(output, password: nil) }
         var out: [Entry] = []
@@ -266,7 +267,7 @@ enum Archive {
     private static func extract7z(_ url: URL, to folder: URL, password: String?, only: Set<String>?) async throws -> Damage? {
         try requireFreeSpace()
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
-        var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
+        var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-bsp0", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
         if let only { arguments += only.sorted() }
         let full = Flag()
         let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel) {
@@ -316,7 +317,7 @@ enum Archive {
 
     private static func create7z(_ url: URL, from items: [URL], type: String, password: String?) async throws {
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
-        var arguments = ["7zz", "a", "-y", "-bd", "-spd", "-t" + type]
+        var arguments = ["7zz", "a", "-y", "-bd", "-bsp0", "-spd", "-t" + type]
         if let password, !password.isEmpty { arguments += ["-p" + password, type == "7z" ? "-mhe=on" : "-mem=AES256"] }
         let status = try await Engine.run(arguments + ["--", url.path] + items.map(\.path), start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel)
         guard status <= 1 else { throw reason(log(logFile), password: password) }

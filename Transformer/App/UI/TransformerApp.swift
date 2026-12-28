@@ -80,7 +80,7 @@ struct ActivityBar: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: 560)
-        .glass(24)
+        .glass(24, smoked: true)
         .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
         .padding(.horizontal, 12).padding(.bottom, 6)
         .opacity(library.jobs.isEmpty && library.result == nil ? 0 : 1)
