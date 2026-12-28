@@ -43,7 +43,8 @@ case $PLATFORM in
   iphoneos|iphonesimulator)
     SDK=$(xcrun --sdk "$PLATFORM" --show-sdk-path)
     SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
-    [ "$PLATFORM" = iphonesimulator ] && SUFFIX="-simulator" && VPX=(--target=arm64-iphonesimulator-gcc)
+    # libvpx knows no Apple-silicon simulator: portable C is fast enough for tests
+    [ "$PLATFORM" = iphonesimulator ] && SUFFIX="-simulator" && VPX=(--target=generic-gnu)
     CC=$(xcrun --sdk "$PLATFORM" -f clang); CXX=$(xcrun --sdk "$PLATFORM" -f clang++)
     AR=$(xcrun --sdk "$PLATFORM" -f ar); RANLIB=$(xcrun --sdk "$PLATFORM" -f ranlib); STRIP=$(xcrun --sdk "$PLATFORM" -f strip)
     export CC CXX AR RANLIB STRIP
@@ -126,7 +127,12 @@ build_vpx() {
   fetch vpx https://github.com/webmproject/libvpx/archive/refs/tags/v1.15.0.tar.gz e935eded7d81631a538bfae703fd1e293aad1c7fd3407ba00440c95105d2011e
   cd "$SRC/vpx"
   # libvpx has its own toolchain logic: it only wants the deployment target
-  unset CC CXX AR RANLIB STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  if [ "${VPX[0]}" = --target=generic-gnu ]; then
+    export CC="$CC $FLAGS" CXX="$CXX $FLAGS"; export LD="$CC"
+    unset STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  else
+    unset CC CXX AR RANLIB STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  fi
   export IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS
   run ./configure --prefix="$PREFIX" "${VPX[@]}" --disable-shared --enable-static --enable-pic \
     --disable-examples --disable-tools --disable-docs --disable-unit-tests \
