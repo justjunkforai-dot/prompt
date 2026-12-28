@@ -56,8 +56,13 @@ enum Media {
                 "[0:v:0]\(shrink),split[a][b];[a]palettegen[p];[b][p]paletteuse"])
         }
         // Everything below makes a video.
-        let even = "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
+        var even = "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
         var width = Int(info.width), height = Int(info.height)
+        if quality == .small, max(width, height) > 1280 {
+            let shrink = 1280 / Double(max(width, height))
+            (width, height) = (Int(Double(width) * shrink), Int(Double(height) * shrink))
+            even = "scale=1280:1280:force_original_aspect_ratio=decrease,\(even)"
+        }
         var inputs = source
         var filter: [String]
         if hasVideo {
@@ -71,7 +76,8 @@ enum Media {
         func resize(_ size: String) { filter = filter.map { $0.replacingOccurrences(of: even, with: size).replacingOccurrences(of: ",format=yuv420p[v]", with: "," + size + "[v]") } }
         switch ext {
         case "3gp", "3g2": resize("scale='min(640,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p")
-        case "rm": resize("scale='min(1280,iw)':-2,scale=trunc(iw/16)*16:trunc(ih/16)*16,format=yuv420p")
+        case "rm":  // RealMedia can't hold a frame over 64 kB
+            resize("scale=640:480:force_original_aspect_ratio=decrease,scale=trunc(iw/16)*16:trunc(ih/16)*16,format=yuv420p")
         case "dv": resize("scale=720:576:force_original_aspect_ratio=decrease,pad=720:576:-1:-1,format=yuv420p")
         case "amv": resize("scale=160:128:force_original_aspect_ratio=decrease,pad=160:128:-1:-1,format=yuvj420p")
         case "y4m", "mjpeg":  // picture only
@@ -79,10 +85,14 @@ enum Media {
             filter = ["-map", "0:v:0", "-vf", even]
         default: break
         }
+        if ext == "amv", !hasAudio {  // AMV players insist on a sound track
+            filter = ["-filter_complex", "[0:v:0]\(filter.last ?? even)[v];anullsrc=r=22050:cl=mono[a]", "-map", "[v]", "-map", "[a]", "-shortest"]
+        }
         inputs += filter
 
         let factor = quality == .small ? 0.04 : quality == .balanced ? 0.1 : 0.2
-        let bitrate = max(300_000, min(60_000_000, Int(Double(width * height * 30) * factor)))
+        let wanted = Double(width * height * 30) * factor
+        let bitrate = Int(min(60_000_000, max(300_000, wanted)))
         let video = string(info.video_codec), audio = string(info.audio_codec)
         let mpeg4Family = ["mp4", "mov", "m4v", "mkv"].contains(ext)
 
@@ -90,8 +100,10 @@ enum Media {
         if hasVideo, mpeg4Family, quality != .small, ["h264", "hevc"].contains(video) {
             let tag = video == "hevc" && ext != "mkv" ? ["-tag:v", "hvc1"] : []
             let keepAudio = ["aac", "alac", "mp3"].contains(audio) && !(ext == "mov" && audio == "mp3")
-            let args = source + ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"] + tag
-                + (keepAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]) + (ext == "mkv" ? [] : ["-movflags", "+faststart"])
+            var args = source + ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"]
+            args += tag
+            args += keepAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]
+            if ext != "mkv" { args += ["-movflags", "+faststart"] }
             do { return try await run(args) } catch is CancellationError { throw CancellationError() } catch {}
         }
         let q = quality == .small ? "9" : quality == .balanced ? "5" : "2"
@@ -119,7 +131,7 @@ enum Media {
         case "swf": try await run(inputs + ["-c:v", "flv", "-q:v", q] + mp3)
         case "nut": try await run(inputs + ["-c:v", "mpeg4", "-q:v", q] + mp3)
         case "rm":
-            try await run(inputs + ["-c:v", "rv20", "-q:v", q, "-c:a", "ac3", "-ar", "44100", "-ac", "2"])
+            try await run(inputs + ["-c:v", "rv20", "-q:v", "7", "-c:a", "ac3", "-ar", "44100", "-ac", "2"])
         case "dv":
             try await run(inputs + ["-r", "25", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"])
         case "amv":

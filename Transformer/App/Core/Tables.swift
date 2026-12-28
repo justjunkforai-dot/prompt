@@ -279,14 +279,20 @@ enum Tables {
     }
 
     private static func writeODS(_ sheets: [Sheet], to url: URL) throws {
-        let body = sheets.map { sheet in
-            "<table:table table:name=\"\(escapeXML(sheet.name))\">" + sheet.rows.map { row in
-                "<table:table-row>" + (row.isEmpty ? "<table:table-cell/>" : row.map { cell in
+        var body = ""
+        for sheet in sheets {
+            body += "<table:table table:name=\"\(escapeXML(sheet.name))\">"
+            for row in sheet.rows {
+                body += "<table:table-row>"
+                if row.isEmpty { body += "<table:table-cell/>" }
+                for cell in row {
                     let kind = isNumber(cell) ? "office:value-type=\"float\" office:value=\"\(cell)\"" : "office:value-type=\"string\""
-                    return "<table:table-cell \(kind)><text:p>\(escapeXML(cell))</text:p></table:table-cell>"
-                }.joined()) + "</table:table-row>"
-            }.joined() + "</table:table>"
-        }.joined()
+                    body += "<table:table-cell \(kind)><text:p>\(escapeXML(cell))</text:p></table:table-cell>"
+                }
+                body += "</table:table-row>"
+            }
+            body += "</table:table>"
+        }
         try OpenDocument.write(url, type: "spreadsheet", body: "<office:spreadsheet>\(body)</office:spreadsheet>")
     }
 }

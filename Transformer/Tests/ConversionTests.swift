@@ -190,15 +190,16 @@ final class ConversionTests: XCTestCase {
 
     func testPasswords() async throws {
         let folder = try sampleFolder()
-        for format in ["zip", "7z"] {
+        for (format, password) in [("zip", "s3cret"), ("7z", "s3cret é")] {
             let archive = try Paths.temporary().appendingPathComponent("locked." + format)
-            try await Archive.create(archive, from: [folder], format: format, password: "s3cret é")
+            try await Archive.create(archive, from: [folder], format: format, password: password)
             do { try await Archive.extract(archive, to: Paths.temporary()); XCTFail("\(format) opened without its password") } catch AppError.needsPassword {}
             do { try await Archive.extract(archive, to: Paths.temporary(), password: "wrong"); XCTFail("\(format) opened with a wrong password") } catch AppError.message {}
             let out = try Paths.temporary()
-            try await Archive.extract(archive, to: out, password: "s3cret é")
+            try await Archive.extract(archive, to: out, password: password)
             XCTAssert(FileManager.default.fileExists(atPath: out.appendingPathComponent("Stuff/inner/data.bin").path), format)
         }
+        do { try await Archive.create(Paths.temporary().appendingPathComponent("x.zip"), from: [folder], format: "zip", password: "é"); XCTFail("zip took an accented password") } catch AppError.message {}
         do { try await Archive.extract(try fixture("locked.rar"), to: Paths.temporary()); XCTFail("locked.rar opened") } catch AppError.needsPassword {}
     }
 

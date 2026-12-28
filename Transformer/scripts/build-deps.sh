@@ -53,7 +53,8 @@ case $PLATFORM in
         --enable-videotoolbox --enable-audiotoolbox) ;;
   *) echo "unknown platform $PLATFORM"; exit 1 ;;
 esac
-export CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" CPPFLAGS="-I$PREFIX/include" LDFLAGS="$FLAGS -L$PREFIX/lib"
+# CPPFLAGS repeats the flags: configure runs the bare preprocessor too, which needs the SDK path
+export CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" CPPFLAGS="$FLAGS -I$PREFIX/include" LDFLAGS="$FLAGS -L$PREFIX/lib"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_PATH=""
 
 autotools() { # name, configure args...
@@ -159,7 +160,7 @@ build_ffmpeg() {
 package xz-5.6.4 build_xz
 package zstd-1.5.7 build_zstd
 package libarchive-3.8.1 build_libarchive
-package sevenzip-24.09 build_sevenzip
+package sevenzip-24.09-2 build_sevenzip
 package lame-3.100 build_lame
 package opus-1.5.2 build_opus
 package webp-1.5.0 build_webp

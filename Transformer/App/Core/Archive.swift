@@ -1,5 +1,16 @@
 import Foundation
 
+/// Builds binary headers field by field.
+struct LittleEndian {
+    var data = Data()
+    mutating func add8(_ values: Int...) { for n in values { data.append(UInt8(n & 255)) } }
+    mutating func add16(_ values: Int...) { for n in values { add8(n, n >> 8) } }
+    mutating func add32(_ values: Int...) { for n in values { add8(n, n >> 8, n >> 16, n >> 24) } }
+}
+
+/// zlib's function, which the method of the same name below would otherwise hide.
+private func finishDeflate(_ stream: UnsafeMutablePointer<z_stream>) -> Int32 { deflate(stream, Z_FINISH) }
+
 /// Archives and disk images. libarchive goes first (it streams, and reads odd file names well);
 /// 7-Zip takes over for encryption and the many formats only it knows: dmg, msi, wim, vhd, exe…
 enum Archive {
@@ -18,8 +29,9 @@ enum Archive {
     static let encryptable: Set<String> = ["zip", "7z", "cbz", "cb7"]
 
     private static let regular: UInt32 = 0o100000, directory: UInt32 = 0o040000
-    // libarchive converts names through the C locale, which is ASCII-only by default.
-    private static let locale: Void = { setlocale(LC_CTYPE, "UTF-8") }()
+    /// libarchive converts names through the C locale, which is ASCII-only until changed. Not every system
+    /// ships a UTF-8 one; without it, names that need converting are left to 7-Zip, which has its own tables.
+    private static let hasUTF8Locale: Bool = ["UTF-8", "en_US.UTF-8", "C.UTF-8"].contains { (name: String) in setlocale(LC_CTYPE, name) != nil }
 
     // MARK: Reading
 
@@ -44,7 +56,7 @@ enum Archive {
     }
 
     private static func open<T>(_ url: URL, _ body: (OpaquePointer) throws -> T) throws -> T {
-        _ = locale
+        _ = hasUTF8Locale
         guard let a = archive_read_new() else { throw AppError.message("Out of memory.") }
         defer { archive_read_free(a) }
         archive_read_support_filter_all(a)
@@ -60,13 +72,13 @@ enum Archive {
         return try body(a)
     }
 
-    private static func name(_ entry: OpaquePointer) -> String {
+    private static func name(_ entry: OpaquePointer) -> String? {
         if let raw = archive_entry_pathname(entry) {
             let data = Data(bytes: raw, count: strlen(raw))
             if let s = String(data: data, encoding: .utf8) { return s }
             return decodeText(data)
         }
-        return archive_entry_pathname_utf8(entry).map { String(cString: $0) } ?? "file"
+        return archive_entry_pathname_utf8(entry).map { String(cString: $0) }
     }
 
     /// The "raw" reader accepts any bytes, so it only counts when something was actually decompressed.
@@ -83,7 +95,8 @@ enum Archive {
                 guard r >= ARCHIVE_WARN, let entry else { throw fail(a) }
                 if isPlainFile(a) { throw AppError.message("This file isn't an archive, so there's nothing to extract.") }
                 let raw = archive_format(a) == ARCHIVE_FORMAT_RAW
-                try body(a, entry, raw ? Paths.stem(url.lastPathComponent) : name(entry))
+                guard let path = raw ? Paths.stem(url.lastPathComponent) : name(entry) else { throw AppError.message("This archive has file names that can't be read.") }
+                try body(a, entry, path)
             }
         }
     }
@@ -108,9 +121,14 @@ enum Archive {
 
     /// Path components that are safe to create below the destination: no "..", no absolute paths.
     static func safeComponents(_ path: String) -> [String] {
-        path.replacingOccurrences(of: "\\", with: "/").split(separator: "/").map(String.init)
-            .filter { $0 != "." && $0 != ".." && !$0.contains("\0") }
-            .map { $0.utf8.count <= 250 ? $0 : String($0.prefix(60)) + "." + String(($0 as NSString).pathExtension.prefix(20)) }
+        var parts: [String] = []
+        for piece in path.replacingOccurrences(of: "\\", with: "/").split(separator: "/") {
+            let part = String(piece)
+            if part == "." || part == ".." || part.contains("\0") { continue }
+            // The file system allows 255 bytes per name.
+            if part.utf8.count <= 250 { parts.append(part) } else { parts.append("\(part.prefix(60)).\((part as NSString).pathExtension.prefix(20))") }
+        }
+        return parts
     }
 
     /// Extracts everything, or just the entries whose paths are in `only`.
@@ -196,8 +214,11 @@ enum Archive {
         if output.contains("Cannot open the file as archive") || output.contains("Can not open the file as archive") {
             return .message("This file isn't an archive that can be opened, or it is damaged.")
         }
-        let line = output.split(separator: "\n").first { $0.contains("ERROR") }.map(String.init) ?? "it may be damaged."
-        return .message("Couldn't read this archive: \(line)")
+        // The reason sits on the "ERROR" line or right below it.
+        let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let at = lines.firstIndex { $0.uppercased().contains("ERROR") }
+        let reason = at.map { i in lines[i...].prefix(2).joined(separator: " ").replacingOccurrences(of: "ERROR: ", with: "") }
+        return .message("This archive didn't work: \(reason ?? "it may be damaged").")
     }
 
     private static func list7z(_ url: URL) throws -> [Entry] {
@@ -252,8 +273,12 @@ enum Archive {
         if format == "wim" { return try await create7z(url, from: items, type: "wim", password: nil) }
         if let password, !password.isEmpty {
             guard encryptable.contains(format) else { throw AppError.message("Only zip and 7z can have a password.") }
+            if format == "zip", !password.allSatisfy(\.isASCII) {
+                throw AppError.message("Zip passwords can only use plain English letters, digits and symbols. Choose 7z to use any other characters.")
+            }
             return try await create7z(url, from: items, type: format, password: password)
         }
+        if !hasUTF8Locale, format == "zip" || format == "7z" { return try await create7z(url, from: items, type: format, password: nil) }
         try createStreaming(url, from: items, format: format, progress: progress)
     }
 
@@ -296,18 +321,69 @@ enum Archive {
         }
     }
 
-    /// Builds a zip from memory: docx, xlsx and epub are all zips. `stored` entries aren't compressed.
+    /// Builds a zip from memory: docx, xlsx, odt and epub are all zips. Not done with libarchive, because it
+    /// streams and so writes sizes after the data, which strict readers like LibreOffice reject.
     static func zip(_ url: URL, entries: [(name: String, data: Data, stored: Bool)]) throws {
-        try write(url, format: "zip") { a in
-            for e in entries {
-                _ = e.stored ? archive_write_zip_set_compression_store(a) : archive_write_zip_set_compression_deflate(a)
-                try add(a, name: e.name, isFolder: false, size: Int64(e.data.count)) { emit in try emit(e.data) }
+        var body = Data(), directory = Data()
+        for e in entries {
+            let packed = e.stored ? e.data : try deflate(e.data)
+            let sum = e.data.withUnsafeBytes { crc32(0, $0.bindMemory(to: UInt8.self).baseAddress, uInt($0.count)) }
+            let name = Data(e.name.utf8)
+            // Shared by the entry's own header and the directory at the end.
+            var fields = LittleEndian()
+            fields.add16(20, 0x0800, e.stored ? 0 : 8, 0, 0x21)  // version, UTF-8 names, method, 1 January 1980
+            fields.add32(e.data.isEmpty ? 0 : Int(sum), packed.count, e.data.count)
+            fields.add16(name.count, 0)
+
+            var central = LittleEndian()
+            central.add32(0x02014B50)
+            central.add16(20)
+            central.data.append(fields.data)
+            central.add16(0, 0, 0)
+            central.add32(0, body.count)
+            directory.append(central.data)
+            directory.append(name)
+
+            var local = LittleEndian()
+            local.add32(0x04034B50)
+            local.data.append(fields.data)
+            body.append(local.data)
+            body.append(name)
+            body.append(packed)
+        }
+        guard body.count < 0xFFFF_FFFF, entries.count < 0xFFFF else { throw AppError.message("This document is too large to save.") }
+        var end = LittleEndian()
+        end.add32(0x06054B50, 0)
+        end.add16(entries.count, entries.count)
+        end.add32(directory.count, body.count)
+        end.add16(0)
+        body.append(directory)
+        body.append(end.data)
+        try body.write(to: url)
+    }
+
+    private static func deflate(_ data: Data) throws -> Data {
+        var stream = z_stream()
+        guard deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { throw AppError.message("Out of memory.") }
+        defer { deflateEnd(&stream) }
+        var out = Data(count: Int(deflateBound(&stream, uLong(data.count))) + 16)
+        let room = out.count
+        let status: Int32 = data.withUnsafeBytes { input in
+            out.withUnsafeMutableBytes { output in
+                stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: UInt8.self).baseAddress)
+                stream.avail_in = uInt(input.count)
+                stream.next_out = output.bindMemory(to: UInt8.self).baseAddress
+                stream.avail_out = uInt(room)
+                return finishDeflate(&stream)
             }
         }
+        guard status == Z_STREAM_END else { throw AppError.message("The document couldn't be compressed.") }
+        out.count = room - Int(stream.avail_out)
+        return out
     }
 
     private static func write(_ url: URL, format: String, _ body: (OpaquePointer) throws -> Void) throws {
-        _ = locale
+        _ = hasUTF8Locale
         guard let a = archive_write_new() else { throw AppError.message("Out of memory.") }
         defer { archive_write_free(a) }
         func check(_ r: Int32) throws {
@@ -343,7 +419,7 @@ enum Archive {
         guard let e = archive_entry_new() else { throw AppError.message("Out of memory.") }
         defer { archive_entry_free(e) }
         func fail() -> AppError { .message(archive_error_string(a).map { String(cString: $0) } ?? "Couldn't write the archive.") }
-        archive_entry_set_pathname_utf8(e, name)
+        if hasUTF8Locale { archive_entry_set_pathname_utf8(e, name) } else { archive_entry_set_pathname(e, name) }
         archive_entry_set_filetype(e, isFolder ? directory : regular)
         archive_entry_set_perm(e, isFolder ? 0o755 : 0o644)
         archive_entry_set_size(e, size)

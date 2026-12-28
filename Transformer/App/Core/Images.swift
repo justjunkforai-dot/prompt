@@ -115,22 +115,30 @@ enum Images {
             try Data(svg.utf8).write(to: url)
         case "ico":
             let icons = [16, 32, 48, 256].compactMap { s in resized(image, width: s, height: s).flatMap(pngData).map { (s, $0) } }
-            func le16(_ n: Int) -> [UInt8] { [UInt8(n & 255), UInt8(n >> 8 & 255)] }
-            func le32(_ n: Int) -> [UInt8] { le16(n & 0xFFFF) + le16(n >> 16) }
-            var header = le16(0) + le16(1) + le16(icons.count), offset = 6 + 16 * icons.count
+            var file = LittleEndian()
+            file.add16(0, 1, icons.count)
+            var offset = 6 + 16 * icons.count
             for (size, png) in icons {
-                header += [UInt8(size & 255), UInt8(size & 255), 0, 0] + le16(1) + le16(32) + le32(png.count) + le32(offset)
+                file.add8(size, size, 0, 0)  // 256 is written as 0
+                file.add16(1, 32)
+                file.add32(png.count, offset)
                 offset += png.count
             }
-            try (Data(header) + icons.map(\.1).reduce(Data(), +)).write(to: url)
+            for (_, png) in icons { file.data.append(png) }
+            try file.data.write(to: url)
         case "icns":
-            func be32(_ n: Int) -> Data { Data([UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)]) }
+            func be32(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).bigEndian) { Data($0) } }
             var body = Data()
             for (code, size) in [("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024)] {
                 guard let png = resized(image, width: size, height: size).flatMap(pngData) else { continue }
-                body += Data(code.utf8) + be32(png.count + 8) + png
+                body.append(Data(code.utf8))
+                body.append(be32(png.count + 8))
+                body.append(png)
             }
-            try (Data("icns".utf8) + be32(body.count + 8) + body).write(to: url)
+            var file = Data("icns".utf8)
+            file.append(be32(body.count + 8))
+            file.append(body)
+            try file.write(to: url)
         default:
             guard ffmpeg.contains(ext), let png = pngData(image) else { throw AppError.message("Pictures can't become .\(ext).") }
             let temp = try Paths.temporary().appendingPathComponent("in.png")
@@ -196,36 +204,49 @@ enum Slides {
             "<Relationships xmlns=\"\(pkg)/relationships\">" + list.map { "<Relationship Id=\"\($0.0)\" Type=\"\(rel)/\($0.1)\" Target=\"\($0.2)\"/>" }.joined() + "</Relationships>"
         }
         var parts: [(String, String)] = [], media: [(String, Data, Bool)] = []
-        for (i, image) in images.enumerated() {
+        for image in images {
             guard let flat = Images.hasAlpha(image) ? Images.resized(image, width: image.width, height: image.height, opaque: true) : image,
                   let jpg = UIImage(cgImage: flat).jpegData(compressionQuality: 0.88) else { continue }
             let fit = min(Double(width) / Double(image.width), Double(height) / Double(image.height))
             let w = Int(Double(image.width) * fit), h = Int(Double(image.height) * fit), n = media.count + 1
-            _ = i
             media.append(("ppt/media/image\(n).jpg", jpg, true))
             parts.append(("ppt/slides/slide\(n).xml", "<p:sld \(ns)><p:cSld><p:spTree>\(empty)<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Page \(n)\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"\((width - w) / 2)\" y=\"\((height - h) / 2)\"/><a:ext cx=\"\(w)\" cy=\"\(h)\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"))
             parts.append(("ppt/slides/_rels/slide\(n).xml.rels", rels([("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "image", "../media/image\(n).jpg")])))
         }
         let count = media.count
-        let color = { (name: String, hex: String) in "<a:\(name)><a:srgbClr val=\"\(hex)\"/></a:\(name)>" }
+        func color(_ name: String, _ hex: String) -> String { "<a:\(name)><a:srgbClr val=\"\(hex)\"/></a:\(name)>" }
+        let palette: [(String, String)] = [("dk1", "000000"), ("lt1", "FFFFFF"), ("dk2", "44546A"), ("lt2", "E7E6E6"), ("accent1", "4472C4"), ("accent2", "ED7D31"),
+                                           ("accent3", "A5A5A5"), ("accent4", "FFC000"), ("accent5", "5B9BD5"), ("accent6", "70AD47"), ("hlink", "0563C1"), ("folHlink", "954F72")]
+        let colors = palette.map { color($0.0, $0.1) }.joined()
+        let fonts = ["majorFont", "minorFont"].map { "<a:\($0)><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:\($0)>" }.joined()
         let fill = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>"
-        let theme = "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Plain\"><a:themeElements><a:clrScheme name=\"Plain\">"
-            + color("dk1", "000000") + color("lt1", "FFFFFF") + color("dk2", "44546A") + color("lt2", "E7E6E6") + (1...6).map { color("accent\($0)", ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"][$0 - 1]) }.joined() + color("hlink", "0563C1") + color("folHlink", "954F72")
-            + "</a:clrScheme><a:fontScheme name=\"Plain\">" + ["majorFont", "minorFont"].map { "<a:\($0)><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:\($0)>" }.joined()
-            + "</a:fontScheme><a:fmtScheme name=\"Plain\"><a:fillStyleLst>\(fill)\(fill)\(fill)</a:fillStyleLst><a:lnStyleLst>" + String(repeating: "<a:ln w=\"6350\">\(fill)</a:ln>", count: 3) + "</a:lnStyleLst><a:effectStyleLst>" + String(repeating: "<a:effectStyle><a:effectLst/></a:effectStyle>", count: 3) + "</a:effectStyleLst><a:bgFillStyleLst>\(fill)\(fill)\(fill)</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
-        let overrides = [("presentation", "presentationml.presentation.main"), ("slideMasters/slideMaster1", "presentationml.slideMaster"), ("slideLayouts/slideLayout1", "presentationml.slideLayout"), ("theme/theme1", "theme")]
-            + (0..<count).map { ("slides/slide\($0 + 1)", "presentationml.slide") }
-        parts = [
-            ("[Content_Types].xml", "<Types xmlns=\"\(pkg)/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" + overrides.map { "<Override PartName=\"/ppt/\($0.0).xml\" ContentType=\"\(ct).\($0.1)+xml\"/>" }.joined() + "</Types>"),
+        let fills = fill + fill + fill
+        let lines = String(repeating: "<a:ln w=\"6350\">\(fill)</a:ln>", count: 3)
+        let effects = String(repeating: "<a:effectStyle><a:effectLst/></a:effectStyle>", count: 3)
+        let theme = "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Plain\"><a:themeElements><a:clrScheme name=\"Plain\">\(colors)</a:clrScheme><a:fontScheme name=\"Plain\">\(fonts)</a:fontScheme><a:fmtScheme name=\"Plain\"><a:fillStyleLst>\(fills)</a:fillStyleLst><a:lnStyleLst>\(lines)</a:lnStyleLst><a:effectStyleLst>\(effects)</a:effectStyleLst><a:bgFillStyleLst>\(fills)</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
+        var overrides: [(String, String)] = [("presentation", "presentationml.presentation.main"), ("slideMasters/slideMaster1", "presentationml.slideMaster"),
+                                             ("slideLayouts/slideLayout1", "presentationml.slideLayout"), ("theme/theme1", "theme")]
+        var slideIds = "", links: [(String, String, String)] = [("rId1", "slideMaster", "slideMasters/slideMaster1.xml")]
+        for i in 0..<count {
+            overrides.append(("slides/slide\(i + 1)", "presentationml.slide"))
+            slideIds += "<p:sldId id=\"\(256 + i)\" r:id=\"rId\(i + 2)\"/>"
+            links.append(("rId\(i + 2)", "slide", "slides/slide\(i + 1).xml"))
+        }
+        links.append(("rId\(count + 2)", "theme", "theme/theme1.xml"))
+        let types = overrides.map { "<Override PartName=\"/ppt/\($0.0).xml\" ContentType=\"\(ct).\($0.1)+xml\"/>" }.joined()
+        let clrMap = (["bg1=\"lt1\"", "tx1=\"dk1\"", "bg2=\"lt2\"", "tx2=\"dk2\"", "hlink=\"hlink\"", "folHlink=\"folHlink\""] + (1...6).map { "accent\($0)=\"accent\($0)\"" }).joined(separator: " ")
+        let fixed: [(String, String)] = [
+            ("[Content_Types].xml", "<Types xmlns=\"\(pkg)/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\(types)</Types>"),
             ("_rels/.rels", rels([("rId1", "officeDocument", "ppt/presentation.xml")])),
-            ("ppt/presentation.xml", "<p:presentation \(ns)><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>" + (0..<count).map { "<p:sldId id=\"\(256 + $0)\" r:id=\"rId\($0 + 2)\"/>" }.joined() + "</p:sldIdLst><p:sldSz cx=\"\(width)\" cy=\"\(height)\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>"),
-            ("ppt/_rels/presentation.xml.rels", rels([("rId1", "slideMaster", "slideMasters/slideMaster1.xml")] + (0..<count).map { ("rId\($0 + 2)", "slide", "slides/slide\($0 + 1).xml") } + [("rId\(count + 2)", "theme", "theme/theme1.xml")])),
-            ("ppt/slideMasters/slideMaster1.xml", "<p:sldMaster \(ns)><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>\(empty)</p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst></p:sldMaster>"),
+            ("ppt/presentation.xml", "<p:presentation \(ns)><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst>\(slideIds)</p:sldIdLst><p:sldSz cx=\"\(width)\" cy=\"\(height)\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>"),
+            ("ppt/_rels/presentation.xml.rels", rels(links)),
+            ("ppt/slideMasters/slideMaster1.xml", "<p:sldMaster \(ns)><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>\(empty)</p:spTree></p:cSld><p:clrMap \(clrMap)/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/></p:sldLayoutIdLst></p:sldMaster>"),
             ("ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "theme", "../theme/theme1.xml")])),
             ("ppt/slideLayouts/slideLayout1.xml", "<p:sldLayout \(ns) type=\"blank\"><p:cSld name=\"Blank\"><p:spTree>\(empty)</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"),
             ("ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels([("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")])),
             ("ppt/theme/theme1.xml", theme),
-        ] + parts
+        ]
+        parts = fixed + parts
         try Archive.zip(url, entries: parts.map { ($0.0, Data((head + $0.1).utf8), false) } + media)
     }
 }
