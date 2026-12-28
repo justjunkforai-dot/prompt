@@ -24,4 +24,10 @@ xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination 
   CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
 status=$?
 grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
+# Small copies of the screenshots in the log, for reviewing a run without downloading its results.
+for shot in /tmp/results/screens/*.png; do
+  [ -f "$shot" ] || continue
+  sips -s format jpeg -s formatOptions 60 -Z 900 "$shot" --out "$STAGE/shot.jpg" >/dev/null 2>&1
+  echo "SCREEN $(basename "$shot" .png) $(base64 -i "$STAGE/shot.jpg" | tr -d '\n')"
+done
 exit $status
