@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: anyfile-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   engines:
     runs-on: macos-15
@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: AnyFile/build/deps/${{ matrix.platform }}
-          key: engines-${{ matrix.platform }}-${{ hashFiles('AnyFile/scripts/build-deps.sh', 'AnyFile/scripts/patch-fftools.py') }}
+          key: engines-${{ matrix.platform }}-${{ hashFiles('AnyFile/scripts/*') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           which pkg-config || brew install pkgconf

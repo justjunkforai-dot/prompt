@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the native engines (FFmpeg + codecs, libarchive) as static libraries.
+# Builds the native engines (FFmpeg + codecs, libarchive, 7-Zip) as static libraries.
 #   scripts/build-deps.sh iphoneos | iphonesimulator | linux
 # "linux" exists so the engines can be exercised without a Mac.
 # Sources are unpacked into a fresh temporary directory on every run.
@@ -66,6 +66,16 @@ cp libzstd.a "$PREFIX/lib/"; cp zstd.h zstd_errors.h zdict.h "$PREFIX/include/"
 fetch libarchive https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz bde832a5e3344dc723cfe9cc37f8e54bde04565bfe6f136bc1bd31ab352e9fab
 autotools libarchive --disable-bsdtar --disable-bsdcpio --disable-bsdcat --disable-bsdunzip \
   --disable-acl --disable-xattr --without-xml2 --without-expat --without-openssl --without-lz4 --without-libb2
+
+fetch sevenzip https://github.com/ip7z/7zip/archive/refs/tags/24.09.tar.gz e4757b307925227724a2044651193664ba3d04e9ac13b8e631f1667896014bbf
+echo "== 7-Zip ($PLATFORM)"
+python3 "$ROOT/scripts/patch-7zip.py" "$SRC/sevenzip"
+cd "$SRC/sevenzip/CPP/7zip/Bundles/Alone2"
+mkdir -p "$SRC/sevenzip/objects"
+( unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  run make -j"$JOBS" -f makefile.gcc O="$SRC/sevenzip/objects" CC="$CC" CXX="$CXX" MY_ARCH="$FLAGS" \
+    CFLAGS_WARN_WALL= anyfile_objects )
+"$AR" rcs "$PREFIX/lib/lib7zz.a" "$SRC/sevenzip/objects"/*.o
 
 fetch lame https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 # lame 3.100 lists a symbol it no longer defines
