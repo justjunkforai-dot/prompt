@@ -42,15 +42,19 @@ case $PLATFORM in
     FF=() ;;  # needs nasm: without it FFmpeg's x86 scaler produces garbage
   iphoneos|iphonesimulator)
     SDK=$(xcrun --sdk "$PLATFORM" --show-sdk-path)
-    SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
-    # libvpx knows no Apple-silicon simulator: portable C is fast enough for tests
-    [ "$PLATFORM" = iphonesimulator ] && SUFFIX="-simulator" && VPX=(--target=generic-gnu)
+    ARCH=arm64; SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
+    if [ "$PLATFORM" = iphonesimulator ]; then
+      ARCH=$(uname -m)  # the simulator runs the Mac's own architecture
+      SUFFIX="-simulator"
+      VPX=(--target=generic-gnu)  # libvpx knows no Apple-silicon simulator: portable C is fast enough for tests
+    fi
     CC=$(xcrun --sdk "$PLATFORM" -f clang); CXX=$(xcrun --sdk "$PLATFORM" -f clang++)
     AR=$(xcrun --sdk "$PLATFORM" -f ar); RANLIB=$(xcrun --sdk "$PLATFORM" -f ranlib); STRIP=$(xcrun --sdk "$PLATFORM" -f strip)
     export CC CXX AR RANLIB STRIP
-    FLAGS="-O2 -target arm64-apple-ios$MIN_IOS$SUFFIX -isysroot $SDK"
-    HOST=(--host=aarch64-apple-darwin)
-    FF=(--enable-cross-compile --target-os=darwin --arch=arm64 --sysroot="$SDK"
+    FLAGS="-O2 -target $ARCH-apple-ios$MIN_IOS$SUFFIX -isysroot $SDK"
+    HOST=(--host=${ARCH/arm64/aarch64}-apple-darwin)
+    # On x86, FFmpeg needs nasm: without it the scaler produces garbage.
+    FF=(--enable-cross-compile --target-os=darwin --arch="$ARCH" --sysroot="$SDK"
         --enable-videotoolbox --enable-audiotoolbox) ;;
   *) echo "unknown platform $PLATFORM"; exit 1 ;;
 esac
@@ -80,7 +84,7 @@ build_zstd() {
 build_libarchive() {
   fetch libarchive https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz bde832a5e3344dc723cfe9cc37f8e54bde04565bfe6f136bc1bd31ab352e9fab
   local system=() option
-  [ "$PLATFORM" = linux ] || system=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$PLATFORM" -DCMAKE_OSX_ARCHITECTURES=arm64
+  [ "$PLATFORM" = linux ] || system=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$PLATFORM" -DCMAKE_OSX_ARCHITECTURES="$ARCH"
     -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_MACOSX_BUNDLE=OFF)
   for option in TEST TAR CPIO CAT UNZIP OPENSSL MBEDTLS NETTLE LIBB2 LZ4 LZO LIBXML2 EXPAT ACL XATTR WERROR; do system+=("-DENABLE_$option=OFF"); done
   mkdir -p "$SRC/libarchive/out"; cd "$SRC/libarchive/out"

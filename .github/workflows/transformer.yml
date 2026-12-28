@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel, macos-26]
+        runner: [macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - id: cache
@@ -46,25 +46,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15]
+        runner: [macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - id: cache
         uses: actions/cache/restore@v4
         with:
           path: Transformer/build/deps/iphonesimulator
-          key: engines3-iphonesimulator-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
-          restore-keys: engines3-iphonesimulator-
+          key: engines3${{ runner.arch == 'X64' && 'x64' || '' }}-iphonesimulator-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}
+          restore-keys: engines3${{ runner.arch == 'X64' && 'x64' || '' }}-iphonesimulator-
       - id: build
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           which pkg-config || brew install pkgconf
+          which nasm || brew install nasm
           Transformer/scripts/build-deps.sh iphonesimulator
       - if: always() && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: Transformer/build/deps/iphonesimulator
-          key: engines3-iphonesimulator-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
+          key: engines3${{ runner.arch == 'X64' && 'x64' || '' }}-iphonesimulator-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
       - run: brew install xcodegen
       - run: Transformer/scripts/test.sh
       - if: always()

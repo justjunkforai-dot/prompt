@@ -21,7 +21,7 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \
-  CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
+  ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
 status=$?
 grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
