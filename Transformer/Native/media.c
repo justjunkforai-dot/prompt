@@ -7,9 +7,9 @@
 #include <libavformat/avformat.h>
 #include <libavutil/log.h>
 
-extern atomic_int anyfile_cancel;
-extern _Atomic int64_t anyfile_position;
-int anyfile_ffmpeg_main(int argc, char **argv);
+extern atomic_int transformer_cancel;
+extern _Atomic int64_t transformer_position;
+int transformer_ffmpeg_main(int argc, char **argv);
 
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 static char last_error[1024];
@@ -57,12 +57,12 @@ int af_ffmpeg_run(int argc, char **argv) {
     last_error[0] = 0;
     pthread_mutex_unlock(&log_lock);
     av_log_set_callback(log_callback);
-    return anyfile_ffmpeg_main(argc, argv);
+    return transformer_ffmpeg_main(argc, argv);
 }
 
-void af_ffmpeg_cancel(void) { atomic_store(&anyfile_cancel, 1); }
+void af_ffmpeg_cancel(void) { atomic_store(&transformer_cancel, 1); }
 double af_ffmpeg_position(void) {
-    int64_t p = atomic_load(&anyfile_position);
+    int64_t p = atomic_load(&transformer_position);
     return p > 0 ? (double)p / AV_TIME_BASE : 0;
 }
 void af_ffmpeg_last_error(char *out, int size) {

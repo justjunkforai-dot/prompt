@@ -382,7 +382,7 @@ extension RichDoc {
             case .rule: body += "<empty-line/>"
             }
         }
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:l=\"http://www.w3.org/1999/xlink\"><description><title-info><genre>other</genre><author><nickname>AnyFile</nickname></author><book-title>\(escapeXML(title))</book-title><lang>en</lang></title-info></description><body>\(body)\(open ? "<empty-line/></section>" : "<section><p/></section>")</body>\(binaries)</FictionBook>\n"
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\" xmlns:l=\"http://www.w3.org/1999/xlink\"><description><title-info><genre>other</genre><author><nickname>Transformer</nickname></author><book-title>\(escapeXML(title))</book-title><lang>en</lang></title-info></description><body>\(body)\(open ? "<empty-line/></section>" : "<section><p/></section>")</body>\(binaries)</FictionBook>\n"
     }
 
     // MARK: Data

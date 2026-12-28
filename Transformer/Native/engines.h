@@ -1,5 +1,5 @@
-#ifndef ANYFILE_ENGINES_H
-#define ANYFILE_ENGINES_H
+#ifndef TRANSFORMER_ENGINES_H
+#define TRANSFORMER_ENGINES_H
 #include <stdint.h>
 
 /// What a media file contains, as FFmpeg sees it.

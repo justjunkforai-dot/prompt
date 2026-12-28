@@ -62,7 +62,7 @@ struct FolderView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
-        .navigationTitle(folder == Paths.documents ? "AnyFile" : folder.lastPathComponent)
+        .navigationTitle(folder == Paths.documents ? "Transformer" : folder.lastPathComponent)
         .toolbar { toolbar }
         .environment(\.editMode, $editMode)
         .task(id: library.version) { reload() }
@@ -91,7 +91,7 @@ struct FolderView: View {
             Image(systemName: folder == Paths.documents ? "doc.zipper" : "folder").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.silver)
                 .frame(width: 112, height: 112).glass(32).padding(.bottom, 12)
             Text(folder == Paths.documents ? "Open, unzip or convert any file" : "This folder is empty").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text("Add something from Files or Photos, or choose AnyFile in another app's share menu.")
+            Text("Add something from Files or Photos, or choose Transformer in another app's share menu.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             VStack(spacing: 12) {
                 Button { picking = true } label: { Text("Choose files").frame(maxWidth: .infinity) }.buttonStyle(SilverButton())

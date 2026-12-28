@@ -100,7 +100,7 @@ build_sevenzip() {
   mkdir -p "$SRC/sevenzip/objects"
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
   run make -j"$JOBS" -f makefile.gcc O="$SRC/sevenzip/objects" CC="$CC" CXX="$CXX" MY_ARCH="$FLAGS" \
-    CFLAGS_WARN_WALL= anyfile_objects
+    CFLAGS_WARN_WALL= transformer_objects
   "$AR" rcs "$PREFIX/lib/lib7zz.a" "$SRC/sevenzip/objects"/*.o
 }
 

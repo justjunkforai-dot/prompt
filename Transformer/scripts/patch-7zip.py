@@ -17,7 +17,7 @@ patch("Common/StdOutStream.h", (
     "  void AttachStdStream(FILE *stream) { _stream = stream; }"))
 
 patch("7zip/UI/Console/MainAr.cpp",
-    ("int Z7_CDECL main\n(", "static int anyfile_7z_main\n("),
+    ("int Z7_CDECL main\n(", "static int transformer_7z_main\n("),
     # Leave the host app's signal handlers alone.
     ("  NConsoleClose::CCtrlHandlerSetter ctrlHandlerSetter;\n", ""))
 main = root / "7zip/UI/Console/MainAr.cpp"
@@ -33,7 +33,7 @@ int af_7z_run(int argc, char **argv, const char *log_path)
   NConsoleClose::g_BreakCounter = 0;
   g_StdOut.AttachStdStream(log);
   g_StdErr.AttachStdStream(log);
-  const int res = anyfile_7z_main(argc, argv);
+  const int res = transformer_7z_main(argc, argv);
   g_StdOut.AttachStdStream(stdout);
   g_StdErr.AttachStdStream(stderr);
   fclose(log);
@@ -44,4 +44,4 @@ void af_7z_cancel(void) { NConsoleClose::g_BreakCounter = 1; }
 """)
 
 mak = root / "7zip/7zip_gcc.mak"
-mak.write_text(mak.read_text() + "\nanyfile_objects: $(OBJS)\n")
+mak.write_text(mak.read_text() + "\ntransformer_objects: $(OBJS)\n")

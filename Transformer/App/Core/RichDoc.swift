@@ -102,7 +102,7 @@ extension RichDoc {
         }
     }
 
-    static func html(_ root: XNode, image: (String) -> Data?) -> RichDoc {
+    static func html(_ root: XNode, image: @escaping (String) -> Data?) -> RichDoc {
         var reader = HTMLReader(image: image)
         reader.walk(root, style: Run(text: ""), list: nil, level: -1)
         reader.flush()

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AnyFileApp: App {
+struct TransformerApp: App {
     @StateObject private var library = Library()
 
     init() {

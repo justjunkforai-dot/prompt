@@ -1,7 +1,7 @@
 import AVFoundation
 import PDFKit
 import XCTest
-@testable import AnyFile
+@testable import Transformer
 
 /// Runs the app's real converters on real files and reads every result back.
 final class ConversionTests: XCTestCase {

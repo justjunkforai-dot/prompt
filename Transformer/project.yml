@@ -1,6 +1,6 @@
-name: AnyFile
+name: Transformer
 options:
-  bundleIdPrefix: com.anyfile
+  bundleIdPrefix: com.transformer
   deploymentTarget: { iOS: "16.0" }
   createIntermediateGroups: true
 packages:
@@ -12,7 +12,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     ARCHS: arm64
 targets:
-  AnyFile:
+  Transformer:
     type: application
     platform: iOS
     sources: [App, Native]
@@ -20,7 +20,7 @@ targets:
     info:
       path: build/Info.plist
       properties:
-        CFBundleDisplayName: AnyFile
+        CFBundleDisplayName: Transformer
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: { UIColorName: LaunchBackground }
@@ -37,7 +37,7 @@ targets:
             LSItemContentTypes: [public.data, public.content, public.item, public.archive]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.transformer.anyformat
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -52,7 +52,7 @@ targets:
           -lmp3lame -lopus -lvpx -lwebpmux -lwebp -lsharpyuv -llzma -lzstd
           -lz -lbz2 -liconv -lxml2 -lsqlite3 -lc++
           -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework Security
-  AnyFileTests:
+  TransformerTests:
     type: bundle.unit-test
     platform: iOS
     sources:
@@ -61,22 +61,22 @@ targets:
       - path: Tests/Fixtures
         type: folder
         buildPhase: resources
-    dependencies: [{ target: AnyFile }]
+    dependencies: [{ target: Transformer }]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.tests
-  AnyFileUITests:
+        PRODUCT_BUNDLE_IDENTIFIER: com.transformer.anyformat.tests
+  TransformerUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
-    dependencies: [{ target: AnyFile }]
+    dependencies: [{ target: Transformer }]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-        PRODUCT_BUNDLE_IDENTIFIER: com.anyfile.uitests
-        TEST_TARGET_NAME: AnyFile
+        PRODUCT_BUNDLE_IDENTIFIER: com.transformer.anyformat.uitests
+        TEST_TARGET_NAME: Transformer
 schemes:
-  AnyFile:
-    build: { targets: { AnyFile: all, AnyFileTests: [test], AnyFileUITests: [test] } }
-    test: { targets: [AnyFileTests, AnyFileUITests], gatherCoverageData: false }
+  Transformer:
+    build: { targets: { Transformer: all, TransformerTests: [test], TransformerUITests: [test] } }
+    test: { targets: [TransformerTests, TransformerUITests], gatherCoverageData: false }

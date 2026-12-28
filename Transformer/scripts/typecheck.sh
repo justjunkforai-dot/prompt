@@ -14,7 +14,7 @@ for xcode in "$(xcode-select -p | sed 's|/Contents/Developer||')" "$newest"; do
   echo "== $xcode — $SDK"
   flags=(-sdk "$SDK" -target arm64-apple-ios16.0-simulator -swift-version 5)
   (cd "$TMP/yams" && xcrun swiftc "${flags[@]}" -emit-module -module-name Yams Yams.swift) || { status=1; continue; }
-  xcrun swiftc "${flags[@]}" -typecheck -D DEBUG -module-name AnyFile -parse-as-library -I "$TMP/yams" -import-objc-header Native/Bridging.h \
+  xcrun swiftc "${flags[@]}" -typecheck -D DEBUG -module-name Transformer -parse-as-library -I "$TMP/yams" -import-objc-header Native/Bridging.h \
     -Xcc -I"$TMP/libarchive" -Xcc -I"$SDK/usr/include/libxml2" $(find App -name '*.swift') 2>&1 | grep -E "error|warning: (var|imm|unused|no )" -A3 | head -n 150
   [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
 done
