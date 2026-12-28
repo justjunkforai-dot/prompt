@@ -7,7 +7,11 @@ import WebKit
 /// Shows any file. Things iOS can't show are converted on the fly, and as a last resort every file has a byte view.
 struct PreviewView: View {
     let url: URL
+    /// Set when looking at a file that is still inside an archive.
+    var peek: Peek?
     @EnvironmentObject private var library: Library
+
+    struct Peek { let save: (() -> Void)?; let close: () -> Void }
 
     enum Mode {
         case loading, quickLook(URL), video(URL), pdf(Data), web(String), text, archive([Archive.Entry]), hex, failed(String)
@@ -15,6 +19,7 @@ struct PreviewView: View {
     @State private var mode = Mode.loading
     @State private var kind = FileKind.other
     @State private var choice = "auto"
+    @State private var scratch: URL?
 
     var body: some View {
         content
@@ -27,11 +32,17 @@ struct PreviewView: View {
                         Picker("View as", selection: $choice) { Text("Best view").tag("auto"); Text("Plain text").tag("text"); Text("Bytes").tag("hex"); Text("Archive contents").tag("archive") }
                         ShareLink(item: url)
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
-                    if kind == .archive { Button("Extract") { library.extract(url) } }
-                    Button("Convert") { library.converting = .init(urls: [url]) }.fontWeight(.semibold)
+                    if let peek {
+                        if let save = peek.save { Button("Save", action: save).fontWeight(.semibold) }
+                    } else {
+                        if kind == .archive { Button("Extract") { library.extract(url) } }
+                        Button("Convert") { library.converting = .init(urls: [url]) }.fontWeight(.semibold)
+                    }
                 }
+                ToolbarItem(placement: .navigationBarLeading) { if let peek { Button("Done", action: peek.close) } }
             }
             .task(id: choice) { await load() }
+            .onDisappear { discard() }
     }
 
     @ViewBuilder private var content: some View {
@@ -42,7 +53,7 @@ struct PreviewView: View {
         case .pdf(let data): PDFPreview(data: data).ignoresSafeArea(edges: .bottom)
         case .web(let html): HTMLPreview(html: html).ignoresSafeArea(edges: .bottom)
         case .text: TextPreview(url: url)
-        case .archive(let entries): ArchivePreview(url: url, entries: entries)
+        case .archive(let entries): ArchivePreview(url: url, entries: entries, isNested: peek != nil)
         case .hex: HexPreview(url: url)
         case .failed(let message):
             VStack(spacing: 14) {
@@ -53,16 +64,26 @@ struct PreviewView: View {
         }
     }
 
+    /// Temporary copies are only needed while on screen; `load` runs again when the view comes back.
+    private func discard() {
+        if let scratch { try? FileManager.default.removeItem(at: scratch) }
+        scratch = nil
+    }
+
     private func load() async {
         mode = .loading
+        discard()
         let url = url, choice = choice
         do {
-            let (found, result) = try await withTaskCancellationHandler {
-                try await Task.detached { () -> (FileKind, Mode) in
+            let folder = try Paths.temporary()
+            scratch = folder
+            // Leaving the screen stops the work, so it can't hold up the next conversion.
+            let (found, result) = try await Task.detached { () -> (FileKind, Mode) in
+                try await Paths.$scope.withValue(folder) {
                     let kind = FileKind.detect(url)
                     return (kind, try await Self.mode(for: url, kind: kind, choice: choice))
-                }.value
-            } onCancel: {}
+                }
+            }.valueCancellingInner()
             guard !Task.isCancelled else { return }
             (kind, mode) = (found, result)
         } catch { if !Task.isCancelled { mode = .failed(error.localizedDescription) } }
@@ -89,7 +110,7 @@ struct PreviewView: View {
             var isVideo = kind == .video
             if let info = Media.probe(url) { isVideo = info.has_video != 0 }
             let copy = try Paths.temporary().appendingPathComponent("preview." + (isVideo ? "mp4" : "m4a"))
-            try await Media.convert(url, to: copy, ext: copy.pathExtension, quality: .balanced, progress: { _ in })
+            try await Media.convert(url, to: copy, ext: copy.pathExtension, quality: .small, progress: { _ in })
             return .video(copy)
         case .archive:
             do { return .archive(try Archive.list(url)) } catch AppError.needsPassword { return .failed("The file list of this archive is locked. Tap Extract to enter the password.") }
@@ -156,10 +177,21 @@ struct HTMLPreview: UIViewRepresentable {
         let c = WKWebViewConfiguration()
         c.defaultWebpagePreferences.allowsContentJavaScript = false
         let v = WKWebView(frame: .zero, configuration: c)
+        v.navigationDelegate = context.coordinator
         v.loadHTMLString(html, baseURL: nil)
         return v
     }
     func updateUIView(_ v: WKWebView, context: Context) {}
+    func makeCoordinator() -> Links { Links() }
+
+    /// Links open in Safari instead of replacing the document.
+    final class Links: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
+            if ["http", "https", "mailto", "tel"].contains(url.scheme ?? "") { await UIApplication.shared.open(url) }
+            return .cancel
+        }
+    }
 }
 
 struct TextPreview: View {
@@ -208,8 +240,14 @@ struct TextPreview: View {
 struct ArchivePreview: View {
     let url: URL
     let entries: [Archive.Entry]
+    /// An archive inside an archive: files can be looked at, but saving starts from the outer one.
+    var isNested = false
     @EnvironmentObject private var library: Library
     @State private var search = ""
+    @State private var opening: Int?
+    @State private var peeking: Peeked?
+
+    private struct Peeked: Identifiable { let id = UUID(); let file: URL; let path: String; let folder: URL }
 
     private var shown: [Archive.Entry] { search.isEmpty ? entries : entries.filter { $0.path.localizedCaseInsensitiveContains(search) } }
 
@@ -228,17 +266,48 @@ struct ArchivePreview: View {
                         Spacer(minLength: 0)
                         if e.isEncrypted { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Locked") }
                         if !e.isFolder, e.size >= 0 { Text(ByteCountFormatter.string(fromByteCount: e.size, countStyle: .file)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
-                        if !e.isFolder {
+                        if opening == e.id { ProgressView() }
+                        else if !e.isFolder, !isNested {
                             Button { library.extract(url, only: [e.path]) } label: { Image(systemName: "arrow.down.circle") }
                                 .buttonStyle(.borderless).accessibilityLabel("Extract \(e.path)")
                         }
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { look(at: e) }
+                    .accessibilityAddTraits(e.isFolder ? [] : .isButton)
                     .listRowBackground(Color.clear).listRowSeparatorTint(.white.opacity(0.1))
                 }
             } header: { Text(entries.count == 1 ? "1 item" : "\(entries.count) items") }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
         .searchable(text: $search, prompt: "Search in archive")
+        .sheet(item: $peeking) { item in
+            NavigationStack {
+                PreviewView(url: item.file, peek: .init(save: isNested ? nil : { peeking = nil; library.extract(url, only: [item.path]) }, close: { peeking = nil }))
+            }
+            .preferredColorScheme(.dark)
+            .onDisappear { try? FileManager.default.removeItem(at: item.folder) }
+        }
+    }
+
+    /// Opens one file without unpacking the rest.
+    private func look(at entry: Archive.Entry) {
+        guard !entry.isFolder, opening == nil else { return }
+        if entry.isEncrypted, !isNested { return library.extract(url, only: [entry.path]) }  // asks for the password
+        opening = entry.id
+        Task {
+            defer { opening = nil }
+            do {
+                let (folder, file) = try await Task.detached { [url] () -> (URL, URL?) in
+                    let folder = try Paths.temporary()
+                    try await Archive.extract(url, to: folder, only: [entry.path])
+                    let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+                    return (folder, files.first { FileKind.quick($0) != .folder })
+                }.value
+                if let file { peeking = Peeked(file: file, path: entry.path, folder: folder) }
+            } catch AppError.needsPassword where !isNested { library.extract(url, only: [entry.path])
+            } catch { library.failure = error.localizedDescription }
+        }
     }
 }
 

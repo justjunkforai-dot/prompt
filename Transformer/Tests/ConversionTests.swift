@@ -194,7 +194,7 @@ final class ConversionTests: XCTestCase {
             let archive = try Paths.temporary().appendingPathComponent("locked." + format)
             try await Archive.create(archive, from: [folder], format: format, password: password)
             do { try await Archive.extract(archive, to: Paths.temporary()); XCTFail("\(format) opened without its password") } catch AppError.needsPassword {}
-            do { try await Archive.extract(archive, to: Paths.temporary(), password: "wrong"); XCTFail("\(format) opened with a wrong password") } catch AppError.message {}
+            do { try await Archive.extract(archive, to: Paths.temporary(), password: "wrong"); XCTFail("\(format) opened with a wrong password") } catch AppError.wrongPassword {}
             let out = try Paths.temporary()
             try await Archive.extract(archive, to: out, password: password)
             XCTAssert(FileManager.default.fileExists(atPath: out.appendingPathComponent("Stuff/inner/data.bin").path), format)
@@ -304,6 +304,30 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(FileKind.detect(try fixture("sample.pdf").renamed("noext")), .pdf)
         XCTAssertEqual(FileKind.detect(try fixture("rar4.rar").renamed("thing.dat")), .archive)
         XCTAssertEqual(FileKind.detect(try await makeVideo().renamed("movie")), .video)
+    }
+
+    func testJobsCleanUpAfterThemselves() async throws {
+        let left = try await Paths.cleaningUp { () -> URL in
+            let folder = try Paths.temporary()
+            try Data([1]).write(to: folder.appendingPathComponent("x"))
+            return folder
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    func testAnimatedGIFKeepsMoving() async throws {
+        let gif = try Paths.temporary().appendingPathComponent("a.gif")
+        try await Media.convert(try await makeVideo(), to: gif, ext: "gif", quality: .small, progress: { _ in })
+        XCTAssert(Converter.groups(for: .image, url: gif).contains { $0.title == "Animations" })
+        let made = try await Converter.convert(gif, kind: .image, to: "gif", group: "Animations", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+        XCTAssert(Images.isAnimated(made[0]))
+    }
+
+    func testLongPDFToSlides() async throws {
+        let page = try fixture("sample.pdf"), long = try Paths.temporary().appendingPathComponent("long.pdf")
+        try await Converter.combine(Array(repeating: page, count: 60), to: long) { _ in }
+        let made = try await Converter.convert(long, kind: .pdf, to: "pptx", group: "Documents", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
+        XCTAssertGreaterThanOrEqual(try Archive.list(made[0]).filter { $0.path.hasPrefix("ppt/media/") }.count, 60)
     }
 
     func testUniqueNames() throws {

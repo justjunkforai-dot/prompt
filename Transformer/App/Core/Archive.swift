@@ -226,7 +226,7 @@ enum Archive {
 
     private static func reason(_ output: String, password: String?) -> AppError {
         if output.contains("Wrong password") || output.contains("encrypted archive") {
-            return password == nil ? .needsPassword : .message("That password is not correct.")
+            return password == nil ? .needsPassword : .wrongPassword
         }
         if output.contains("Cannot open the file as archive") || output.contains("Can not open the file as archive") {
             return .message("This file isn't an archive that can be opened, or it is damaged.")
@@ -265,7 +265,11 @@ enum Archive {
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
         var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
         if let only { arguments += only.sorted() }
-        let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel)
+        let full = Flag()
+        let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel) {
+            if (try? requireFreeSpace()) == nil { full.set(); af_7z_cancel() }
+        }
+        if full.isSet { throw AppError.outOfSpace }
         removeLinks(in: folder)
         if status <= 1 { return nil }
         let output = log(logFile)

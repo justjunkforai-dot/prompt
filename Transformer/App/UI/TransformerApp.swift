@@ -17,7 +17,7 @@ struct TransformerApp: App {
                 .environmentObject(library)
                 .tint(.white)
                 .preferredColorScheme(.dark)
-                .onOpenURL { library.add([$0]) }
+                .onOpenURL { library.add([$0], thenOpen: true) }
         }
     }
 }
@@ -25,6 +25,8 @@ struct TransformerApp: App {
 struct RootView: View {
     @EnvironmentObject private var library: Library
     @State private var password = ""
+    /// Alerts can't open on top of a sheet, so they wait for it to close.
+    private var sheetOpen: Bool { library.converting != nil || library.moving != nil }
 
     var body: some View {
         NavigationStack(path: $library.path) {
@@ -35,17 +37,18 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom) { ActivityBar() }
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
-        .alert("Something went wrong", isPresented: .init(get: { library.failure != nil }, set: { if !$0 { library.failure = nil } })) {
+        .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
+        .alert("Something went wrong", isPresented: .init(get: { library.failure != nil && !sheetOpen }, set: { if !$0 { library.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.failure ?? "") }
-        .alert("Partly rescued", isPresented: .init(get: { library.note != nil }, set: { if !$0 { library.note = nil } })) {
+        .alert("Partly rescued", isPresented: .init(get: { library.note != nil && !sheetOpen }, set: { if !$0 { library.note = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.note ?? "") }
-        .alert("Password needed", isPresented: .init(get: { library.passwordRequest != nil }, set: { if !$0 { library.passwordRequest = nil } })) {
+        .alert("Password needed", isPresented: .init(get: { library.passwordRequest != nil && !sheetOpen }, set: { if !$0 { library.passwordAnswered() } })) {
             SecureField("Password", text: $password)
             Button("Open") { [request = library.passwordRequest] in request?.retry(password); password = "" }
             Button("Cancel", role: .cancel) { password = "" }
-        } message: { Text("“\(library.passwordRequest?.name ?? "")” is locked.") }
+        } message: { Text(library.passwordRequest.map { ($0.wasWrong ? "That password didn't work. " : "") + "“\($0.name)” is locked." } ?? "") }
     }
 }
 

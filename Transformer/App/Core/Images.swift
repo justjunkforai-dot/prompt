@@ -154,16 +154,21 @@ enum Images {
     static func pngData(_ image: CGImage) -> Data? { UIImage(cgImage: image).pngData() }
 
     /// One page per picture, each page the size of its picture.
-    static func pdf(_ images: [CGImage], to url: URL) throws {
+    /// Pages are asked for one at a time: a hundred of them at once wouldn't fit in memory.
+    static func pdf(count: Int, to url: URL, image: (Int) -> CGImage?) throws {
         var box = CGRect.zero
         guard let c = CGContext(url as CFURL, mediaBox: &box, nil) else { throw AppError.message("The PDF couldn't be created.") }
-        for image in images {
-            // Fit into an A4-ish size so pages print sensibly.
-            let scale = min(1, 842 / CGFloat(max(image.width, image.height)))
-            var page = CGRect(x: 0, y: 0, width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-            c.beginPage(mediaBox: &page)
-            c.draw(image, in: page)
-            c.endPage()
+        for i in 0..<count {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                guard let picture = image(i) else { throw AppError.message("Page \(i + 1) couldn't be drawn.") }
+                // Fit into an A4-ish size so pages print sensibly.
+                let scale = min(1, 842 / CGFloat(max(picture.width, picture.height)))
+                var page = CGRect(x: 0, y: 0, width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale)
+                c.beginPage(mediaBox: &page)
+                c.draw(picture, in: page)
+                c.endPage()
+            }
         }
         c.closePDF()
     }
@@ -190,8 +195,8 @@ enum Images {
 
 /// PowerPoint files with one full-slide picture per slide.
 enum Slides {
-    static func write(_ images: [CGImage], to url: URL) throws {
-        guard let first = images.first else { throw AppError.message("There was nothing to put on the slides.") }
+    static func write(count pageCount: Int, to url: URL, image picture: (Int) -> CGImage?) throws {
+        guard pageCount > 0, let first = picture(0) else { throw AppError.message("There was nothing to put on the slides.") }
         let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
         let ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
         let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", pkg = "http://schemas.openxmlformats.org/package/2006"
@@ -204,12 +209,18 @@ enum Slides {
             "<Relationships xmlns=\"\(pkg)/relationships\">" + list.map { "<Relationship Id=\"\($0.0)\" Type=\"\(rel)/\($0.1)\" Target=\"\($0.2)\"/>" }.joined() + "</Relationships>"
         }
         var parts: [(String, String)] = [], media: [(String, Data, Bool)] = []
-        for image in images {
-            guard let flat = Images.hasAlpha(image) ? Images.resized(image, width: image.width, height: image.height, opaque: true) : image,
-                  let jpg = UIImage(cgImage: flat).jpegData(compressionQuality: 0.88) else { continue }
+        for i in 0..<pageCount {
+            try Task.checkCancellation()
+            // Only the compressed page is kept, or long documents wouldn't fit in memory.
+            let page = autoreleasepool { () -> (width: Int, height: Int, jpg: Data)? in
+                guard let image = picture(i), let flat = Images.hasAlpha(image) ? Images.resized(image, width: image.width, height: image.height, opaque: true) : image,
+                      let jpg = UIImage(cgImage: flat).jpegData(compressionQuality: 0.88) else { return nil }
+                return (image.width, image.height, jpg)
+            }
+            guard let image = page else { throw AppError.message("Page \(i + 1) couldn't be drawn.") }
             let fit = min(Double(width) / Double(image.width), Double(height) / Double(image.height))
             let w = Int(Double(image.width) * fit), h = Int(Double(image.height) * fit), n = media.count + 1
-            media.append(("ppt/media/image\(n).jpg", jpg, true))
+            media.append(("ppt/media/image\(n).jpg", image.jpg, true))
             parts.append(("ppt/slides/slide\(n).xml", "<p:sld \(ns)><p:cSld><p:spTree>\(empty)<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Page \(n)\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"\((width - w) / 2)\" y=\"\((height - h) / 2)\"/><a:ext cx=\"\(w)\" cy=\"\(h)\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"))
             parts.append(("ppt/slides/_rels/slide\(n).xml.rels", rels([("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "image", "../media/image\(n).jpg")])))
         }

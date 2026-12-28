@@ -52,8 +52,11 @@ enum Media {
                 return try await run(source + ["-an", "-vf", shrink, "-c:v", "libwebp_anim", "-loop", "0", "-q:v", quality == .best ? "90" : "70"])
             }
             if ext == "apng" { return try await run(source + ["-an", "-vf", shrink, "-plays", "0"]) }
-            return try await run(source + ["-an", "-filter_complex",
-                "[0:v:0]\(shrink),split[a][b];[a]palettegen[p];[b][p]paletteuse"])
+            // Two passes. In one, FFmpeg would hold every frame in memory while it works out the colours.
+            let palette = try Paths.temporary().appendingPathComponent("palette.png")
+            try await ffmpeg(source + ["-an", "-vf", shrink + ",palettegen", "-frames:v", "1", "-update", "1", palette.path], duration: info.duration) { progress($0 / 2) }
+            return try await ffmpeg(source + ["-i", palette.path, "-an", "-filter_complex", "[0:v:0]\(shrink)[v];[v][1:v]paletteuse", output.path],
+                                    duration: info.duration) { progress(0.5 + $0 / 2) }
         }
         // Everything below makes a video.
         var even = "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"

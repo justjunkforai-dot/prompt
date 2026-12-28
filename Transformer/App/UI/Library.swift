@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The user's files plus the queue of work being done on them.
@@ -9,6 +10,8 @@ final class Library: ObservableObject {
         var urls: [URL]
         /// Something the user should know even though it worked.
         var note: String?
+        /// Show the result straight away.
+        var opens = false
     }
 
     struct Job: Identifiable {
@@ -19,7 +22,7 @@ final class Library: ObservableObject {
         var retry: ((String) -> Void)?
     }
     struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
-    struct PasswordRequest { let name: String; let retry: (String) -> Void }
+    struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void }
 
     @Published var path: [URL] = []
     @Published var jobs: [Job] = []
@@ -28,6 +31,8 @@ final class Library: ObservableObject {
     @Published var failure: String?
     @Published var note: String?
     @Published var passwordRequest: PasswordRequest?
+    private var waitingForPassword: [PasswordRequest] = []
+    @Published var moving: Selection?
     @Published var converting: Selection?
     /// Bumped whenever files change, so open folders reload.
     @Published var version = 0
@@ -63,13 +68,16 @@ final class Library: ObservableObject {
         running = Task {
             let report: @Sendable (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
             do {
-                let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in try await work(report) }.valueCancellingInner()
-                result = made.urls.first
+                let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in
+                    try await Paths.cleaningUp { try await work(report) }
+                }.valueCancellingInner()
+                UINotificationFeedbackGenerator().notificationOccurred(made.note == nil ? .success : .warning)
                 note = made.note
+                if made.opens, let url = made.urls.first { open(url) } else { result = made.urls.first }
             } catch is CancellationError {
-            } catch AppError.needsPassword {
-                if let retry = job.retry { passwordRequest = PasswordRequest(name: job.name, retry: retry) } else { failure = AppError.needsPassword.localizedDescription }
-            } catch { failure = error.localizedDescription }
+            } catch AppError.needsPassword { askPassword(job, wasWrong: false)
+            } catch AppError.wrongPassword { askPassword(job, wasWrong: true)
+            } catch { fail(error.localizedDescription, about: job.name) }
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
             jobs.removeFirst()
             version += 1
@@ -79,10 +87,32 @@ final class Library: ObservableObject {
 
     func cancel() { running?.cancel() }
 
+    /// Several files can fail in a row; none of the messages should get lost.
+    private func fail(_ text: String, about name: String) {
+        let line = name.isEmpty || text.contains(name) ? text : "\(name): \(text)"
+        failure = failure.map { $0 + "\n\n" + line } ?? line
+    }
+
+    private func askPassword(_ job: Job, wasWrong: Bool) {
+        guard let retry = job.retry else { return fail(AppError.needsPassword.localizedDescription, about: job.name) }
+        let request = PasswordRequest(name: job.name, wasWrong: wasWrong, retry: retry)
+        if passwordRequest == nil { passwordRequest = request } else { waitingForPassword.append(request) }
+    }
+
+    func passwordAnswered() {
+        passwordRequest = nil
+        guard !waitingForPassword.isEmpty else { return }
+        // The alert has to finish closing before the next one can open.
+        Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if passwordRequest == nil, !waitingForPassword.isEmpty { passwordRequest = waitingForPassword.removeFirst() }
+        }
+    }
+
     // MARK: Actions
 
     /// Copies files in from other apps.
-    func add(_ urls: [URL]) {
+    func add(_ urls: [URL], thenOpen: Bool = false) {
         let folder = currentFolder
         enqueue(urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) files", name: "") { _ in
             Made(urls: try urls.map { url in
@@ -95,9 +125,36 @@ final class Library: ObservableObject {
                     do { try FileManager.default.copyItem(at: source, to: target) } catch { inner = error }
                 }
                 if let error = failed ?? inner { throw error }
+                // iOS leaves files sent by other apps in our Inbox; they'd take up space twice.
+                if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
                 return target
-            })
+            }, opens: thenOpen && urls.count == 1)
         }
+    }
+
+    func add(photos: [PhotosPickerItem]) {
+        let folder = currentFolder
+        enqueue(photos.count == 1 ? "Adding 1 item from Photos" : "Adding \(photos.count) items from Photos", name: "") { progress in
+            var made: [URL] = []
+            for (i, item) in photos.enumerated() {
+                try Task.checkCancellation()
+                guard let file = try await item.loadTransferable(type: PickedMedia.self) else { continue }
+                let target = Paths.unique(file.url.lastPathComponent, in: folder)
+                try FileManager.default.moveItem(at: file.url, to: target)
+                made.append(target)
+                progress(Double(i + 1) / Double(photos.count))
+            }
+            guard !made.isEmpty else { throw AppError.message("Nothing could be added from Photos.") }
+            return Made(urls: made)
+        }
+    }
+
+    func move(_ urls: [URL], to folder: URL) {
+        for url in urls where url.deletingLastPathComponent().standardizedFileURL != folder.standardizedFileURL {
+            do { try FileManager.default.moveItem(at: url, to: Paths.unique(url.lastPathComponent, in: folder)) } catch { fail(error.localizedDescription, about: url.lastPathComponent) }
+        }
+        result = nil
+        version += 1
     }
 
     func convert(_ urls: [URL], to format: String, group: String, options: ConvertOptions) {
@@ -180,7 +237,7 @@ final class Library: ObservableObject {
     }
 }
 
-private extension Task where Failure == Error {
+extension Task where Failure == Error {
     /// Awaits a detached task and passes our own cancellation on to it.
     func valueCancellingInner() async throws -> Success {
         try await withTaskCancellationHandler { try await value } onCancel: { cancel() }

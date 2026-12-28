@@ -61,4 +61,39 @@ final class ScreenTests: XCTestCase {
         app.buttons["png"].tap()
         XCTAssert(app.staticTexts["Photo.png"].waitForExistence(timeout: 60), "png should appear")
     }
+
+    func testLookingInsideAZipAndMoving() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-samples"]
+        app.launch()
+        XCTAssert(app.staticTexts["Holiday.zip"].waitForExistence(timeout: 20))
+        app.staticTexts["Holiday.zip"].tap()
+        XCTAssert(app.staticTexts["itinerary.txt"].waitForExistence(timeout: 20))
+        app.staticTexts["itinerary.txt"].tap()
+        XCTAssert(app.buttons["Done"].waitForExistence(timeout: 20), "the file should open without extracting")
+        sleep(1)
+        snap("10-inside-zip")
+        app.buttons["Done"].tap()
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssert(app.staticTexts["Notes.txt"].waitForExistence(timeout: 10))
+        app.staticTexts["Notes.txt"].press(forDuration: 1.2)
+        XCTAssert(app.buttons["Move…"].waitForExistence(timeout: 10))
+        snap("11-menu")
+        app.buttons["Move…"].tap()
+        XCTAssert(app.navigationBars.buttons["Cancel"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("12-move")
+        app.buttons["Projects"].firstMatch.tap()
+        XCTAssert(app.staticTexts["Notes.txt"].waitToVanish(timeout: 10), "the file should have left this folder")
+        app.staticTexts["Projects"].tap()
+        XCTAssert(app.staticTexts["Notes.txt"].waitForExistence(timeout: 10), "the file should be in the new folder")
+    }
+}
+
+private extension XCUIElement {
+    func waitToVanish(timeout: TimeInterval) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: self)
+        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+    }
 }

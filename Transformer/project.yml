@@ -26,6 +26,8 @@ targets:
         UILaunchScreen: { UIColorName: LaunchBackground }
         UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
+        # Without this, choosing "Save Image" in the share sheet crashes the app.
+        NSPhotoLibraryAddUsageDescription: Saves pictures and videos you convert to your photo library.
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

@@ -74,7 +74,7 @@ struct FolderView: View {
             }
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, preferredItemEncoding: .current)
-        .onChange(of: photos) { picked in if !picked.isEmpty { addPhotos(picked) } }
+        .onChange(of: photos) { picked in if !picked.isEmpty { photos = []; library.add(photos: picked) } }
         .alert("Rename", isPresented: .init(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Rename") { [renaming] in if let renaming { library.rename(renaming, to: newName) } }
@@ -128,6 +128,7 @@ struct FolderView: View {
         if item.kind != .folder { Button { library.extract(item.url) } label: { Label("Extract contents", systemImage: "arrow.up.bin") } }
         ShareLink(item: item.url)
         Button { newName = item.url.lastPathComponent; renaming = item.url } label: { Label("Rename", systemImage: "pencil") }
+        Button { library.moving = .init(urls: [item.url]) } label: { Label("Move…", systemImage: "folder") }
         Divider()
         Button(role: .destructive) { deleting = [item.url] } label: { Label("Delete", systemImage: "trash") }
     }
@@ -148,9 +149,16 @@ struct FolderView: View {
                 } label: { Image(systemName: "plus") }.accessibilityLabel("Add files")
             }
         }
+        ToolbarItem(placement: .navigationBarLeading) {
+            if editMode.isEditing {
+                Button(chosen.count == shown.count ? "Select none" : "Select all") { selection = chosen.count == shown.count ? [] : Set(shown.map(\.url)) }
+            }
+        }
         ToolbarItemGroup(placement: .bottomBar) {
             if editMode.isEditing {
                 Button("Convert") { library.converting = .init(urls: chosen); editMode = .inactive; selection = [] }.disabled(chosen.isEmpty)
+                Spacer()
+                Button("Move") { library.moving = .init(urls: chosen); editMode = .inactive; selection = [] }.disabled(chosen.isEmpty)
                 Spacer()
                 ShareLink(items: chosen) { Text("Share") }.disabled(chosen.isEmpty)
                 Spacer()
@@ -160,18 +168,6 @@ struct FolderView: View {
     }
 
     private func reload() { items = FileItem.list(folder) }
-
-    private func addPhotos(_ picked: [PhotosPickerItem]) {
-        photos = []
-        Task {
-            var urls: [URL] = []
-            for item in picked {
-                do { if let file = try await item.loadTransferable(type: PickedMedia.self) { urls.append(file.url) } }
-                catch { library.failure = error.localizedDescription }
-            }
-            if !urls.isEmpty { library.add(urls) }
-        }
-    }
 }
 
 /// Streams the original photo or video to disk instead of loading it into memory.

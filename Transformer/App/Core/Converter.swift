@@ -37,7 +37,7 @@ enum Converter {
         var out: [TargetGroup]
         switch kind {
         case .folder: return [archives]
-        case .image: out = [pictures, documents, TargetGroup(title: "Video", formats: Media.videoTargets)]
+        case .image: out = (Images.isAnimated(url) ? [animation] : []) + [pictures, documents, TargetGroup(title: "Video", formats: Media.videoTargets)]
         case .video: out = [video, animation, audio, TargetGroup(title: "Still picture", formats: Images.targets)]
         case .audio: out = [audio, TargetGroup(title: "Video with sound wave", formats: Media.videoTargets.filter { !["y4m", "mjpeg"].contains($0) }),
                             TargetGroup(title: "Picture of the sound wave", formats: ["png", "jpg", "webp"])]
@@ -97,6 +97,10 @@ enum Converter {
 
         switch kind {
         case .image:
+            if group == "Animations" {  // keeps it moving; "Pictures" gives the first frame
+                try await Media.convert(url, to: output, ext: format, quality: options.quality, progress: progress)
+                return [output]
+            }
             if Media.videoTargets.contains(format) {
                 let animated = Images.isAnimated(url)
                 var source = url
@@ -193,7 +197,8 @@ enum Converter {
             case .pdf: part = try openPDF(url, ConvertOptions())
             case .image:
                 let temp = try Paths.temporary().appendingPathComponent("page.pdf")
-                try Images.pdf(try await Images.load(url), to: temp)
+                let images = try await Images.load(url)
+                try Images.pdf(count: images.count, to: temp) { images[$0] }
                 part = PDFDocument(url: temp)
             case .video, .audio, .archive, .folder, .model: throw AppError.message("“\(url.lastPathComponent)” can't be part of a PDF. Choose pictures, PDFs and documents.")
             default: part = PDFDocument(data: try await documentPDF(url, kind: kind, ConvertOptions()))
@@ -227,8 +232,8 @@ enum Converter {
                                    progress: @escaping (Double) -> Void) async throws -> [URL] {
         guard pageCount > 0 else { throw AppError.message("This file has no pages.") }
         let output = folder.appendingPathComponent("\(name).\(format)")
-        if format == "pdf" { try Images.pdf((0..<pageCount).compactMap(image), to: output); return [output] }
-        if format == "pptx" { try Slides.write((0..<pageCount).compactMap(image), to: output); return [output] }
+        if format == "pdf" { try Images.pdf(count: pageCount, to: output, image: image); return [output] }
+        if format == "pptx" { try Slides.write(count: pageCount, to: output, image: image); return [output] }
         var out: [URL] = []
         for i in 0..<pageCount {
             try Task.checkCancellation()
@@ -247,7 +252,7 @@ enum Converter {
         guard let doc = PDFDocument(url: url) else { throw AppError.message("This PDF is damaged.") }
         if doc.isLocked {
             guard let password = options.password else { throw AppError.needsPassword }
-            guard doc.unlock(withPassword: password) else { throw AppError.message("That password is not correct.") }
+            guard doc.unlock(withPassword: password) else { throw AppError.wrongPassword }
         }
         return doc
     }
@@ -402,7 +407,7 @@ enum Converter {
         if format == "pptx" {
             var images: [CGImage] = []
             for f in files { images += try await Images.load(f) }
-            try Slides.write(images, to: output)
+            try Slides.write(count: images.count, to: output) { images[$0] }
         } else { try await combine(files, to: output) { progress(0.5 + $0 / 2) } }
         return output
     }

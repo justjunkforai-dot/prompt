@@ -3,12 +3,14 @@ import Foundation
 enum AppError: LocalizedError {
     case message(String)
     case needsPassword
+    case wrongPassword
     case outOfSpace
 
     var errorDescription: String? {
         switch self {
         case .message(let text): return text
         case .needsPassword: return "This archive is password-protected."
+        case .wrongPassword: return "That password is not correct."
         case .outOfSpace: return "Stopped: your iPhone is almost out of storage."
         }
     }
@@ -135,9 +137,19 @@ func decodeText(_ data: Data) -> String {
 enum Paths {
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
-    /// A fresh private folder. iOS clears the temporary directory by itself; `cleanTemporary` runs at launch too.
+    /// Set while a job runs: everything it makes lands in here and disappears with it.
+    @TaskLocal static var scope: URL?
+
+    /// Runs `body` and then deletes all temporary files it made. Results must have been moved out by then.
+    static func cleaningUp<T>(_ body: () async throws -> T) async throws -> T {
+        let folder = try temporary()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try await $scope.withValue(folder) { try await body() }
+    }
+
+    /// A fresh private folder. Leftovers are cleared at launch.
     static func temporary() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("work-" + UUID().uuidString, isDirectory: true)
+        let url = (scope ?? FileManager.default.temporaryDirectory).appendingPathComponent("work-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
