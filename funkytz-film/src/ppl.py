@@ -57,9 +57,9 @@ def patch(E,f,cx,cy,pw,nx=128,ny=72):
 # ---------- who wears the funk? everybody. (4 s, one look a beat)
 def L(c):return tuple(np.array(c)*.66)
 SOLO=[(0.,'dragon-touch-tee_0','WHO',ORANGE,BLACK,1,1.06,.40,-.040),(.5,'boba-tea-tee_2','WEARS',TEAL,CREAM,-1,1.00,.52,-.015),(1.,'panjab-map-premium-tee_0','THE',GOLD,MAROON,1,1.16,.38,-.05),(1.5,'heart-mini-pink_0','FUNK?',PINK,BLACK,-1,1.06,.50,-.040)]
-FAST=[(2.,'dealer_3','DEALER ',MAROON,PINK),(2.25,'too-cute-panda_1','CUTE ',ORANGE,CREAM),(2.5,'saragarhi-1897_1','1897 ',GOLD,BLACK),(2.75,'team-your-logo','YOUR LOGO ',TEAL,BLACK)]
+FAST=[(2.,'dealer_3','DEALER ',MAROON,PINK),(2.25,'too-cute-panda_1','CUTE ',ORANGE,CREAM),(2.5,'human-after-all_1','HUMAN ',GOLD,BLACK),(2.75,'team-your-logo','YOUR LOGO ',TEAL,BLACK)]
 #       photo  x  z  height  bottom-lift  delay
-CROWD=[('team-your-logo',0.,-.34,1.20,-.10,.07),('panjab-map-premium-tee_0',-1.10,-.22,1.20,-.07,.10),('boba-tea-tee_0',1.12,-.22,1.46,-.40,.12),('dragon-touch-tee_0',-.76,-.05,.95,0.,.0),('dealer_3',.77,-.04,.95,0.,.02),('heart-mini-pink_0',-.40,.10,.83,-.01,.05),('too-cute-panda_1',.41,.11,.83,-.01,.08),('balance_1',0.,.24,.83,-.02,.13)]
+CROWD=[('team-your-logo',0.,-.34,1.20,-.10,.07),('heart-mini-pink_0',-1.12,-.18,1.04,-.02,.10),('dealer_3',1.13,-.18,1.06,-.02,.12),('dragon-touch-tee_0',-.77,-.05,.97,-.01,.0),('jacket-teal',.78,-.04,.99,-.02,.02),('panjab-map-premium-tee_0',-.42,.10,.94,-.05,.05),('too-cute-panda_1',.41,.11,.83,-.01,.08),('balance_1',0.,.24,.83,-.02,.13)]
 class Look:
     def __init__(s,E):
         from type3d import text3d
@@ -74,19 +74,19 @@ class Look:
             k=int(t//.5);T0,f,wd,bg,ink,sd,h,x,y=SOLO[k];q=t-T0;fl=math.exp(-q*15);inn=eo(q/.15,4);out=ei(pr(.43,.5,q),2);s.lights(E,1.,sd)
             dr=(q-.25);yaw=sd*(-.10+.36*dr);z=D-.05-.16*eo(q/.5,2)-.05*fl;e=np.array([math.sin(yaw)*z+sd*(1-inn)*-.5,.02-.05*dr,math.cos(yaw)*z]);g=np.array([0+sd*(1-inn)*-.5,0,0]);e[0]+=sd*out*.42;g[0]+=sd*out*.42
             E.cam(e,g,fov=37,focus=np.linalg.norm(e-g)-.03,ap=.010,near=.05,far=30,roll=.05*sd*(1-inn)+.02*sd*math.sin(q*5))
-            E.draw(s.w,'plain',tr(0,0,-.78)@sc(9,5,1),uBase=tuple(np.array(L(bg))*(1+.5*fl)),uSpec=0.,cast=False,uSheen=0.,uRough=1.)
-            m=s.tx[wd];wi={'WHO':.98,'THE':.94,'WEARS':1.06,'FUNK?':1.02}[wd];n=eo((q-.02)/.20,3);sx=wi/m.w;hh=min(sx*1.25,.42);cx=-sd*{'WHO':.37,'THE':.37,'WEARS':.285,'FUNK?':.305}[wd]
+            E.draw(s.w,'plain',tr(0,0,-.78)@sc(9,5,1),uBase=tuple(np.array(L(bg))*(1+.5*fl)),uSpec=0.,uSky=.12,cast=False,uSheen=0.,uRough=1.)
+            m=s.tx[wd];wi={'WHO':.90,'THE':.90,'WEARS':1.00,'FUNK?':.98}[wd];n=eo((q-.02)/.20,3);sx=wi/m.w;hh=min(sx*1.25,.42);cx=-sd*{'WHO':.355,'THE':.36,'WEARS':.28,'FUNK?':.305}[wd]
             E.draw(m,'paint',tr(cx-sd*(1-n)*1.5,.04,-.30)@ry(sd*.16*(1.2-q*2))@rz(-.05*sd)@sc(sx,hh,.30),uBase=tuple(np.array(ink)*.72+.012),uP0=tuple(np.array(ink)*.30+np.array(bg)*.10)+(0,),uRough=.6,uSpec=.25)
             put(E,f,tr(sd*x+sd*(1-inn)*.75,y-.02*(1-inn),0)@ry(sd*(1-inn)*.5)@sc(h*(1+.03*fl)),wrap=bg,sw=-.7+2.2*q,fl=.55*fl,wr=.30);return tuple(bg)
         if t<3.:
             k=int((t-2)//.25);T0,f,wd,bg,ink=FAST[k];q=t-T0;fl=math.exp(-q*18);s.lights(E);h=(1.16,1.34,1.22,1.24)[k];z=D+(.10,-.06,.08,-.06)[k]-.22*q-.05*fl;e=np.array([(.10,-.10,.12,-.08)[k]*(1-q*4),.0,z])
             E.cam(e,(0,0,0),fov=37,focus=z-.05,ap=.008,near=.05,far=30,roll=(.05,-.05,.04,-.04)[k]*(1-q*2.2));n,asp=word(E,wd.strip(),wd)
-            E.draw(s.w,'wall',tr(0,0,-.62)@sc(5.2,3.2,1),tex=n,uBase=tuple(np.array(L(bg))*(1+.5*fl)),uInk=L(ink),uSpec=0.,uP0=(5.2,3.2,1,0),uRow=(.44,asp,.9*q+k*.37,.5),cast=False,uRim=(0,0,0))
+            E.draw(s.w,'wall',tr(0,0,-.62)@sc(5.2,3.2,1),tex=n,uBase=tuple(np.array(L(bg))*(1+.5*fl)),uInk=L(ink),uSpec=0.,uP0=(5.2,3.2,1,0),uRow=(.44,asp,.9*q+k*.37,.5),uSky=.12,cast=False,uRim=(0,0,0))
             put(E,f,tr(0,(0,-.09,-.03,-.09)[k],0)@sc(h*(1+.05*fl)),wrap=bg,sw=-.6+4*q,fl=.6*fl,wr=.30);return tuple(bg)
         q=t-3.;bg=ORANGE;fl=math.exp(-q*12);dive=ei(pr(.60,1.0,q),2.6);V=mix(1.05,1.40,eo(q/.45,3));z=V*D;yb=-.76;s.lights(E,1.5)
         e=np.array([.10*math.sin(q*2.6)*(1-dive),-.76+V/2+.0,z]);g=np.array([0,-.76+V/2,0]);c1=np.array([-.05,-.76+.225,.24]);e=mix(e,c1+np.array([0,0,.12]),dive);g=mix(g,c1-np.array([0,0,.4]),dive)
         E.cam(e,g,fov=37,focus=max(.1,mix(z-.12,e[2]-.26,min(1,dive*1.5))),ap=.012*(1-dive*.6),near=.03,far=30,roll=.05*(1-eo(q/.4,3))-.10*dive)
-        E.draw(s.w,'plain',tr(0,0,-1.0)@sc(12,7,1),uBase=tuple(np.array(L(bg))*(1+.4*fl)),uSpec=0.,cast=False,uSheen=0.,uRough=1.)
+        E.draw(s.w,'plain',tr(0,0,-1.0)@sc(12,7,1),uBase=tuple(np.array(L(bg))*(1+.4*fl)),uSpec=0.,uSky=.12,cast=False,uSheen=0.,uRough=1.)
         m=s.tx['EVERYBODY'];u=eo((q-.0)/.22,3);sx=2.42/m.w;E.draw(m,'paint',tr(0,.475+.9*(1-u),-.62)@rx(.10)@sc(sx,.40,.34),uBase=tuple(np.array(CREAM)*.76),uP0=tuple(np.array(BLACK)*.8+.01)+(0,),uRough=.5)
         for i,(f,x,zz,h,lf,dl) in enumerate(CROWD):
             v=pr(dl,dl+.26,q);b=1-(1-v)**3*math.cos(v*5.2) if v<1 else 1.;bob=.012*math.sin((q-dl)*2*math.pi*2+i*1.7)*v

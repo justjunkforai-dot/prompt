@@ -31,7 +31,7 @@ class Sizes:
         k=min(3,int((t-2)/.25+1e-4));T0,wd,bg,ink,f=SIZE[k];q=t-T0;kick=math.exp(-q*22);fl=math.exp(-q*18);sd=1 if k%2==0 else -1;s.lights(E,sd);D=1.494
         u=eo((q+.022)/.082,3);sq=.16*math.exp(-q*20)*math.cos(q*55);v=eo((q+.010)/.095,3);sh=.010*math.exp(-q*24)*(1+k*.5)
         z=D+(.03,.0,.0,.02)[k]-.30*q-.06*kick;yaw=sd*(.09-.45*q);e=np.array([math.sin(yaw)*z+sh*math.sin(t*190),(.0,-.05,-.04,-.10)[k]+sh*math.cos(t*170),math.cos(yaw)*z]);E.cam(e,(0,0,0),fov=37,focus=z-.03,ap=.008 if k!=2 else .003,near=.04,far=30,roll=sd*(.045*kick+.02-.10*q))
-        E.draw(s.q,'plain',tr(0,0,-.95)@sc(12,7,1),uBase=tuple(np.array(L(bg))*(1+.45*fl)),uSpec=0.,cast=False,uRough=1.)
+        E.draw(s.q,'plain',tr(0,0,-.95)@sc(12,7,1),uBase=tuple(np.array(L(bg))*(1+.45*fl)),uSpec=0.,uSky=.12,cast=False,uRough=1.)
         drop=lambda ang:tr(0,0,(1-u)*(1.1 if k!=2 else .22))@rz((1-u)*ang)@sc(1+(1-u)*.5+sq*.35,1-sq+(1-u)*.5,1)
         up=lambda y0:(1-v)*-.42+y0
         pop=1+.05*math.exp(-q*16)

@@ -10,7 +10,7 @@ def hanger(E):
     a=np.linspace(0,1,14);hook=[(.028*math.sin(q),.115+.028*math.cos(q)+.0,0) for q in np.linspace(-2.2,math.pi,16)];p=hook+[(0,.06,0),(0,.045,0),(.02,.035,0),(.16,-.022,0),(.19,-.036,0),(.185,-.050,0),(0,-.050,0),(-.185,-.050,0),(-.19,-.036,0),(-.16,-.022,0),(-.02,.035,0),(0,.045,0)]
     P,N,U=tube(p,.0042,7);return Mesh(E,P,N,tubeidx(len(p),7),U)
 class Shot:
-    DUR=8.;N=22;ENV='studio';SHUT=.55;SHJ=0.;CLEAN=0.
+    DUR=8.;N=22;ENV='studio';SHUT=.36;SHJ=0.;CLEAN=0.;CUTS=[.5,1.,1.5,2.,2.25,2.5,2.75,3.,4.]
     DZ=.36;NT=6;R=1.33;NEAR=float(os.environ.get('NEARD','4.8'))
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.lod=Sew(E);s.lod.pose(22);s.tee=garment(E,'tee-m');s.hg=hanger(E);dragonprint(E)

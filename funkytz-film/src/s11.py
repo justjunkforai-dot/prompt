@@ -1,23 +1,24 @@
 from type3d import *
-from stitch import *;import needle,wa;from wa import rm,T0,X;from fix112_end import curve
+from stitch import *;import needle,wa;from neat import neat,ab,bar;from wa import rm,T0,X;from fix112_end import curve
 LY=.77   # height of the badge: clear air between it and the address
 LINE='funkytz.com';OR=tuple(np.array(ORANGE)*np.array([.62,.60,.60]))
 def dot(a):
     """the full stop reads as a full stop: a solid round satin dot instead of a tiny star"""
-    c=(a[:,:2]+a[:,2:])/2;m=(c[:,0]>.48)&(c[:,0]<.715)&(c[:,1]<-.45);r=.088;cx,cy=.600,-.587+r;v=np.arange(-r+.008,r-.004,.0125);h=np.sqrt(r*r-v*v);n=np.stack([cx+v,cy-h,cx+v+.004,cy+h],1);return np.concatenate([a[~m],n])
+    c=(a[:,:2]+a[:,2:])/2;m=(c[:,0]>.535)&(c[:,0]<.72)&(c[:,1]<-.45);r=.084;cx,cy=.628,-.594+r;v=np.arange(-r+.008,r-.004,.0125);h=np.sqrt(r*r-v*v);n=np.stack([cx+v,cy-h,cx+v+.004,cy+h],1);return np.concatenate([a[~m],n])
 class Shot:
     """Finale: the needle lands, stitches the address, the badge drops, thread is cut"""
-    DUR=14.;N=30;ENV='studio';SHUT=.5
+    DUR=14.;N=30;ENV='studio';SHUT=.34
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('canvas')
-        f=T+'/fin2.npz'
+        f=T+'/fin4.npz'
         if os.path.exists(f):z=np.load(f);s.st,s.un,s.tg=z['a'],z['b'],z['c']
         else:
-            p=sk.text_path('dela',LINE,500,0,0,track=6);s.st,_=satin(p,4.6,.0165,over=.006);s.un=tatami(p,4.6,.022,.5);q=sk.text_path('dela','WEAR YOUR FUNK',300,0,0,track=26);s.tg,_=satin(q,3.25,.0115,over=.003,R=1800,smooth=6.);np.savez(f,a=s.st,b=s.un,c=s.tg)
+            p=sk.text_path('dela',LINE,500,0,0,track=6);s.st,_=neat(p,4.6,.0152,over=.002,R=2600);s.un=tatami(p,4.6,.022,.5);s.tg,_=neat(ab('WEAR YOUR FUNK',300,30),3.56,.0105);np.savez(f,a=s.st,b=s.un,c=s.tg)
         s.wa=wa.WA(E);s.rt=0.;s.st=s.st+np.array([0,-.42,0,-.42]);s.un=s.un+np.array([0,-.42,0,-.42]);s.tg=s.tg+np.array([0,-1.20,0,-1.20]);o=np.argsort((s.tg[:,0]+s.tg[:,2])*.5);s.tg=s.tg[o];c=(s.st[:,:2]+s.st[:,2:])/2
         # the satin walker may hop between letters; order whole letters left to right
         s.st=dot(s.st);c=(s.st[:,:2]+s.st[:,2:])/2;n=len(s.st);from scipy.ndimage import gaussian_filter1d as gf;from scipy.spatial import cKDTree
-        k=np.argsort(c[:,0]+.10*np.sin(np.arange(n)));s.st=s.st[k];c=c[k];s.c0=gf(c,7,axis=0,mode='nearest');s.c1=gf(c,55,axis=0,mode='nearest');_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
+        # stroke by stroke inside a letter, letter after letter
+        fn=sk.font('dela',500);e=np.cumsum([w+6 for w in fn.getWidths(fn.textToGlyphs(LINE))]);b_=sk.text_path('dela',LINE,500,0,0,track=6,align='l').computeTightBounds();e=(e-3-b_.left())/b_.width()*4.6-2.3;k=np.argsort(np.searchsorted(e[:-1],c[:,0]),kind='stable');s.st=s.st[k];c=c[k];s.c0=gf(c,7,axis=0,mode='nearest');s.c1=gf(c,55,axis=0,mode='nearest');_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
         s.fall,s.wa.link=curve(s.st[-1,2:].copy(),s.wa.out[0].copy())
         s.A=Thread(E,n+4);s.B=Thread(E,len(s.un)+4,3,3);s.C=Thread(E,len(s.tg)+4,4,4);s.nd=needle.build(E);s.th=Tube(E,240,10)
         nx,ny=170,110;X,Y,q=grid(nx,ny,2,2);s.X=np.sign(X)*np.abs(X)**1.5*20;s.Y=np.sign(Y)*np.abs(Y)**1.5*10;s.nx,s.ny=nx,ny;z=np.zeros((nx*ny,3));s.g=Mesh(E,z,z,q,dyn=True);s.uv=np.stack([s.X,s.Y],-1).reshape(-1,2)
@@ -27,7 +28,7 @@ class Shot:
         # raised badge: stacked cut-outs give it a real edge
         s.card=quad(E);rng=np.random.default_rng(3);s.lint=[(rng.normal(size=3)*np.array([1,.6,.5]),rng.uniform(.004,.012)) for _ in range(90)]
     def n(s,t):
-        if 6.6<t<7.0 or 7.78<t<8.26:return 44
+        if 6.6<t<7.0 or 7.78<t<8.62:return 44
         t=rm(t);return 30 if t<6.45 else 64 if t<6.86 else 42 if t<7.34 else 72 if t<7.58 else 16
     def head(s,t):n=len(s.st);return float(np.interp(t,[.05,.5,1.0,1.95],[0,n*.13,n*.36,n+2]))
     def hgt(s,X,Y,t):
@@ -56,7 +57,7 @@ class Shot:
         rt=t;t=rm(rt);s.rt=E.ft;tn=rt if rt<T0+X else max(t,5.7)
         E.defaults();ft=rm(E.ft);h=s.head(t);n=len(s.st)
         if E.si==0:
-            s.ground(ft);f=s.head(ft);hz=lambda q:s.hgt((q[:,0]+q[:,2])/2,(q[:,1]+q[:,3])/2,ft)+.012;s.A.set(s.st,np.tile(np.array((.70,.625,.48)),(n,1)),.0215,np.clip(f-np.arange(n),0,1),hz(s.st)+.008);s.B.set(s.un,np.tile(np.array((.62,.55,.42)),(len(s.un),1)),.024,(s.uo<f)*1.,hz(s.un)-.006);m=len(s.tg);s.C.set(s.tg,np.tile(np.array((.70,.625,.48)),(m,1)),.0185,np.clip((pr(2.5,3.35,ft)*m*1.03-np.arange(m))/4.,0,1),hz(s.tg)-.004)
+            s.ground(ft);f=s.head(ft);hz=lambda q:s.hgt((q[:,0]+q[:,2])/2,(q[:,1]+q[:,3])/2,ft)+.012;s.A.set(s.st,np.tile(np.array((.70,.625,.48)),(n,1)),.0200,np.clip(f-np.arange(n),0,1),hz(s.st)+.008);s.B.set(s.un,np.tile(np.array((.62,.55,.42)),(len(s.un),1)),.024,(s.uo<f)*1.,hz(s.un)-.006);m=len(s.tg);s.C.set(s.tg,np.tile(np.array((.70,.625,.48)),(m,1)),.0155,np.clip((pr(2.5,3.35,ft)*m*1.03-np.arange(m))/4.,0,1),hz(s.tg)-.004)
         at=lambda C:np.array([np.interp(h,np.arange(n),C[:,0]),np.interp(h,np.arange(n),C[:,1]),0.]);foc=mix(at(s.c0),at(s.c1),.85);v=eio(pr(1.05,2.0,t),2.3)
         kk=(math.exp(-(t-2.)*8) if t>2. else 0)+(math.exp(-t*7)*1.2 if t<1 else 0);H=5.95+.55*math.exp(-max(0,t-2.)*.9)-.05*max(0,t-2)-.16*kk*(t>1);an=mix(-.30,.0,eo(pr(1.2,4.5,t),2))+.05*math.sin(max(0,t-2)*.5)
         c1=foc+np.array([-.95+.35*t,-1.15,.62+.22*t]);g1=foc+np.array([.12,.10,.10]);c2=np.array([math.sin(an)*H,-.22-H*.20+.0,H*.96]);c=mix(c1,c2,v);g=mix(g1,np.array([0,-.20,0]),v);d=np.linalg.norm(c-g);sh_=.02*kk;c=c+np.array([math.sin(t*88),math.cos(t*79),0])*sh_;c,g=s.wa.cam(c,g,rt);d=np.linalg.norm(c-g);wb=eio(pr(5.5,6.0,rt),2);wl=eio(pr(7.8,8.8,rt),2);KC=np.array([0,mix(mix(-.2,-2.8,wb),-1.3,wl),0]);KR=mix(mix(4.3,3.7,wb),5.5,wl)
@@ -64,7 +65,7 @@ class Shot:
         if fall:
             P,g,fv,fd,A,ne,ro,dd=s.dive(t,c,g,37.,d-.05,.024*.45);E.cam(P,g,fov=fv,focus=fd,ap=A,near=ne,far=60,roll=ro+.02*math.sin(t*.8)*(1-ss(6.4,7.3,t)));c=P
         else:E.cam(c,g,fov=mix(38,37,v),focus=mix(np.linalg.norm(c-foc),d-.05,v),ap=.024*(1-.55*v),near=.05,far=60,roll=mix(-.20,0,v)+.02*math.sin(t*.8))
-        L=mix(-.6,1.5,pr(1.8,7.2,t));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=(2.35,2.25,2.05),uAmb=.44,uSky=.6,uFog=mix(.55,.03,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(OR)*.5));E.keyc=tuple(foc*(1-v)+KC*v);E.keyr=mix(1.6,KR,v);E.keysize=.55;E.skyr=E.keyr
+        L=mix(-.6,1.5,pr(1.8,7.2,t))+.42*math.sin((rt-6.)*.72)*ss(6.,7.5,rt)*(1-ss(11.2,12.6,rt));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=(2.35,2.25,2.05),uAmb=.44,uSky=.6,uFog=mix(.55,.03,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(OR)*.5));E.keyc=tuple(foc*(1-v)+KC*v);E.keyr=mix(1.6,KR,v);E.keysize=.55;E.skyr=E.keyr
         G=dict(uBase=OR,uRough=.95,uSheen=.08,uSpec=0.,uWeaveS=.62,uWeaveN=1.1);dim=1.
         if fall:
             k=ss(3.2,.8,dd);E.keyc=tuple(KC*(1-k)+s.EYE*k);E.keyr=E.skyr=float(np.clip(dd*1.15,.35,KR));E.keysize=.55
@@ -76,7 +77,7 @@ class Shot:
             hh=2*math.tan(math.radians(s.F1)/2)*s.DC;E.draw(s.card,'port',tr(*(s.EYE-s.dr*(s.zf+s.DC)))@rz(.10)@sc(6*hh*16/9,6*hh,1),tex='S1in',cast=False,uSpec=0.,uFog=0.)
         else:E.draw(s.g,'cloth2',**G)
         for th in(s.B,s.A,s.C):
-            if th.n:E.draw(th.mesh,'silk',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0))
+            if th.n:E.draw(th.mesh,'silk2',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0),uTime=rt,uP1=(*bar(rt),2.6,ss(8.8,9.4,rt)*(1-ss(12.3,12.6,rt))))
         # badge
         if t>1.72:
             u=pr(1.72,2.,t);z=mix(4.2,.02,ei(u,2.4));sq=.05*math.exp(-(t-2)*9)*math.cos((t-2)*38) if t>2 else 0;W=3.25*(1+sq);M=tr(0,LY,z)@rz(mix(.5,.0,eo(u,2))+.0)@rx(mix(-.7,0,u))
@@ -88,7 +89,7 @@ class Shot:
             E.draw(s.nd,'steel',needle.place(tip,ey)@sc(1,2.1,2.1),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.6);eh=tip+(ey-tip)*.92;last=np.array([pc[0],pc[1],.03]);q=np.linspace(0,1,240)[:,None];pts=last*(1-q)**3+3*(last+np.array([-.05,-.05,.4]))*q*(1-q)**2+3*(eh+np.array([-.5,-.35,.6]))*q*q*(1-q)+eh*q**3
         else:
             # thread runs up out of frame, is cut at 4.6, falls; the needle drops beside the line
-            end=s.st[-1,2:];last=np.array([end[0],end[1],.03]);q=np.linspace(0,1,240)[:,None];up=last*(1-q)**3+3*(last+np.array([.10,-.05,1.2]))*q*(1-q)**2+3*np.array([2.9,.9,3.4])*q*q*(1-q)+np.array([3.4,2.2,7.])*q**3;w=np.linspace(0,1,240);fall=np.concatenate([s.fall,(.018+.012*w)[:,None]],1);k=ei(pr(4.62,5.12,t),1.7);k2=np.clip(k*1.6-(1-w)*.0-(w*.0),0,1)[:,None];pts=up*(1-k2)+fall*k2
+            end=s.st[-1,2:];last=np.array([end[0],end[1],.03]);q=np.linspace(0,1,240)[:,None];up=last*(1-q)**3+3*(last+np.array([.10,-.05,1.2]))*q*(1-q)**2+3*np.array([2.9,.9,3.4])*q*q*(1-q)+np.array([3.4,2.2,7.])*q**3;w=np.linspace(0,1,240);fall=np.concatenate([s.fall,(.018+.012*w)[:,None]],1);k=ei(pr(4.62,5.12,t),1.7);k2=np.clip(k*1.6-(1-w)*.0-(w*.0),0,1)[:,None];pts=up*(1-k2)+(fall+s.wa.sway(rt,.5*w))*k2
             if t>4.6:
                 f=pr(4.62,4.93,tn);b=tn-4.93;bz=0.
                 if b>0:

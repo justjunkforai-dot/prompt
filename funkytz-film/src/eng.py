@@ -253,7 +253,10 @@ class Eng:
         """scene(E,tt) fills draw list and camera; returns optional bg"""
         c=s.ctx;s.ft=t;s.fba.use();s.fba.clear();c.enable(moderngl.DEPTH_TEST)
         for i in range(N):
-            tt=max(1e-6,t+((i+r2(i)[0])/N-.5)*shutter/fps);s.dl=[];s.under=None;s.over=None;s.si=i;b=scene(s,tt);b=bg if b is None else b;s.shj=getattr(scene,'SHJ',0.);s.cln=getattr(scene,'CLEAN',0.)
+            tt=max(1e-6,t+((i+r2(i)[0])/N-.5)*shutter/fps);
+            for c_ in getattr(scene,'CUTS',()):  # a hard cut never mixes two shots in one frame
+                if (t<c_)!=(tt<c_):tt=c_+1e-4 if t>=c_ else c_-1e-4
+            s.dl=[];s.under=None;s.over=None;s.si=i;b=scene(s,tt);b=bg if b is None else b;s.shj=getattr(scene,'SHJ',0.);s.cln=getattr(scene,'CLEAN',0.)
             l1,l2=disc(*r2(i,3));kd=nz(np.subtract(s.u['uKeyPos'],s.keyc));r=nz(np.cross(kd,(0.01,1,.02)));up=np.cross(r,kd)
             kp=np.asarray(s.u['uKeyPos'],'f8')+(r*l1+up*l2)*s.keysize;kd=nz(kp-s.keyc);D=np.linalg.norm(kp-np.asarray(s.keyc))
             if s.u['uSpot']>.5:LVP=persp(2*math.degrees(math.atan(s.keyr/D))+2,1,max(.1,D-s.keyr*3),D+s.keyr*4)@look(kp,s.keyc,up)

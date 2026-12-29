@@ -55,7 +55,7 @@ def clip(n,t):
 # whose back: photo, print centre, height, end distance, where the lens settles
 BACK=dict(a=('dragon-touch-tee_1',-.006,.030,1.50,2.12,.01,-.01),b=('heart-mini-pink_1',-.012,-.045,1.50,2.05,.02,.09))
 class Shot:
-    DUR=8.;N=22;ENV='studio';SHUT=.5;SHJ=.012;CLEAN=1.
+    DUR=8.;N=22;ENV='studio';SHUT=.36;SHJ=.012;CLEAN=1.
     def n(s,t):return 34 if t>=6.2 else 30 if t<3.0 else 20
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.tee=garment(E,'tee-m');s.lod=lodtee(E);s.card=quad(E);s.nd=None;s.E=E

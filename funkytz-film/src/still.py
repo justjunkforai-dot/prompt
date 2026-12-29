@@ -5,6 +5,7 @@ def job(a):
     if 'E' not in globals():
         m=importlib.import_module(mod);E=eng.Eng(W,H);SH=m.Shot(E);E.env(SH.ENV);globals()['M']=m
         if hasattr(m,'pre'):m.pre(E)
+    k=SH.n(t) if hasattr(SH,'n') else SH.N if hasattr(SH,'N') else N;N=N or k
     t0=time.time();x=M.post(E.frame(SH,t,N,getattr(SH,'SHUT',.5)),t) if not hasattr(SH,'render') else SH.render(E,t,N);return t,(x.clip(0,1)*255).astype('u1')[:,:,::-1],time.time()-t0
 if __name__=='__main__':
     mod,W,H,N,out=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]),sys.argv[5];ts=[float(x) for x in sys.argv[6:]]

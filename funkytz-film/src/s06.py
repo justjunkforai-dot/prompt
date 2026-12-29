@@ -26,8 +26,10 @@ float ray=smoothstep(-.08,.08,sin(a*14.+uT*1.3+sin(r*5.-uT*3.)*.18));float sun=u
 float g=42.;vec2 q=mat2(.866,.5,-.5,.866)*p*g;vec2 f=fract(q)-.5;float tone=clamp(uA.y*(1.15-r*1.25)+ray*.16*uA.z,0.,1.);float dt=smoothstep(.05,-.05,length(f)-tone*.74);c=mix(c,vec3(.95,.52,.30),dt*uA.y*.55);
 c=mix(c,or,smoothstep(.004,-.004,r-sun));for(int i=0;i<3;i++){float R=sun+.05+.055*float(i)+uB.x*.02*float(i);c=mix(c,or,smoothstep(.006,.002,abs(r-R)-.004+.001*float(i))*step(.01,sun));}return c;}'''
 class Shot:
-    DUR=4.;N=30;ENV='dark';SHUT=.5
+    DUR=4.;N=30;ENV='dark';SHUT=.5;CUTS=[2.,3.]
     SHADOWS=False
+    def n(s,t):
+        import panjab;s.SHUT=panjab.shut(t-2.) if t>=2. else .5;return panjab.npass(t-2.) if t>=2. else 30
     def __init__(s,E):
         h=hands(E);s.i={}
         for n in h:
@@ -35,7 +37,7 @@ class Shot:
             if n=='claw':H_=t.shape[0]/hh;t,a_,b_=grow(t);tx+=a_/H_;ty+=b_/H_;w,hh=t.shape[1]/H_,t.shape[0]/H_
             E.tex('l_'+n,t,wrap=False);X,Y,q=grid(40,40,1,1);p=np.stack([(X+.5)*w-tx,(Y+.5)*hh-(hh-ty),0*X],-1).reshape(-1,3);uv=np.stack([X+.5,.5-Y],-1).reshape(-1,2);s.i[n]=Mesh(E,p,np.tile([0,0,1.],(len(p),1)),q,uv)
         s.sf=sk.Surf(960,540);s.full=quad(E);E.env('dark');E.env('hot')
-        s.stay=text3d(E,'dela','STAY',1.,.30,.034,letters=True);s.foc=text3d(E,'dela','FOCUSED',1.,.26,.032,letters=True)
+        import panjab;s.pj=panjab.Panjab(E)
         rng=np.random.default_rng(3);s.b=[(rng.uniform(-6,6),rng.uniform(-2.6,2.6),rng.uniform(-13,1.6),rng.uniform(.4,1.),rng.integers(0,3)) for _ in range(150)]
     def arcs(s,E,t,gap,after):
         c=s.sf.c;c.clear(0);k=int(t*20);rng=np.random.default_rng(k);W,H=960,540
@@ -97,9 +99,12 @@ class Shot:
             co=ap*abs(d-fd)/fd;R=max(.010,co*.9);E.draw(s.full,'bok',tr(*p)@B@sc(2*R),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array(COL[k])*b*min(2.5,.0009/(R*R)+.05)*pr(.35,.9,d)))
         E.u.update(uKeyPos=e+np.array([-2,3,1.]),uKeyCol=(2.6,2.6,2.7),uAmb=1.15);E.keyc=tuple(e+f*3)
         return (.0035,.003,.0035)
-    def __call__(s,E,t):return s.dragon(E,t) if t<2. else s.focus(E,t-2.)
+    def __call__(s,E,t):
+        s.SHADOWS=t>=2.
+        return s.dragon(E,t) if t<2. else s.pj(E,t-2.)
 def post(a,t):
-    if t>=2.:return srgb(tone(bloom(a,.17,.7)))
+    if t>=2.:
+        import panjab;return panjab.post(a,t-2.)
     a=srgb(tone(bloom(a,.03,1.),.85))
     if t>1.5:
         h,w=a.shape[:2];q=t-1.5;y,x=np.mgrid[0:h,0:w].astype('f4');dx,dy=(x-w/2)/h,(y-h/2)/h;r=np.sqrt(dx*dx+dy*dy)+1e-6;R=eo(q/.42,2.2)*1.15;ring=np.exp(-((r-R)/.07)**2)*.11*(1-q*1.6);a=cv2.remap(a,x-dx/r*ring*h,y-dy/r*ring*h,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REFLECT)
