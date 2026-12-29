@@ -16,7 +16,7 @@ class Shot:
         p=shape_path('baloo','ਪੰਜਾਬ',1000);from satin2 import satin2;s.st,s.h=satin2(p,4.4,.0185);s.un=tatami(p,4.4,.022,.55);o=np.argsort(s.un[:,0]);s.un=s.un[o]
         # underlay stitches appear just before the satin gets there
         c=(s.st[:,:2]+s.st[:,2:])/2;from scipy.spatial import cKDTree;_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
-        from scipy.ndimage import gaussian_filter1d as gf;s.c0=gf(c,3,axis=0,mode='nearest');s.c1=gf(c,16,axis=0,mode='nearest');s.c2=gf(c,62,axis=0,mode='nearest');s.tw=Thread(E,len(s.st)+4);s.tu=Thread(E,len(s.un)+4,3,3)
+        from scipy.ndimage import gaussian_filter1d as gf;s.c0=gf(c,3,axis=0,mode='nearest');s.c1=gf(c,16,axis=0,mode='nearest');s.c2=gf(c,62,axis=0,mode='nearest');s.c9=gf(c,10,axis=0,mode='nearest');s.tw=Thread(E,len(s.st)+4);s.tu=Thread(E,len(s.un)+4,3,3)
         # phulkari field
         P=[];C=[];D=[];R=.30;pal=[ORANGE,GOLDT,(.95,.16,.36),IV,(.0,.33,.36)]
         for j in range(-9,10):
@@ -44,7 +44,7 @@ class Shot:
             r=0 if ft<1.9 else sum(.95*eo((ft-b)/.45,3) for b in(1.95,2.5,3.,3.5) if ft>=b)-.05;s.tp.set(s.ph,s.pc,.0205,np.clip((r-s.pd)/.16,0,1))
         at=lambda C,q:np.array([np.interp(q,np.arange(len(C)),C[:,0]),np.interp(q,np.arange(len(C)),C[:,1]),0.]);i=min(int(nh),len(s.st)-1);fr_=nh-int(nh) if t<2 else 1.;a,b=s.st[i,:2],s.st[i,2:]
         if i%2:a,b=b,a
-        ph=t*15.;pc=mix(at(s.c0,nh),at(s.c1,nh),ss(.8,1.2,t));sw=(b-a)*(.5*math.cos(ph*math.pi));pt=pc[:2]+sw*.6;hz=abs(math.cos(ph*math.pi));tip=np.array([pt[0],pt[1],.02+.34*abs(math.sin(math.pi*ph))**.8-.10*(hz**8)])
+        ph=t*15.;fs=ss(.95,1.08,t);pc=mix(at(s.c0,nh),at(s.c1,nh),max(ss(.8,1.2,t),fs));sw=(b-a)*(.5*math.cos(ph*math.pi))*(1-fs);pt=pc[:2]+sw*.6;hz=abs(math.cos(ph*math.pi));tip=np.array([pt[0],pt[1],.02+.34*abs(math.sin(math.pi*ph))**.8-.10*(hz**8)])
         up=ei(pr(1.98,2.3,t),2)*6;tip[2]+=up;ey=tip+np.array([.10,.55,2.2])*1.05+np.array([.03*math.sin(t*40),0,0])
         j=min(int(nh),len(s.st)-1);foc=mix(at(s.c1,nh),at(s.c2,nh),ss(.7,1.3,t))
         # camera: macro crawl -> chase -> crane up to top view
@@ -57,7 +57,7 @@ class Shot:
             if th.n:E.draw(th.mesh,'silk',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0))
         if t<2.35:
             E.draw(s.nd,'steel',needle.place(tip,ey)@sc(1,2.1,2.1),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.6)
-            eh=tip+(ey-tip)*.92;last=np.array([*a,.03]);q=np.linspace(0,1,160)[:,None];sl=np.array([-.45,-.30,.55]);pts=last*(1-q)**3+3*(last+np.array([-.05,-.05,.35]))*q*(1-q)**2+3*(eh+sl)*q*q*(1-q)+eh*q**3;s.th.set(pts,.0115);E.draw(s.th,'thread',uBase=IV,uRough=.7,uSheen=.3,uP0=(3,30.,900,0))
+            eh=tip+(ey-tip)*.92;last=mix(np.array([*a,.03]),at(s.c9,nh)+np.array([0,0,.03]),fs);q=np.linspace(0,1,160)[:,None];sl=np.array([-.45,-.30,.55]);pts=last*(1-q)**3+3*(last+np.array([-.05,-.05,.35]))*q*(1-q)**2+3*(eh+sl)*q*q*(1-q)+eh*q**3;s.th.set(pts,.0115);E.draw(s.th,'thread',uBase=IV,uRough=.7,uSheen=.3,uP0=(3,30.,900,0))
         return WC
     # ----- battle: sgwar.py
     def back(s,E,t):  # t 0..2 : it was a print all along, on a real back, in three colours, one a beat. Nothing burns here either: haze and light only, no sparks near the flag
