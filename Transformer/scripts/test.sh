@@ -2,6 +2,18 @@
 # Runs every test on an iPhone simulator. Results, converted files and screenshots go to /tmp/results.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# A commit message with "[tests: testOne testTwo]" runs only those, for quick rounds. Plain commits run everything.
+# PART is "engine" or "screens", so that two Macs can share the work. Without it, one does both.
+case "${PART:-}" in engine) ALL=TransformerTests ;; screens) ALL=TransformerUITests ;; *) ALL= ;; esac
+ONLY=()
+NAMES=$(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}")
+for name in $NAMES; do
+  if grep -q "func $name(" UITests/*.swift; then target=TransformerUITests/ScreenTests; else target=TransformerTests/ConversionTests; fi
+  if [ -z "$ALL" ] || [ "$ALL" = "${target%/*}" ]; then ONLY+=("-only-testing:$target/$name"); fi
+done
+if [ -n "$NAMES" ] && [ ${#ONLY[@]} -eq 0 ]; then echo "None of the named tests are in this part."; exit 0; fi
+if [ -z "$NAMES" ] && [ -n "$ALL" ]; then ONLY=("-only-testing:$ALL"); fi
+
 # Intel Macs couldn't start the iOS 26 simulator, so they test on iOS 18 with their default Xcode.
 if [ "$(uname -m)" = arm64 ]; then . scripts/newest-xcode.sh; else xcodebuild -version; fi
 mkdir -p /tmp/results build
@@ -12,12 +24,12 @@ hdiutil create -quiet -srcfolder "$STAGE/root" -volname Hello -format UDZO "$STA
 pkgbuild --quiet --root "$STAGE/root" --identifier com.example.hello --version 1 "$STAGE/installer.pkg" && cp "$STAGE/installer.pkg" Tests/Fixtures/
 
 SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
-# The newest iPhone whose iOS this Xcode knows.
 # A little website for the downloader to visit.
 python3 -m http.server 8765 --bind 127.0.0.1 --directory Tests/Site >/tmp/results/site.log 2>&1 &
 SITE=$!
 trap 'kill $SITE' EXIT
 
+# The newest iPhone whose iOS this Xcode knows.
 DEVICE=$(xcrun simctl list devices available -j | SDK_VERSION=$SDK_VERSION python3 -c '
 import json, os, re, sys
 numbers = lambda text: tuple(map(int, re.findall(r"\d+", text)))
@@ -32,11 +44,6 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
-# A commit message with "[tests: testOne testTwo]" runs only those, for quick rounds. Plain commits run everything.
-ONLY=()
-for name in $(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}"); do
-  if grep -q "func $name(" UITests/*.swift; then ONLY+=("-only-testing:TransformerUITests/ScreenTests/$name"); else ONLY+=("-only-testing:TransformerTests/ConversionTests/$name"); fi
-done
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \

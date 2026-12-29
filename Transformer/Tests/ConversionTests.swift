@@ -405,6 +405,28 @@ final class ConversionTests: XCTestCase {
         await store.deleteCookie(cookie)
     }
 
+    @MainActor func testBrowserSaysWhenAPageDoesNotOpen() async throws {
+        let model = BrowserModel()
+        func wait(_ what: String, until done: () -> Bool) async throws {
+            for _ in 0..<300 where !done() { try await Task.sleep(nanoseconds: 100_000_000) }
+            XCTAssert(done(), "\(what): at \(model.web.url?.absoluteString ?? "nowhere"), loading \(model.isLoading), problem \(model.problem ?? "none")")
+        }
+        model.go(site + "album.html")
+        try await wait("a good page") { model.web.title == "Holiday album" && !model.isLoading }
+        XCTAssertNil(model.problem)
+        model.go("http://127.0.0.1:8766/closed")  // nobody is listening
+        try await wait("a dead address") { model.problem != nil }
+        let failed = await model.page()
+        XCTAssertEqual(failed.url, "http://127.0.0.1:8766/closed", "Download must not take the page before it")
+        model.go("http://127.0.0.1:1/nothing")  // WebKit refuses this port, silently
+        try await wait("a refused address") { model.problem != nil && !model.isLoading }
+        model.go(site + "album.html")
+        try await wait("a good page again") { model.web.title == "Holiday album" && !model.isLoading }
+        XCTAssertNil(model.problem, "the old problem should be gone")
+        let page = await model.page()
+        XCTAssertEqual(page.url, site + "album.html")
+    }
+
     /// Real websites, from the build machine. Some always refuse data centres, so this only asks that most work.
     func testRealWebsites() async throws {
         let links = ["https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf", "https://www.dailymotion.com/video/x5kesuj", "https://x.com/NASA",

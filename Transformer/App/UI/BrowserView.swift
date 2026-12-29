@@ -18,6 +18,11 @@ struct BrowserView: View {
                 TextField("Address or search", text: $address)
                     .focused($typing).keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
                     .onSubmit { model.go(address) }
+                    // Tapping the address selects it, so that typing replaces it.
+                    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                        guard let field = note.object as? UITextField else { return }
+                        DispatchQueue.main.async { field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument) }
+                    }
                     .padding(.horizontal, 14).frame(height: 40).pane(20)
                 Button { if model.isLoading { model.web.stopLoading() } else { model.web.reload() } } label: { Image(systemName: model.isLoading ? "xmark.circle" : "arrow.clockwise").frame(width: 40, height: 40) }
                     .accessibilityLabel(model.isLoading ? "Stop" : "Reload")
@@ -50,7 +55,7 @@ struct BrowserView: View {
             .padding(10).glass(30, smoked: true).padding(.horizontal, 12).padding(.bottom, 4)
         }
         .preferredColorScheme(.dark).tint(.white)
-        .onAppear { if model.web.url == nil { address = start.absoluteString; model.web.load(URLRequest(url: start)) } }
+        .onAppear { if model.web.url == nil { address = start.absoluteString; model.open(start) } }
         .onChange(of: model.address) { new in if !typing, !new.isEmpty { address = new } }
     }
 }
@@ -71,6 +76,8 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @Published var canGoForward = false
     @Published private(set) var media: [String] = []
     @Published private(set) var problem: String?
+    /// The last address asked for, which is all there is when it didn't open.
+    private var wanted = ""
     private var watching: [NSKeyValueObservation] = []
 
     /// Reports sound and video files as pages load them, in every frame.
@@ -125,11 +132,18 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let looksLikeAddress = text.contains(".") && !text.contains(" ")
         let query = text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let link = text.contains("://") ? text : looksLikeAddress ? "https://" + text : "https://duckduckgo.com/?q=" + query
-        if let url = URL(string: link) { web.load(URLRequest(url: url)) }
+        if let url = URL(string: link) { open(url) } else { problem = "This isn't a complete address." }
+    }
+
+    func open(_ url: URL) {
+        wanted = url.absoluteString
+        problem = nil
+        web.load(URLRequest(url: url))
     }
 
     func page() async -> (url: String, media: [String], title: String?) {
-        (web.url?.absoluteString ?? address, media, web.title)
+        if problem == nil, let url = web.url, url.scheme != "about" { return (url.absoluteString, media, web.title) }
+        return (wanted, [], nil)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { media = []; problem = nil }
@@ -141,9 +155,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         problem = error.localizedDescription
     }
 
+    /// Some addresses are refused without an error: an empty page opens in their place.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView.url == nil || webView.url?.scheme == "about" { problem = "There's nothing at this address, or it isn't allowed to open." }
+    }
+
     /// Links that want a new window open here instead.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if action.targetFrame == nil { webView.load(action.request) }
+        // An empty window, which some pages fill in later, would only wipe out the page you're on.
+        if action.targetFrame == nil, action.request.url?.scheme?.hasPrefix("http") == true { webView.load(action.request) }
         return nil
     }
 }

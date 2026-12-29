@@ -158,6 +158,12 @@ final class ScreenTests: XCTestCase {
         app.buttons["Open the browser"].tap()
         XCTAssert(app.staticTexts["This page didn't open"].waitForExistence(timeout: 30))
         snap("27-browser-problem")
+        let bar = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Address or search'")).firstMatch
+        bar.tap()
+        sleep(1)
+        bar.typeText("http://127.0.0.1:8765/album.html\n")
+        XCTAssert(app.webViews.links["Notes"].waitForExistence(timeout: 30), "a good address should open after a bad one")
+        XCTAssertFalse(app.staticTexts["This page didn't open"].exists)
     }
 }
 

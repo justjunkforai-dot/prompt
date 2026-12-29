@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15, macos-15-intel]
+        runner: [macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - id: cache
@@ -64,6 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-26, macos-15-intel]
+        part: [engine, screens]
     steps:
       - uses: actions/checkout@v4
       - id: cache
@@ -84,9 +85,9 @@ jobs:
           path: Transformer/build/deps/iphonesimulator
           key: engines3${{ runner.arch == 'X64' && 'x64' || '' }}-iphonesimulator-${{ steps.build.outcome == 'success' && hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') || format('partial-{0}', github.run_id) }}
       - run: Transformer/scripts/test.sh
-        env: { COMMIT_MESSAGE: "${{ github.event.head_commit.message }}" }
+        env: { PART: "${{ matrix.part }}", COMMIT_MESSAGE: "${{ github.event.head_commit.message }}" }
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-${{ matrix.runner }}
+          name: test-results-${{ matrix.runner }}-${{ matrix.part }}
           path: /tmp/results
