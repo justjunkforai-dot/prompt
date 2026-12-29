@@ -26,7 +26,9 @@ class Shot:
         up=cv2.resize(up,(w*3,h*3),interpolation=cv2.INTER_AREA);al=cv2.GaussianBlur(cv2.resize(a[...,3],(w*3,h*3),interpolation=cv2.INTER_CUBIC),(0,0),1.6);al=np.clip((al.astype('f4')-110)/40,0,1)*255;E.tex('logo',np.dstack([up[:,:,::-1],al.astype('u1')]),wrap=False);s.la=h/w
         # raised badge: stacked cut-outs give it a real edge
         s.card=quad(E);rng=np.random.default_rng(3);s.lint=[(rng.normal(size=3)*np.array([1,.6,.5]),rng.uniform(.004,.012)) for _ in range(90)]
-    def n(s,t):t=rm(t);return 30 if t<6.45 else 64 if t<6.86 else 42 if t<7.34 else 72 if t<7.58 else 16
+    def n(s,t):
+        if 6.6<t<7.0 or 7.78<t<8.26:return 44
+        t=rm(t);return 30 if t<6.45 else 64 if t<6.86 else 42 if t<7.34 else 72 if t<7.58 else 16
     def head(s,t):n=len(s.st);return float(np.interp(t,[.05,.5,1.0,1.95],[0,n*.13,n*.36,n+2]))
     def hgt(s,X,Y,t):
         H=s.wa.hgt(X,Y,s.rt) if s.rt>5.2 else np.zeros_like(X)
@@ -92,7 +94,7 @@ class Shot:
                 if b>0:
                     for t0,du,hh in((0,.20,.34),(.20,.12,.11),(.32,.07,.03)):
                         if t0<=b<t0+du:x=(b-t0)/du;bz=4*hh*x*(1-x)
-                ang=mix(1.5,.0,eo(pr(4.62,5.3,tn),1.6));ctr=np.array([1.25+.18*eo(pr(4.93,5.6,tn),2),-1.74,.07+4.*(1-f*f)*(b<0)+bz]);dr=np.array([math.cos(.10+ang*.8),math.sin(.10+ang*.8),.55*(1-f)+.35*bz]);dr=nz(dr);_p=s.wa.pose(ctr,dr,rt);E.draw(s.nd,'steel',needle.place(*_p)@sc(1,1.7,1.7),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.5*dim+.02)
+                ang=mix(1.5,.0,eo(pr(4.62,5.3,tn),1.6));ctr=np.array([1.25+.18*eo(pr(4.93,5.6,tn),2),-1.74,.07+4.*(1-f*f)*(b<0)+bz]);dr=np.array([math.cos(.10+ang*.8),math.sin(.10+ang*.8),.55*(1-f)+.35*bz]);dr=nz(dr);rq=E.ft+(rt-E.ft)*.34 if 6.6<E.ft<8.28 else rt;_p=s.wa.pose(ctr,dr,rq);E.draw(s.nd,'steel',needle.place(*_p)@sc(1,1.7,1.7),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.5*dim+.02)
         if 5.28<t<6.75:
             x=np.array([math.cos(.10),math.sin(.10),0]);q=eio(pr(5.38,5.97,t),1.7);R=nz(np.cross(nz(g-c),(0,1,0)));U_=np.cross(R,nz(g-c));B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-nz(g-c)
             if t<6.02:a_=math.sin(math.pi*pr(5.32,6.02,t))**.7;E.draw(s.card,'star',tr(*(s.EYE+x*(-1.70+1.83*q)+[0,0,.075]))@B@sc(.62*a_+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.93,.82])*1.5*a_))

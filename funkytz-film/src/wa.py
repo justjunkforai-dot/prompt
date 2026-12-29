@@ -68,12 +68,12 @@ class WA:
         """c,g is the old lock-up; go down to the bubble, then settle on a wider lock-up that holds everything"""
         if t<5.45:return c,g
         k1=eio(pr(5.50,6.02,t),2.3);k2=eio(pr(7.80,8.80,t),2.2);q=max(0,t-6.);sw=.5*math.sin((t-5.5)*.9);D=6.50-.07*min(q,1.9)-.26*math.exp(-q*8)*(q>0);g1=np.array([.03*sw,.13-D*.3346,0]);c1=g1+nz(np.array([.10*sw,-.015,1.]))*D   # square to the cloth: the whole address, the needle and the bubble share the frame
-        w=c-g;g2=np.array([0,-1.27,0]);L_=np.linalg.norm(w);A_=.085*math.sin((t-8.1)*.62)*ss(8.0,9.2,t)*(1-ss(10.4,11.8,t));w=w/L_;w=np.array([w[0]*math.cos(A_)+w[2]*math.sin(A_),w[1],w[2]*math.cos(A_)-w[0]*math.sin(A_)]);c2=g2+w*(L_*1.485*(1-.085*(1-(1-pr(8.1,12.2,t))**1.5)));g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
+        w=c-g;g2=np.array([-.05,-1.44,0]);L_=np.linalg.norm(w);A_=.085*math.sin((t-8.1)*.62)*ss(8.0,9.2,t)*(1-ss(10.4,11.8,t));w=w/L_;w=np.array([w[0]*math.cos(A_)+w[2]*math.sin(A_),w[1],w[2]*math.cos(A_)-w[0]*math.sin(A_)]);c2=g2+w*(L_*1.60*(1-.062*(1-(1-pr(8.1,12.2,t))**1.5)));g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
     def pose(s,ctr,dr,t):
         """needle: buzzes, leaps, sews the digits, comes home. rest pose in, (tip,eye) out"""
         b=s.buzz(t);ctr=ctr+np.array([.012*math.sin(t*151),.026*math.sin(t*173),.02*abs(math.sin(t*120))])*b;dr=nz(dr+np.array([0,.045*math.sin(t*163),0])*b);tp=ctr-dr*.95
         if not 6.62<t<8.25:return tp,ctr+dr*.95
-        x=float(np.interp(t,s.pt+.03,s.px));ph=(t-7.)*22;st=np.array([x,BC[1]-.03+.13*math.cos(ph*math.pi),ZB+.42*abs(math.sin(ph*math.pi))**.8]);sd=nz(np.array([.16,.42,1.]))
+        x=float(np.interp(t,s.pt+.03,s.px));ph=(t-7.)*22;st=np.array([x,BC[1]-.03+.13*math.cos(ph*math.pi),ZB+.42*abs(math.sin(ph*math.pi))**.8]);sd=nz(np.array([.62,.62,.60]))
         a=eio(pr(6.62,7.0,t),2)-eio(pr(7.78,8.25,t),2.);up=1.5*math.sin(math.pi*pr(6.62,7.,t))+1.7*math.sin(math.pi*pr(7.78,8.25,t));d=nz(mix(dr,sd,a)+np.array([0,.0,.25])*math.sin(math.pi*a));tp=mix(tp,st,a)+np.array([0,0,up]);return tp,tp+d*1.9
     def draw(s,E,t,end3,cam):
         # cord
