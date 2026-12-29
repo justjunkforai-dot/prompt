@@ -819,6 +819,7 @@ class _Page(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.base, self.title, self.in_title = base, '', False
         self.found = {}  # link -> (label, priority)
+        self.anchor, self.words = None, ''  # the link we're inside, and its text
 
     def add(self, link, label='', priority=1):
         link = (link or '').strip()
@@ -856,6 +857,7 @@ class _Page(html.parser.HTMLParser):
             ext = urllib.parse.urlsplit(a['href']).path.rsplit('.', 1)[-1].lower()
             if ext in MEDIA or ext in FILES or ext in PICTURES or 'download' in a:
                 self.add(a['href'], a.get('download') or a.get('title', ''), 4 if ext in MEDIA else 3)
+                self.anchor, self.words = urllib.parse.urldefrag(urllib.parse.urljoin(self.base, a['href'].strip()))[0], ''
 
     @staticmethod
     def largest(srcset):
@@ -870,10 +872,18 @@ class _Page(html.parser.HTMLParser):
     def handle_data(self, data):
         if self.in_title and not self.title:
             self.title = data.strip()
+        if self.anchor:
+            self.words += data
 
     def handle_endtag(self, tag):
         if tag == 'title':
             self.in_title = False
+        elif tag == 'a' and self.anchor:
+            label, priority = self.found.get(self.anchor, ('', 0))
+            words = ' '.join(self.words.split())
+            if priority and not label and 2 < len(words) <= 90:
+                self.found[self.anchor] = (words, priority)
+            self.anchor = None
 
 
 def from_page(arg, plan, page):

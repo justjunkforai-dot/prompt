@@ -93,7 +93,7 @@ struct LinkView: View {
             row("doc", "Any file", "PDFs, zips, apps… anything with a link")
             row("globe", "Anything you can open", "Use the browser here to sign in, then tap Download")
         }
-        .padding(18).pane(22)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(18).pane(22)
     }
 
     private func row(_ symbol: String, _ title: String, _ detail: String) -> some View {

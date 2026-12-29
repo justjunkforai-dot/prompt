@@ -168,7 +168,7 @@ class Grab(unittest.TestCase):
     def test_pictures_and_files_on_a_page(self):
         found = self.look('/gallery')
         labels = {c['label']: c['kind'] for c in found['choices']}
-        self.assertEqual(labels, {'Sunset over hills': 'picture', 'lazy.png': 'picture', 'Manual v2.pdf': 'file'})
+        self.assertEqual(labels, {'Sunset over hills': 'picture', 'lazy.png': 'picture', 'Manual': 'file'})
         got = self.fetch(found, *[c['id'] for c in found['choices']])
         self.assertEqual(sorted(os.path.basename(f['video']) for f in got['files']), ['Manual v2.pdf', 'large.png', 'lazy.png'])
 
