@@ -1,5 +1,6 @@
 from type3d import *
 from s05 import printtex
+from fix36_arm import grow
 # ---- A: Dragon Touch. B: Stay focused (the focus pull is the animation)
 def hands(E):
     """cut the claw and the hand out of the print as separate layers"""
@@ -15,6 +16,10 @@ def hands(E):
         t=(np.dstack([c[...,::-1],A])[y0:y1,x0:x1]*255).astype('u1');cv2.imwrite(f'{T}/l_{n}.png',cv2.cvtColor(t,cv2.COLOR_RGBA2BGRA));out[n]=(t,((tip[0]*w/378-x0)/(h),(tip[1]*h/420-y0)/(h),t.shape[1]/h,t.shape[0]/h))
     return out
 INK='''void mat_(inout Mat m){vec4 t=texture(uTex,U);m.a=t.a*uAlpha;m.base=vec3(0);m.ao=0.;m.sheen=0.;m.emit=mix(t.rgb*t.rgb*1.05+.004,uP1.rgb,uP1.a);}''';MATS['ink']=INK
+MATS['ink6']='''void mat_(inout Mat m){vec4 t=texture(uTex,U);m.a=t.a*uAlpha;m.base=vec3(0);m.ao=0.;m.sheen=0.;vec3 c=mix(t.rgb*t.rgb*1.05+.004,uP1.rgb,uP1.a);
+float z=length(uCam.xyz),r=length(P.xy)*z/(z-P.z),k=smoothstep(.012,-.012,r-uP0.x);float g=smoothstep(uP0.z,uP0.w,dot(t.rgb,vec3(.3,.5,.2)));vec3 d=mix(c,vec3(pow(.97*(1.-g),2.)),uP0.y);d=mix(d,vec3(.93),uP1.a);m.emit=mix(c,d,k);}'''
+MATS['line6']='''void mat_(inout Mat m){float s=vn(U*vec2(8.,420.))*.6+vn(U*vec2(23.,1300.))*.4;m.rough=uRough*(.75+.5*s);m.n=normalize(m.n+(s-.5)*uP0.x*vec3(0,1,0)*(1.-K*.7));
+float v=clamp((P.y-uP0.y)/uP0.z,0.,1.),f=smoothstep(.80,.97,m.n.z);float g=mix(.30,1.25,smoothstep(.0,.95,v))+.42*smoothstep(.055,.0,abs(v-.46));float sw=exp(-pow((P.x+P.y*.45-uP0.w)/.13,2.));m.emit=f*(uP1.rgb*g*(.86+.28*s)+sw*mix(uP1.rgb*3.,vec3(uP1.r)*1.1,.35));}'''
 BENDQ='void deform(inout vec3 q,inout vec3 m){float k=max(0.,length(q.xy)*uBend.y);float a=uBend.x*(1.-exp(-k*1.6))+uBend.z*sin(k*5.+uTime*7.)*.03;float c=cos(a),s=sin(a);q.xy=mat2(c,s,-s,c)*q.xy;}'
 BURST='''vec3 sky(vec3 d,vec2 v){vec2 p=(v-.5-uB.zw)*vec2(1.7778,1.);float r=length(p),a=atan(p.y,p.x);vec3 cream=vec3(.879,.823,.701),or=vec3(1.,.089,.007);
 float ray=smoothstep(-.08,.08,sin(a*14.+uT*1.3+sin(r*5.-uT*3.)*.18));float sun=uA.x;vec3 c=cream;
@@ -26,7 +31,9 @@ class Shot:
     def __init__(s,E):
         h=hands(E);s.i={}
         for n in h:
-            t,(tx,ty,w,hh)=h[n];E.tex('l_'+n,t,wrap=False);X,Y,q=grid(24,24,1,1);p=np.stack([(X+.5)*w-tx,(Y+.5)*hh-(hh-ty),0*X],-1).reshape(-1,3);uv=np.stack([X+.5,.5-Y],-1).reshape(-1,2);s.i[n]=Mesh(E,p,np.tile([0,0,1.],(len(p),1)),q,uv)
+            t,(tx,ty,w,hh)=h[n]
+            if n=='claw':H_=t.shape[0]/hh;t,a_,b_=grow(t);tx+=a_/H_;ty+=b_/H_;w,hh=t.shape[1]/H_,t.shape[0]/H_
+            E.tex('l_'+n,t,wrap=False);X,Y,q=grid(40,40,1,1);p=np.stack([(X+.5)*w-tx,(Y+.5)*hh-(hh-ty),0*X],-1).reshape(-1,3);uv=np.stack([X+.5,.5-Y],-1).reshape(-1,2);s.i[n]=Mesh(E,p,np.tile([0,0,1.],(len(p),1)),q,uv)
         s.sf=sk.Surf(960,540);s.full=quad(E);E.env('dark');E.env('hot')
         s.stay=text3d(E,'dela','STAY',1.,.30,.034,letters=True);s.foc=text3d(E,'dela','FOCUSED',1.,.26,.032,letters=True)
         rng=np.random.default_rng(3);s.b=[(rng.uniform(-6,6),rng.uniform(-2.6,2.6),rng.uniform(-13,1.6),rng.uniform(.4,1.),rng.integers(0,3)) for _ in range(150)]
@@ -56,10 +63,12 @@ class Shot:
         sh_=.03*math.exp(-(t-1.5)*8) if t>1.5 else .012*math.exp(-(t-.34)*14) if t>.34 else 0;E.cam((sh_*math.sin(t*131),sh_*math.cos(t*113),z),(0,0,0),fov=36,roll=ro,focus=z,ap=0.)
         E.under=sky(E,'burst',BURST,t,A=(.30*spring(t-.05,1.6,6.)*(1+.05*math.sin(t*9))*(2.6/z),ss(.0,.5,t),1,0),B=(t*2,0,0,0))
         cg=(-cr*.80+-rec,cr*.60+rec*.6);hg=(hr*.72+rec,-hr*.70-rec*.6)
+        qf=E.ft-1.5;rw=(eo(qf/.42,2.2)*1.15-.11*(1-1.6*qf))*2*z*math.tan(math.radians(18)) if qf>0 else -9.
         for n,g,rt,sd in(('claw',cg,.05*math.sin(t*2.2)-.10*(cr-.3),1),('hand',hg,-.05*math.sin(t*2.)+.10*(hr-.3),2)):
             u=dict(uBend=(.10*math.sin(t*5.+sd)-.20*(1-ss(0.2,.7,t-.4*(sd-1))),.8,1.,0),uTime=t);P=(g[0]+nz1(sd)*tb,g[1]+nz1(sd+5)*tb)
             for off,cq,zz in((.045,(.007,.392,.462,1),-.18),(-.0,(1.,.089,.007,1),-.10),(0,(0,0,0,0),0)):
-                E.draw(s.i[n],'ink',tr(P[0]+(.030 if off else -.022 if zz else 0),P[1]-(.030 if off else -.016 if zz else 0),zz)@rz(rt)@sc(2.15),deform=BENDQ,blend=True,cast=False,tex='l_'+n,uP1=cq,uSpec=0.,**u)
+                if n=='hand' and zz==-.10:cq=(.020,.007,.006,1)
+                E.draw(s.i[n],'ink6',tr(P[0]+(.030 if off else -.022 if zz else 0),P[1]-(.030 if off else -.016 if zz else 0),zz)@rz(rt)@sc(2.15),deform=BENDQ,blend=True,cast=False,tex='l_'+n,uP1=cq,uP0=(rw,float(n=='hand'),.10,.52),uSpec=0.,**u)
         g=(cr+hr)*.5
         pp=lambda p:(480+(p[0]*math.cos(ro)+p[1]*math.sin(ro))/(z*math.tan(math.radians(18)))*270,270-(-p[0]*math.sin(ro)+p[1]*math.cos(ro))/(z*math.tan(math.radians(18)))*270)
         if E.si==0 and t>.9:s.arcs(E,E.ft,(pp(cg),pp(hg)),pr(1.5,1.72,E.ft))
@@ -74,16 +83,17 @@ class Shot:
             for j,(m,X,w,ch) in enumerate(s.stay):E.draw(m,'chrome',tr(pos[j][0],pos[j][1],zs[j])@ry(.32*math.sin(t*3+j))@sc(1.05),uBase=(.88,.89,.93),uMetal=1.,uRough=.15,uP0=(.05,0,0,0))
             fz=fz_;foc=max(.4,cz-fz_)
         else:
-            q=t-1.;a=mix(.42,-.16,expo(q*1.25));R=mix(5.6,4.35,expo(q*1.6))-.35*q-1.2*ei(pr(.78,1.,q),3);k=sum(math.exp(-(q-b)*12) for b in(0,.5) if q>=b);foc=keys(q,[(0,2.8),(.16,R,lambda u:eo(u,3)),(.5,R),(.60,R)]) if q<.16 else R-.13
-            e=np.array([math.sin(a)*R,.20+.2*math.sin(q*2),math.cos(a)*R]);e+=np.array([math.sin(t*91),math.cos(t*83),0])*.02*k;E.cam(e,(-.16,.02,0),fov=34,focus=foc,ap=.085,roll=-.07+.10*q,near=.05)
-            for j,(m,X,w,ch) in enumerate(s.stay):E.draw(m,'chrome',tr(X*.96,.86+.02*math.sin(t*6+j),-2.3)@ry(.2*math.sin(t*3+j))@sc(1.15),uBase=(.88,.89,.93),uMetal=1.,uRough=.16,uP0=(.05,0,0,0))
+            q=t-1.;a=mix(.40,-.15,expo(q*1.25));R=mix(5.3,4.42,expo(q*2.2))-.30*q-.75*ei(pr(.84,1.,q),3);k=sum(math.exp(-(q-b)*12) for b in(0,.5) if q>=b);foc=mix(2.8,R-.10,eo(q/.10,3))
+            e=np.array([math.sin(a)*R,.20+.2*math.sin(q*2),math.cos(a)*R]);e+=np.array([math.sin(t*91),math.cos(t*83),0])*.02*k;E.cam(e,(-.10,.04,0),fov=34,focus=foc,ap=.055,roll=-.07+.10*q,near=.05)
+            for j,(m,X,w,ch) in enumerate(s.stay):
+                u=eo(pr(-.05+j*.012,.07+j*.012,q),3);E.draw(m,'line6',tr(X*.70,.60+.010*math.sin(t*6+j),mix(-1.6,-.10,u))@ry(.12*math.sin(t*3+j))@sc(.80,.80,.70),uBase=(.90,.91,.95),uMetal=1.,uRough=.16,uP0=(.05,.32,.60,mix(-3.2,3.4,pr(.08,.62,q))),uP1=(.055,.058,.068,0))
             for j,(m,X,w,ch) in enumerate(s.foc):
-                h=j*.03;u=eo(pr(h-.02,h+.16,q),3);z=mix(3.2,0,u);E.draw(m,'chrome',np.array([[1,.16,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1.]])@tr(X*.47,-.40,z)@rx(1.2*(1-u))@sc(.47,.60,.55),uBase=(.95,.022,.02),uMetal=1.,uRough=.27,uP0=(.05,0,0,0),uEmit=(.02,.0,.0004),uAmb=1.7)
+                h=j*.008;u=eo(pr(h-.07,h+.055,q),3);z=mix(2.4,0,u);E.draw(m,'line6',np.array([[1,.16,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1.]])@tr(X*.47,-.40,z)@rx(.8*(1-u))@sc(.47,.60,.55),uBase=(1.,.030,.022),uMetal=.9,uRough=.25,uP0=(.05,-.62,.46,mix(-3.2,3.4,pr(.14,.68,q))),uP1=(.27,.0045,.0030,0),uAmb=2.)
             fz=0
         c=s_=None;e=E.c['eye'];f=nz(E.c['tgt']-e);r=nz(np.cross(f,(0,1,0)));u=np.cross(r,f);B=np.eye(4);B[:3,0]=r;B[:3,1]=u;B[:3,2]=-f;ap=E.c['ap'];fd=E.c['focus'];COL=[(1.,.95,.9),(1.,.10,.03),(1.,.45,.10)]
         for i,(x,y,z,b,k) in enumerate(s.b):
             p=np.array([x+.2*math.sin(t+i),y+.15*math.sin(t*.8+i*2),z]);d=np.dot(p-e,f)
-            if d<.35:continue
+            if d<.35 or (t>=1. and z>-.5):continue
             co=ap*abs(d-fd)/fd;R=max(.010,co*.9);E.draw(s.full,'bok',tr(*p)@B@sc(2*R),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array(COL[k])*b*min(2.5,.0009/(R*R)+.05)*pr(.35,.9,d)))
         E.u.update(uKeyPos=e+np.array([-2,3,1.]),uKeyCol=(2.6,2.6,2.7),uAmb=1.15);E.keyc=tuple(e+f*3)
         return (.0035,.003,.0035)

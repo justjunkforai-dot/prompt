@@ -1,17 +1,20 @@
 from eng import *;import moderngl
+from fix36_f import open_f,open_u
 LET=fzload('letters')[0]['letters'];HIT=[0,.25,.5,.75,1.,1.25,1.5]
 MATS['letter']='''void mat_(inout Mat m){vec4 w=texture(uWeave,U*uWeaveS);m.ao=X.r*mix(1.,w.z,.4);float face=X.b;vec3 c=mix(uP1.rgb,uBase,smoothstep(.45,.55,face));float d=X.g;float st=smoothstep(.10,.13,d)*smoothstep(.22,.19,d)*face;float dash=smoothstep(.2,.3,abs(fract((U.x*1.3+U.y)*26.)-.5));
 c=mix(c,uP0.rgb,st*dash*uP0.w);m.base=c*mix(.8,1.1,w.z);m.n=bump(m.n,P,U,normalize(vec3((w.xy*2.-1.)*uWeaveN+vec2(0.,st*dash*.0),1.)));m.base*=mix(.75,1.,smoothstep(.0,.08,d)+1.-face);}'''
 def letters(E):
     r,P=fzload('letters');px=r['px'];p=P['pos'].reshape(-1,4)[:,:3]*px;nk=P['nrm'].reshape(-1,4);uv=P['uv'].reshape(-1,2)*px;e=P['ext'].reshape(-1,4)/255.;k=nk[:,3];ix=P['index'].reshape(-1,3).astype(int);o=[]
     for i in range(7):
-        t=ix[k[ix[:,0]]==i];u,inv=np.unique(t.reshape(-1),return_inverse=True);o.append(Mesh(E,p[u],nk[u,:3]/127.,inv,uv[u],e[u],k[u]))
+        t=ix[k[ix[:,0]]==i];u,inv=np.unique(t.reshape(-1),return_inverse=True);q,n,x=p[u],nk[u,:3]/127.,e[u]
+        if i<2:q,n,x=(open_f,open_u)[i](q,n,uv[u],x,inv)
+        o.append(Mesh(E,q,n,inv,uv[u],x,k[u]))
     return o
 WORLD=[(ORANGE,CREAM,(.02,.30,.34),BLACK),(TEAL,CREAM,(.75,.09,.01),BLACK),(MAROON,GOLD,(.10,.004,.02),CREAM),(CREAM,ORANGE,(.02,.015,.012),BLACK)]
 class Shot:
     DUR=4.;N=26;ENV='studio';SHUT=.6
     def __init__(s,E):
-        s.L=letters(E);E.env('studio');E.weave('knit');s.nx,s.ny=240,150;X,Y,s.q=grid(s.nx,s.ny,2,2,True);s.X=np.sign(X)*np.abs(X)**1.6*9;s.Z=np.sign(Y)*np.abs(Y)**1.6*7-.5;z=np.zeros((s.nx*s.ny,3));s.g=Mesh(E,z,z,s.q,dyn=True)
+        s.L=letters(E);E.env('studio');E.weave('knit');s.nx,s.ny=300,150;X,Y,s.q=grid(s.nx,s.ny,2,2,True);s.X=np.sign(X)*np.abs(X)**1.85*17;s.Z=np.sign(Y)*np.abs(Y)**1.6*7-.5;z=np.zeros((s.nx*s.ny,3));s.g=Mesh(E,z,z,s.q,dyn=True)
         s.uv=np.stack([s.X,s.Z],-1).reshape(-1,2)
     def y(s,i,t):
         """height of the letter, squash, spin"""

@@ -67,8 +67,8 @@ class WA:
     def cam(s,c,g,t):
         """c,g is the old lock-up; go down to the bubble, then settle on a wider lock-up that holds everything"""
         if t<5.45:return c,g
-        k1=eio(pr(5.50,6.02,t),2.3);k2=eio(pr(7.80,8.80,t),2.2);q=max(0,t-6.);sw=.5*math.sin((t-5.5)*.9);g1=np.array([.06*sw,BC[1]+.05,0]);D=6.75-.22*min(q,1.9)-.30*math.exp(-q*8)*(q>0);c1=g1+nz(np.array([.34*sw,-.42+.05*q,1.]))*D
-        w=c-g;g2=np.array([0,-1.30,0]);c2=g2+w/np.linalg.norm(w)*np.array([1,1,1.])*(np.linalg.norm(w)*1.47*(1-.075*eio(pr(8.6,12.2,t),1.6)));g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
+        k1=eio(pr(5.50,6.02,t),2.3);k2=eio(pr(7.80,8.80,t),2.2);q=max(0,t-6.);sw=.5*math.sin((t-5.5)*.9);D=6.50-.07*min(q,1.9)-.26*math.exp(-q*8)*(q>0);g1=np.array([.03*sw,.13-D*.3346,0]);c1=g1+nz(np.array([.10*sw,-.015,1.]))*D   # square to the cloth: the whole address, the needle and the bubble share the frame
+        w=c-g;g2=np.array([0,-1.27,0]);L_=np.linalg.norm(w);A_=.085*math.sin((t-8.1)*.62)*ss(8.0,9.2,t)*(1-ss(10.4,11.8,t));w=w/L_;w=np.array([w[0]*math.cos(A_)+w[2]*math.sin(A_),w[1],w[2]*math.cos(A_)-w[0]*math.sin(A_)]);c2=g2+w*(L_*1.485*(1-.085*(1-(1-pr(8.1,12.2,t))**1.5)));g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
     def pose(s,ctr,dr,t):
         """needle: buzzes, leaps, sews the digits, comes home. rest pose in, (tip,eye) out"""
         b=s.buzz(t);ctr=ctr+np.array([.012*math.sin(t*151),.026*math.sin(t*173),.02*abs(math.sin(t*120))])*b;dr=nz(dr+np.array([0,.045*math.sin(t*163),0])*b);tp=ctr-dr*.95
@@ -78,7 +78,7 @@ class WA:
     def draw(s,E,t,end3,cam):
         # cord
         if t>5.52:
-            p=eio(pr(5.52,5.90,t),1.6);a=end3;o=s.out;lk=np.linspace(0,1,40)[:-1,None];b=np.array([*o[0],.03]);l1=a*(1-lk)**3+3*(a+np.array([.30,-.10,.0]))*lk*(1-lk)**2+3*(b+np.array([.75,.12,.0]))*lk*lk*(1-lk)+b*lk**3
+            p=eio(pr(5.52,5.90,t),1.6);a=end3;o=s.out;l1=np.concatenate([s.link[:-1],np.full((len(s.link)-1,1),.03)],1)
             P=np.concatenate([l1,np.concatenate([o,np.full((len(o),1),.03)],1)]);d=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]);L=d[-1];h=max(p*L,.02);q=np.linspace(0,h,460);Q=np.stack([np.interp(q,d,P[:,i]) for i in range(3)],1);v=(q-h);lf=np.exp(v*1.5)*(1-p**6);Q[:,2]+=.85*lf;Q[:,0]+=.16*lf*np.sin(q*9-t*40);Q[:,1]+=.16*lf*np.cos(q*9-t*40);s.cord.set(Q,.030);E.draw(s.cord,'thread',uBase=GC,uRough=.7,uSheen=.4,uP0=(3,11.,340.,0))
         if t>5.87:
             u=pr(5.87,6.,t);z=mix(3.6,.02,ei(u,2.4));q=t-6.;sq=.06*math.exp(-q*9)*math.cos(q*38) if q>0 else 0;M=tr(*BC,z)@rz(mix(-.35,0,eo(u,2)))@rx(mix(.75,0,u))
@@ -94,12 +94,12 @@ class WA:
             k=eo(pr(6.,6.22,t),2);E.draw(s.ring,'thread',tr(BC[0]-2.38,BC[1],0)@sc(k+.001)@tr(-(BC[0]-2.38),-BC[1],0),uBase=tuple(np.array((.80,.75,.64))),uRough=.7,uSheen=.3,uP0=(3,11.,340.,0))
         if 5.95<t<7.35:
             for i in range(3):
-                a=6.03+.07*i;l=a+.20;x=s.X0+(i-1)*.74;fl=0.
+                a=6.03+.07*i;l=a+.20;x=s.X0+.32+(i-1)*.74;by=BC[1]-.17;fl=0.
                 if t<a:continue
                 if t<l:z=2.6*(1-pr(a,l,t)**2);fl=(1-pr(a,l,t))*3.
                 else:
                     p=(t-l)/.25;j=p%1.;am=.52*(1 if p>=0 else 0);z=4*am*j*(1-j);fl=2*math.pi*ss(.12,.88,j)
-                o=pr(6.76+.03*i,6.97+.02*i,t);e=np.array([x,BC[1],ZB+.05+z])
-                if o>0:e=mix(e,cam+np.array([(i-1)*1.9+.25,1.0+.25*(i==1),-.2]),ei(o,1.6));fl+=o*7
+                o=pr(6.76+.03*i,6.97+.02*i,t);e=np.array([x,by,ZB+.05+z])
+                if o>0:e=mix(e,cam+np.array([(i-1)*1.9+.25,-1.15-.25*(i==1),-.2]),ei(o,1.6));fl+=o*7
                 if o<1:E.draw(s.btn,'btn',tr(*e)@rx(-fl)@rz(.4+i+o*4)@sc(.25),uBase=(.80,.74,.62),uRough=.24,uSpec=.9,uSheen=0.,uEmit=(.05,.045,.036))
 MATS['btn']='''void mat_(inout Mat m){vec2 q=abs(U)-vec2(.20);float h=length(q);if(h<.105)discard;m.ao=mix(.35,1.,smoothstep(.105,.19,h));float r=length(U);float s=fbm(U*vec2(1.4,5.)+3.);m.base*=mix(vec3(1.04,.98,.92),vec3(.86,.90,1.02),smoothstep(.3,.7,s))*(.92+.1*sin(r*60.)*.3);}'''

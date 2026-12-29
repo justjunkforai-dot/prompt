@@ -52,6 +52,8 @@ CLIPS=[('s03',.6,2.7),('s09',.3,3.3),('s05',1.1,2.9),('s07',2.6,6.1),('s04',2.4,
 def clip(n,t):
     '''frame of print n; uses the small copies made from the finished shots (recclips.py) when they are there'''
     c,a,b=CLIPS[n];L=b-a;u=(t*.9)%(2*L);x=a+(u if u<L else 2*L-u);d='clips/'+c;return fr(d if os.path.isdir(FD+d) else c,int(x*15),480,270)
+# whose back: photo, print centre, height, end distance, where the lens settles
+BACK=dict(a=('dragon-touch-tee_1',-.006,.030,1.50,2.12,.01,-.01),b=('heart-mini-pink_1',-.012,-.045,1.50,2.05,.02,.09))
 class Shot:
     DUR=8.;N=22;ENV='studio';SHUT=.5;SHJ=.012;CLEAN=1.
     def n(s,t):return 34 if t>=6.2 else 30 if t<3.0 else 20
@@ -74,8 +76,18 @@ class Shot:
         E.draw(s.card,'plain',tr(0,-.33,-.6)@sc(9,5,1),uBase=tuple(np.array(bg)*.62),uSpec=0.,cast=False)
         cu=s.tee.curve(t+seed);E.draw(s.tee,'teeR',tr(0,.012*math.sin(t*3)*w,0)@ry(.16*math.sin(t*2.1)*w),deform=FLAT,tex='lv',uMode=tuple(c*.7*w for c in cu),uBend=(0,0,0,relax(t)),uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=(0,PY,PW,PW*9/16),uP0=(1,0,0,0),uP1=(0,0,1.-.62*w,w),uSpec=.002+w)
         return bg
-    def A(s,E,t):return s.level(E,t,lambda x:fr('s12x',int(round(x*60)),1920,1080) if x<1.4 else fr('s12x',int(round(1.4*60)),1920,1080),TEAL,WT,1)
-    def B(s,E,t):return s.level(E,t,lambda x:fr('fa',int(round(x*60)),1920,1080),ORANGE,BT,2)
+    def worn(s,E,t,feed,bg,who_,seed):
+        """t 0..1.5: the picture fills the lens, the lens pulls back, and it is printed on somebody's back"""
+        import ppl
+        f,cx,cy,H,De,gx,gy=who_;pw=.300;E.defaults();E.env('studio');p=ppl.patch(E,f,cx,cy,pw);zc=p.zc;D0_=pw*H*.998/(2*math.tan(math.radians(FOV/2))*16/9);k=math.log(De/D0_)/1.5;u=t if t<1.5 else 1.5+.5*(1-math.exp(-(t-1.5)*2))*.12;d=D0_*math.exp(k*u);w=ss(.1,1.5,t);v=ss(.25,1.5,t)
+        if E.si==0:s.up(E,'lv',feed(t))
+        sd=1 if seed%2 else -1;P0=np.array([cx*H,cy*H,zc*H]);g=P0+np.array([gx,gy,0])*v;an=sd*(.16*math.sin((t-.15)*1.5))*w;e=g+np.array([math.sin(an)*d,.02*w,math.cos(an)*d]);E.cam(e,g,fov=FOV,focus=d,ap=.0040*w,near=.03,far=30,roll=-.10*sd*w*math.sin(min(t,1.5)*1.9))
+        E.u.update(uKeyPos=(-1.9*sd,1.7,2.6),uKeyCol=(1.95,1.9,1.82),uAmb=.70,uSky=.6,uRim=(0,0,0));E.keyc=(0,0,-.2);E.keyr=1.5;E.keysize=.20;E.skyr=1.6
+        E.draw(s.card,'plain',tr(0,0,-.62)@sc(11,6,1),uBase=tuple(np.array(bg)*.66),uSpec=0.,cast=False);r=relax(t);M=sc(H)
+        ppl.put(E,f,M,wrap=bg,sw=-.7+1.1*t,wr=.26*w,deform=ppl.FLATP,uBend=(cx,cy,zc,r));E.draw(p,'pvid',M,deform=ppl.FLATV,tex='lv',uP0=(pw,0,0,0),uP1=(mix(1.,.93,w),0,0,1-r),uBend=(cx,cy,zc,r),uSpec=0.,cast=False)
+        return bg
+    def A(s,E,t):return s.worn(E,t,lambda x:fr('s12x',int(round(min(x,1.4)*60)),1920,1080),TEAL,BACK['a'],1)
+    def B(s,E,t):return s.worn(E,t,lambda x:fr('fa',int(round(x*60)),1920,1080),ORANGE,BACK['b'],2)
     def C(s,E,t):  # 0..3.2.. wall of tees curls into a planet
         E.defaults();E.env('studio');q=min(t,3.2);k=math.log(13./D0)/3.2;d=D0*math.exp(k*q)*(1+.10*max(0,t-3.2));cu=eio(pr(1.35,2.75,t),2.);kap=max(1e-4,cu/s.R);sp=.55*max(0,t-1.7)**1.6*.55;w=ss(.1,1.4,t)
         if E.si==0:
@@ -129,5 +141,5 @@ def post(a,t,x=None):
     if t>=6.2:return s01.post(a,0)
     a=srgb(tone(bloom(a,.06 if t<3. else .12,.9),.80))
     for t0,n in((0.,'s12x'),(1.5,'fa'),(3.,'fb')):
-        if t0<=t<t0+.07 and os.path.isdir(FD+n):h,w=a.shape[:2];k=1-ss(.0,.07,t-t0);d=math.exp(K*(t-t0)) if t0<3 else math.exp(math.log(13./D0)/3.2*(t-t0));f=fr(n,int((t-t0)*60+.01),1920,1080).astype('f4')/255.;M=np.array([[w/1920/d,0,w/2*(1-1/d)],[0,h/1080/d,h/2*(1-1/d)]]);g=cv2.warpAffine(f,M,(w,h),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE);a=a*(1-k)+g*k
+        if t0<=t<t0+.07 and os.path.isdir(FD+n):h,w=a.shape[:2];k=1-ss(.0,.07,t-t0);d=math.exp(math.log(BACK['a' if t0<1 else 'b'][4]/(.300*BACK['a'][3]*.998/(2*math.tan(math.radians(FOV/2))*16/9)))/1.5*(t-t0)) if t0<3 else math.exp(math.log(13./D0)/3.2*(t-t0));f=fr(n,int((t-t0)*60+.01),1920,1080).astype('f4')/255.;M=np.array([[w/1920/d,0,w/2*(1-1/d)],[0,h/1080/d,h/2*(1-1/d)]]);g=cv2.warpAffine(f,M,(w,h),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE);a=a*(1-k)+g*k
     return a

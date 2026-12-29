@@ -19,7 +19,7 @@ class Shot:
         import polish;polish.goldfix(E)
         from s04 import sdf;E.tex('sdf',sdf(),mip=False,wrap=False)
         s.tx={w:text3d(E,'dela',w,1.,.30,.02) for w,_,_ in WD};s.rail=Tube(E,900,9);s.card=quad(E)
-        import ppl;s.look=ppl.Look(E);E.env('studio')
+        import ppl,cust_person as cust;s.look=ppl.Look(E);s.cust=cust;cust.cloth(E);E.env('studio')
         s.ps=sk.Surf(900,1080);s.pn=sk.Surf(1000,1200);s.logo=None;s.pk=None
         cs=sk.Surf(256,256);c=cs.c;c.clear(0);p=skia.Path();[p.lineTo(*q) if i else p.moveTo(*q) for i,q in enumerate([(40,20),(40,206),(86,164),(118,236),(152,221),(121,151),(184,151)])];p.close();c.drawPath(p,sk.P((1,1,1),1,stroke=22));c.drawPath(p,sk.P(BLACK));E.tex('cur',sk.straight(cs.np()),wrap=False)
     # ---------- the endless rail
@@ -73,9 +73,9 @@ class Shot:
         T_(616,590,28,'Quantity');c.drawRect(R(616,612,240,96),sk.P(BLACK,1,stroke=4));T_(640,674,40,'–   1   +')
         c.drawLine(0,790,W,790,sk.P(BLACK,.35,stroke=2));b=8 if cart and t<3.62 else 0;c.drawRect(R(44+b,836+b,812-2*b,176-2*b),sk.P(ORANGE if cart else BLACK));d=sk.P(BLACK if cart else ORANGE,1,stroke=5);d.setPathEffect(skia.DashPathEffect.Make([18,12],0));c.drawRect(R(60+b,852+b,780-2*b,144-2*b),d);T_(118,950,72,'Added to cart' if cart else 'Add to cart','dela',p=sk.P(BLACK if cart else CREAM))
     def tprint(s,E,t):
-        nm,num,k,_,_=s.state(t);key=(nm,num,k)
+        nm,num,k,_,_=s.state(t);key=(nm,num)
         if key==s.pk:return
-        s.pk=key;c=s.pn.c;c.clear(0);ic=sk.P(s.ST[k][3])
+        s.pk=key;c=s.pn.c;c.clear(0);ic=sk.P((1,1,1))
         if nm:
             p=sk.text_path('archivo',nm,150,0,0,wdth=112,wght=900);b=p.computeTightBounds();f=sk.text_path('archivo',s.NAME,150,0,0,wdth=112,wght=900,align='c').computeTightBounds();m=skia.Matrix();z=940/f.width();m.setScale(z,z*1.05);p.offset(-b.left()+f.left()+0,0);p.transform(m);p.offset(500,210);c.drawPath(p,ic)
         if num:p=sk.text_path('anton',num,100,0,0,track=2);b=p.computeTightBounds();m=skia.Matrix();m.setRectToRect(b,skia.Rect.MakeXYWH(140,300,720,840),skia.Matrix.kFill_ScaleToFit);p.transform(m);c.drawPath(p,ic)
@@ -85,14 +85,17 @@ class Shot:
         return np.array([(x/900-.5)*.60,(.5-y/1080)*.72,.012])
     def yours(s,E,t):
         E.defaults();nm,num,k,sz,cart=s.state(t);tb,bg,cl_,ink,_=s.ST[k];q=t-tb;pv=s.ST[max(0,k-1)];kb=[1.5,2.,2.5,3.,3.5];kick=sum(math.exp(-(t-b)*10) for b in kb if t>=b);kk=math.exp(-((t-.05)%.105)*30)*(t<1.0)
-        a=.20*math.sin(min(t,4.6)*.9-1.);R=1.62-.05*kick-.05*pr(0,3.5,t);e=np.array([math.sin(a)*R,-.30+.08*math.sin(t*1.1),math.cos(a)*R]);g=np.array([.10,-.355,0]);E.cam(e,g,fov=37,focus=R-.10,ap=.006,near=.05,far=30,roll=.03*math.sin(t*1.4)+.012*kick)
+        # out of the cream tee the crowd shot dived into, back to him and the order card
+        a=.16*math.sin(min(t,4.6)*.9-1.);R=1.62-.05*kick-.05*pr(0,3.5,t);z=eo(t/.46,3.);X0,Y0=-.33,-.36;e=np.array([math.sin(a)*R,-.32+.05*math.sin(t*1.1),math.cos(a)*R]);g=np.array([.10,-.355,0]);h0=np.array([X0-.03,Y0-.06,0]);e=mix(h0+np.array([0,0,.40]),e,z);g=mix(h0,g,z);E.cam(e,g,fov=37,focus=max(.1,np.linalg.norm(e-g)-.05),ap=.006*z,near=.05,far=30,roll=(.03*math.sin(t*1.4)+.012*kick)*z-.10*(1-z))
         PMm=tr(*s.PM)@ry(-.30+.04*math.sin(t*1.5))@tr(0,0,0)
-        if E.si==0:s.panel(E.ft-4.);E.tex('panel',s.ps.np().copy(),wrap=False);s.tprint(E,E.ft-4.)
+        if E.si==0 or getattr(s,'_pf',None)!=E.ft:s._pf=E.ft;s.panel(max(0.,E.ft-4.));E.tex('panel',s.ps.np().copy(),wrap=False);s.tprint(E,max(0.,E.ft-4.))  # also when the shutter opens before the cut
         # colour floods out of the pressed swatch
-        cx=(PMm@np.array([*s.pt(44+k*207+95,464),1]))[:3];rad=eo(q/.34,2.4)*4.2 if k else 9.;E.u.update(uKeyPos=(-2.7,2.0,2.3),uKeyCol=(2.0,1.95,1.87),uAmb=.66,uSky=.65);E.keyc=(0,-.35,-.1);E.keyr=1.15;E.keysize=.26;E.skyr=1.2
-        E.draw(s.card,'flood',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.67),uP1=tuple(np.array(pv[1])*.67)+(0,),uP0=(cx[0],cx[1],rad,0),uSpec=0.,cast=False)
-        M=tr(-.33,-.345+.012*math.sin(t*3),0)@rz(.03*math.sin(t*2.1))@ry(math.pi+.24*math.sin(t*1.7+.4)+ (2*math.pi*eio(pr(1.18,1.62,t),2.5)) + (2*math.pi*eo(q/.42,3) if k else 0))@sc(1.10*(1+.035*kick+.006*kk)*(1,1,1.05,1.12)[sz])@tr(0,.345,0)
-        cu=s.tee.curve(t);fl=math.exp(-(t-1.5)*8)*.6 if t>1.5 else 0;E.draw(s.tee,'tee',M,deform=TWIST,tex='namep',uMode=tuple(c*.7 for c in cu),uBend=(.35*math.exp(-(t-1.5)*6)*math.sin((t-1.5)*20) if t>1.5 else 0,0,0,0),uBase=cl_,uRough=.88,uSheen=.12,uRim=(.55,.55,.6) if k else (.10,.10,.11),uRimDir=(.55,.35,-.75),uWeaveS=9.,uWeaveN=.45,uSide=0.,uPrint=(0,-.315,.335,.402),uP0=(1.,.6,fl,0))
+        cx=(PMm@np.array([*s.pt(44+k*207+95,464),1]))[:3];wv=(cx[0],cx[1],2.6*eo(q/.30,1.5) if k else 99.,math.exp(-q*5) if k else 0.);E.u.update(uKeyPos=(-2.7,2.0,2.3),uKeyCol=(2.0,1.95,1.87),uAmb=.66,uSky=.65,uRim=(0,0,0));E.keyc=(0,-.35,-.1);E.keyr=1.15;E.keysize=.26;E.skyr=1.2
+        E.draw(s.card,'floodw',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.67),uP1=tuple(np.array(pv[1])*.67)+(0,),uWv=wv,uSpec=0.,cast=False)
+        hit=lambda b,d=9.,f=17.:math.exp(-(t-b)*d)*math.sin((t-b)*f) if t>b else 0.
+        yaw=.11*math.sin(t*1.7+.4)-.34*math.sin(math.pi*pr(1.16,1.5,t))**2+.30*hit(1.5)+sum(sg*.34*hit(b) for b,sg in((2.,-1),(2.5,1),(3.,-1)));big=[1,1,1.03,1.06][sz]*(1+.022*kick+.004*kk+.05*(hit(3.125,12,24)+hit(3.25,12,24)))
+        M=tr(X0,Y0+.010*math.sin(t*3)-.018*sum(abs(hit(b,8,14)) for b in(1.5,2.,2.5,3.)),0)@rz(.018*math.sin(t*2.1))@ry(yaw)@tr(0,-.09,0)@sc(1.17*big)@tr(0,.09/1.17,0)
+        fl=math.exp(-(t-1.5)*8) if t>1.5 else 0;s.cust.draw(E,M,tuple(pv[2])+(1. if k>1 else 0.,),tuple(cl_)+(1. if k else 0.,),pv[3],ink,wv,wrap=(bg if k<3 else (1.,.42,.16)),sw=-.7+.35*t,fl=.16*kick,wr=(.26,.42,.40,.46)[k],pop=.10*fl+.03*hit(3.5),flash=.5*fl)
         pop=1-.045*(math.exp(-(t-3.5)*9) if t>=3.5 else 0);E.draw(s.card,'plain',PMm@tr(.012,-.014,-.03)@sc(.60*pop,.72*pop,1),uBase=tuple(np.array(BLACK)*1.),uSpec=0.);E.draw(s.card,'panelm',PMm@sc(.60*pop,.72*pop,1),tex='panel',uSpec=0.)
         # cursor
         P0=[(0,300,330),(1.,300,330),(1.42,740,296),(1.6,740,296),(1.93,44+207+110,470),(2.1,44+207+110,470),(2.43,44+414+110,470),(2.6,44+414+110,470),(2.93,44+621+110,470),(3.02,44+621+110,470),(3.12,44+260+60,664),(3.17,44+260+60,664),(3.24,44+390+60,664),(3.29,44+390+60,664),(3.47,560,930),(9,600,960)]

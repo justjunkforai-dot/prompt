@@ -1,5 +1,6 @@
 from type3d import *
-from stitch import *;import needle,wa;from wa import rm,T0,X
+from stitch import *;import needle,wa;from wa import rm,T0,X;from fix112_end import curve
+LY=.77   # height of the badge: clear air between it and the address
 LINE='funkytz.com';OR=tuple(np.array(ORANGE)*np.array([.62,.60,.60]))
 def dot(a):
     """the full stop reads as a full stop: a solid round satin dot instead of a tiny star"""
@@ -17,6 +18,7 @@ class Shot:
         # the satin walker may hop between letters; order whole letters left to right
         s.st=dot(s.st);c=(s.st[:,:2]+s.st[:,2:])/2;n=len(s.st);from scipy.ndimage import gaussian_filter1d as gf;from scipy.spatial import cKDTree
         k=np.argsort(c[:,0]+.10*np.sin(np.arange(n)));s.st=s.st[k];c=c[k];s.c0=gf(c,7,axis=0,mode='nearest');s.c1=gf(c,55,axis=0,mode='nearest');_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
+        s.fall,s.wa.link=curve(s.st[-1,2:].copy(),s.wa.out[0].copy())
         s.A=Thread(E,n+4);s.B=Thread(E,len(s.un)+4,3,3);s.C=Thread(E,len(s.tg)+4,4,4);s.nd=needle.build(E);s.th=Tube(E,240,10)
         nx,ny=170,110;X,Y,q=grid(nx,ny,2,2);s.X=np.sign(X)*np.abs(X)**1.5*20;s.Y=np.sign(Y)*np.abs(Y)**1.5*10;s.nx,s.ny=nx,ny;z=np.zeros((nx*ny,3));s.g=Mesh(E,z,z,q,dyn=True);s.uv=np.stack([s.X,s.Y],-1).reshape(-1,2)
         a=cv2.imread(S+'/assets/img/logo.webp',-1);up=cv2.imread(S+'/sr/out/logo.png');h,w=a.shape[:2]
@@ -28,7 +30,7 @@ class Shot:
     def head(s,t):n=len(s.st);return float(np.interp(t,[.05,.5,1.0,1.95],[0,n*.13,n*.36,n+2]))
     def hgt(s,X,Y,t):
         H=s.wa.hgt(X,Y,s.rt) if s.rt>5.2 else np.zeros_like(X)
-        for h,x,y,a in((0.,-2.27,-.42,.10),(2.,0,.62,.085),(4.93,1.55,-1.62,.012)):
+        for h,x,y,a in((0.,-2.27,-.42,.10),(2.,0,LY,.085),(4.93,1.55,-1.62,.012)):
             d=t-h
             if 0<d<1.4:r=np.hypot(X-x,Y-y);H=H+a*math.exp(-d*3.4)*np.sin(r*6.5-d*34)*np.exp(-((r-d*4.8)/(.45+d*1.5))**2)
         return H
@@ -75,7 +77,7 @@ class Shot:
             if th.n:E.draw(th.mesh,'silk',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0))
         # badge
         if t>1.72:
-            u=pr(1.72,2.,t);z=mix(4.2,.02,ei(u,2.4));sq=.05*math.exp(-(t-2)*9)*math.cos((t-2)*38) if t>2 else 0;W=3.25*(1+sq);M=tr(0,.62,z)@rz(mix(.5,.0,eo(u,2))+.0)@rx(mix(-.7,0,u))
+            u=pr(1.72,2.,t);z=mix(4.2,.02,ei(u,2.4));sq=.05*math.exp(-(t-2)*9)*math.cos((t-2)*38) if t>2 else 0;W=3.25*(1+sq);M=tr(0,LY,z)@rz(mix(.5,.0,eo(u,2))+.0)@rx(mix(-.7,0,u))
             for i in range(7):E.draw(s.card,'patch',M@tr(0,0,.010*i)@sc(W,W*s.la,1),tex='logo',cut=.5,uP0=(1. if i==6 else 0.,0,0,0),uP1=(mix(-.5,1.9,pr(5.30,6.15,t)),1. if 5.3<t<6.15 else 0.,0,0),uSpec=.8,uRough=.42,cast=i in(0,6))
         # needle and thread
         T1=1.96
@@ -84,7 +86,7 @@ class Shot:
             E.draw(s.nd,'steel',needle.place(tip,ey)@sc(1,2.1,2.1),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.6);eh=tip+(ey-tip)*.92;last=np.array([pc[0],pc[1],.03]);q=np.linspace(0,1,240)[:,None];pts=last*(1-q)**3+3*(last+np.array([-.05,-.05,.4]))*q*(1-q)**2+3*(eh+np.array([-.5,-.35,.6]))*q*q*(1-q)+eh*q**3
         else:
             # thread runs up out of frame, is cut at 4.6, falls; the needle drops beside the line
-            end=s.st[-1,2:];last=np.array([end[0],end[1],.03]);q=np.linspace(0,1,240)[:,None];up=last*(1-q)**3+3*(last+np.array([.10,-.05,1.2]))*q*(1-q)**2+3*np.array([2.9,.9,3.4])*q*q*(1-q)+np.array([3.4,2.2,7.])*q**3;w=np.linspace(0,1,240);fall=np.stack([end[0]+.02+1.05*w-.35*w*w+.10*np.sin(w*11),end[1]-.02-.62*w**1.3-.16*np.sin(w*7.5),.018+.0*w],1);k=ei(pr(4.62,5.12,t),1.7);k2=np.clip(k*1.6-(1-w)*.0-(w*.0),0,1)[:,None];pts=up*(1-k2)+fall*k2
+            end=s.st[-1,2:];last=np.array([end[0],end[1],.03]);q=np.linspace(0,1,240)[:,None];up=last*(1-q)**3+3*(last+np.array([.10,-.05,1.2]))*q*(1-q)**2+3*np.array([2.9,.9,3.4])*q*q*(1-q)+np.array([3.4,2.2,7.])*q**3;w=np.linspace(0,1,240);fall=np.concatenate([s.fall,(.018+.012*w)[:,None]],1);k=ei(pr(4.62,5.12,t),1.7);k2=np.clip(k*1.6-(1-w)*.0-(w*.0),0,1)[:,None];pts=up*(1-k2)+fall*k2
             if t>4.6:
                 f=pr(4.62,4.93,tn);b=tn-4.93;bz=0.
                 if b>0:
@@ -95,16 +97,21 @@ class Shot:
             x=np.array([math.cos(.10),math.sin(.10),0]);q=eio(pr(5.38,5.97,t),1.7);R=nz(np.cross(nz(g-c),(0,1,0)));U_=np.cross(R,nz(g-c));B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-nz(g-c)
             if t<6.02:a_=math.sin(math.pi*pr(5.32,6.02,t))**.7;E.draw(s.card,'star',tr(*(s.EYE+x*(-1.70+1.83*q)+[0,0,.075]))@B@sc(.62*a_+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.93,.82])*1.5*a_))
             if t>5.93:b_=pr(5.93,6.0,t)*math.exp(-max(0,t-6.0)*6.5);E.draw(s.card,'star',tr(*(s.EYE+x*.13+[0,0,.08]))@B@rz(.5*(t-5.9))@sc(1.75*b_**.6+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.95,.88])*3.*b_))
+        if 8.62<rt<9.72:   # a first glint runs up the resting needle, so the held picture stays alive
+            f_=nz(g-c);x=np.array([math.cos(.10),math.sin(.10),0]);q=eio(pr(8.70,9.36,rt),1.6);R=nz(np.cross(f_,(0,1,0)));U_=np.cross(R,f_);B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-f_;a_=math.sin(math.pi*pr(8.62,9.42,rt))**.7
+            if a_>0:E.draw(s.card,'star',tr(*(s.EYE+x*(-1.70+1.83*q)+[0,0,.075]))@B@sc(.78*a_+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.95,.86])*1.7*a_))
+            b_=pr(9.24,9.32,rt)*math.exp(-max(0,rt-9.32)*8)
+            if b_>.01:E.draw(s.card,'star',tr(*(s.EYE+x*.13+[0,0,.08]))@B@rz(.4)@sc(1.05*b_**.6+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.95,.88])*1.9*b_))
         if 6.5<t<7.46:
             f_=nz(g-c);R=nz(np.cross(f_,(0,1,0)));U_=np.cross(R,f_);B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-f_;al=math.sin(math.pi*pr(6.5,7.46,t))
             for i,(v_,z) in enumerate(s.lint):
                 p=s.EYE+np.array([v_[0]*.55-.35*(i%3),v_[1]*.8-.25*(i%3),.10+abs(v_[2])*3.2*(i/90.)**1.2]);
                 if np.dot(p-c,f_)>.12:E.draw(s.card,'mote',tr(*p)@B@sc(z*1.5),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([.9,.62,.4])*.55*al))
-        gk=ss(5.30,5.52,rt);s.th.set(pts,.0112+.011*gk*np.linspace(0,1,240));E.draw(s.th,'thread',uBase=tuple(mix(np.array((.70,.625,.48)),np.array(wa.GC),gk)),uRough=.7,uSheen=.3,uP0=(3,30.,900,0))
+        gk=ss(5.30,5.52,rt);_w=np.linspace(0,1,240);s.th.set(pts,.0115+.0185*gk*_w*_w*(3-2*_w));E.draw(s.th,'thread',uBase=tuple(mix(np.array((.70,.625,.48)),np.array(wa.GC),gk)),uRough=.7,uSheen=.3,uP0=(3,mix(30.,11.,gk),mix(900.,340.,gk),0))
         if rt>T0:s.wa.draw(E,rt,pts[-1],c)
         if 1.98<t<4.4:
             for i,(v_,z) in enumerate(s.lint):
-                q=t-2.;k=1-math.exp(-q*3.2);p=np.array([v_[0]*1.7*k,.62+v_[1]*1.5*k,.10+abs(v_[2])*2.0*k-.35*q*q*.3]);al=(1-pr(2.4,4.3,t))
+                q=t-2.;k=1-math.exp(-q*3.2);p=np.array([v_[0]*1.7*k,LY+v_[1]*1.5*k,.10+abs(v_[2])*2.0*k-.35*q*q*.3]);al=(1-pr(2.4,4.3,t))
                 if p[2]>0:E.draw(s.card,'mote',tr(*p)@sc(z*4),blend=True,add=True,cast=False,uSpec=0.,uEmit=(.9*al,.6*al,.35*al))
         return tuple(np.array(OR)*.5*dim)
 import s01
