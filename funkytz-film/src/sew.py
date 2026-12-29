@@ -40,7 +40,13 @@ def make(kind,pocket=.0045):
         W_=wx*wy*.68;xw[:,2]+=(np.maximum(y,z0_-.004)-z0_)*W_*(z0_>0)+(np.minimum(y,z0_+.004)-z0_)*W_*(z0_<0);n=normals(xw,T)
     # sewn seams sit a little proud and dark: the welded duplicates between front and back piece
     kk=np.full(len(xw),-1.);sm=np.zeros(len(xw),bool);j=inv[keep]
-    lo=np.full(len(xw),9.);hi=np.full(len(xw),-9.);np.minimum.at(lo,j,k[keep]);np.maximum.at(hi,j,k[keep]);sm=(lo!=hi)&(lo<9);sd=np.where(sm,1.,0.);sb=np.clip((A@sd)/d*1.6,0,1);xw=xw-n*(sd*.0007)[:,None];n=normals(xw,T);ao=ao*(1-.13*sd-.09*sb*(1-sd))
+    lo=np.full(len(xw),9.);hi=np.full(len(xw),-9.);np.minimum.at(lo,j,k[keep]);np.maximum.at(hi,j,k[keep]);sm=(lo!=hi)&(lo<9);sd=np.where(sm,1.,0.);sb=np.clip((A@sd)/d*1.6,0,1);rg=sd.copy()   # round the crease the pattern edge leaves down the sleeve and side
+    for _ in range(7):rg=np.maximum(rg,(A@rg)/d*1.55).clip(0,1)
+    rg=((A@rg)/d+rg)/2;rg[bd]=0;ys=xw
+    for _ in range(20):
+        for l_ in(.5,):yn=ys+l_*((A@ys)/d[:,None]-ys);yn[bd]=ys[bd];ys=yn
+    eh_=z['eh'];rg=rg*(np.clip((eh_-.78)/.18,0,1) if kind=='hoodie' else np.clip((eh_-.02)/.35,0,1))
+    xw=xw+(ys-xw)*(rg*.92)[:,None];n=normals(xw,T);xw=xw-n*(sd*.0004)[:,None];n=normals(xw,T);ao=ao*(1-.13*sd-.09*sb*(1-sd))
     parts=[[xw[inv],n[inv],u,np.stack([ao[inv]*np.sqrt(np.clip(e[:,0],.45,1)),e[:,1],e[:,2],e[:,3]],1),k.astype('f8'),[m.copy() for m in md],ix]]
     if kind=='tee':   # the rib collar is a separate, thicker band
         en_=z['en'];b_=np.clip((.185-en_)/.03,0,1)*(en_<.3);xw=xw+n*(b_*.0016)[:,None];n=normals(xw,T);parts[0][0]=xw[inv];parts[0][1]=n[inv]

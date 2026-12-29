@@ -1,10 +1,9 @@
 from type3d import *
 from tee import TWIST
-from s08 import Sew
 from s09 import WH,BK
 import s01,functools
-FD=S+'/feed/'
-@functools.lru_cache(maxsize=60)
+FD=os.environ.get('S10FEED',S+'/feed/')
+@functools.lru_cache(maxsize=90)
 def fr(name,i,w,h):
     import glob
     d=FD+name
@@ -13,13 +12,49 @@ def fr(name,i,w,h):
     if a is None:a=np.full((h,w,3),90,'u1')
     return cv2.resize(a,(w,h),interpolation=cv2.INTER_AREA)[:,:,::-1] if a.shape[1]!=w else a[:,:,::-1]
 _n={}
-FOV=36.;PW=.355;WY=-.250;D0=PW*.945/(2*math.tan(math.radians(FOV/2))*16/9);CHZ=.114;PY=-.31;K=math.log(1.30/D0)/1.5
-CLIPS=[('s03',.6),('s09',.3),('s05',1.1),('s07',2.6),('s04',2.4),('s08',.2),('s06',.6),('s07',4.2),('s02',.3),('s05',2.2),('s06',2.6),('s09',5.2),('s03',2.1),('s08',2.3),('s04',.1),('s05',3.2)]
+def chest(py=-.31):
+    '''where the middle of the print sits on the draped tee'''
+    z=np.load(A+'/sim/tee.mesh.npz');u,p=z['uv'],z['p'];m=(z['k']<.5)&(np.hypot(u[:,0],u[:,1]-py)<.03);return float(p[m,1].mean()),float(p[m,2].mean())
+FOV=36.;PW=.355;PY=-.31;FS=.93;WY,CHZ=chest(PY)   # FS: size of the print while it is held flat to the lens
+D0=PW*FS*.998/(2*math.tan(math.radians(FOV/2))*16/9);K=math.log(1.30/D0)/1.5
+WT=tuple(np.array(WH)*.85);BT=(.021,.020,.0195)
+# the print starts as a flat sheet filling the lens, then the cloth relaxes into its folds (uBend.w: 1 flat .. 0 draped)
+FLAT='''void deform(inout vec3 q,inout vec3 m){if(uBend.w>0.&&k<.5){vec2 c=u-vec2(0.,%.5f),o=max(abs(c)-vec2(%.5f,%.5f),0.);float g=uBend.w*exp(-dot(o,o)*170.);q=mix(q,vec3(c*%.5f+vec2(0.,%.5f),%.5f),g);m=normalize(mix(m,vec3(0.,0.,1.),g));}
+'''%(PY,PW/2+.012,PW*9/32+.012,FS,WY,CHZ)+TWIST.split('{',1)[1]
+relax=lambda t:1-ss(.10,1.15,t)
+def lodtee(E,step=.0165):
+    '''light tee for the crowd: a sparse, even subset of the draped points, re-triangulated in the flat pattern'''
+    f=A+'/sim/s10lod.npz';src=A+'/sim/tee.mesh.npz'
+    if not os.path.exists(f) or os.path.getmtime(f)<os.path.getmtime(src):
+        from scipy.spatial import cKDTree,Delaunay
+        z=np.load(src);uv,k,ix=z['uv'],z['k'],z['idx'];keep=[];tri=[]
+        for kk in(0,1):
+            v=np.where(k==kk)[0];T_=ix[np.isin(ix,v).all(1)].astype('i8');ed=np.sort(np.vstack([T_[:,[0,1]],T_[:,[1,2]],T_[:,[2,0]]]),axis=1);e,c=np.unique(ed,axis=0,return_counts=True);b=np.unique(e[c==1]);inn=np.setdiff1d(np.unique(T_),b)
+            U=uv.astype('f8');sel=[]
+            def add(c,r):
+                o=np.lexsort((np.round(U[c,0],4),np.round(U[c,1],4)));
+                for i in c[o]:
+                    if all((U[i]-U[j])@(U[i]-U[j])>r*r for j in sel):sel.append(i)
+            add(b,step*.72);bs=len(sel);cn=np.array(sel)
+            rg=np.random.default_rng(kk);cand=rg.permutation(inn);q=[U[i] for i in sel]
+            for i in cand:
+                d=np.linalg.norm(np.array(q)-U[i],axis=1).min()
+                if d>step*.86:sel.append(i);q.append(U[i])
+            sel=np.array(sel);D=Delaunay(U[sel]).simplices;ce=U[sel][D].mean(1);tc=cKDTree(U[T_].mean(1));dd,_=tc.query(ce);D=D[dd<.0058]
+            a=U[sel][D];ab,ac=a[:,1]-a[:,0],a[:,2]-a[:,0];ar=ab[:,0]*ac[:,1]-ab[:,1]*ac[:,0];D=D[np.abs(ar)>1e-7];ar=ar[np.abs(ar)>1e-7];o=sum(map(len,keep))
+            P_=z['p'][sel];fn=np.cross(P_[D[:,1]]-P_[D[:,0]],P_[D[:,2]]-P_[D[:,0]]);fl=(fn*z['n'][sel][D].mean(1)).sum(1)<0;D[fl]=D[fl][:,::-1];keep.append(sel);tri.append(D+o)
+        i=np.concatenate(keep);tmp=f+f'.{os.getpid()}.npz';np.savez(tmp,p=z['p'][i],n=z['n'][i],uv=z['uv'][i],ext=z['ext'][i],k=z['k'][i],idx=np.vstack(tri).astype('u4'));os.replace(tmp,f)
+    z=np.load(f);return Mesh(E,z['p'],z['n'],z['idx'].reshape(-1),z['uv'],z['ext'],z['k'])
+# clip, first and last good second: each plays back and forth in its window, so no tee ever rests on a smear or a black frame
+CLIPS=[('s03',.6,2.7),('s09',.3,3.3),('s05',1.1,2.9),('s07',2.6,6.1),('s04',2.4,3.9),('s08',.2,3.3),('s06',.6,3.8),('s07',4.3,7.2),('s02',.3,5.6),('s05',2.55,3.9),('s06',2.6,3.9),('s09',5.2,7.8),('s03',1.5,2.8),('s08',1.55,3.3),('s04',.5,3.6),('s09',4.6,6.9)]
+def clip(n,t):
+    '''frame of print n; uses the small copies made from the finished shots (recclips.py) when they are there'''
+    c,a,b=CLIPS[n];L=b-a;u=(t*.9)%(2*L);x=a+(u if u<L else 2*L-u);d='clips/'+c;return fr(d if os.path.isdir(FD+d) else c,int(x*15),480,270)
 class Shot:
     DUR=8.;N=22;ENV='studio';SHUT=.5
-    def n(s,t):return 34 if t>=6.2 else 26 if t<3.0 else 20
+    def n(s,t):return 34 if t>=6.2 else 30 if t<3.0 else 20
     def __init__(s,E):
-        E.env('studio');E.env('dark');E.weave('knit');s.tee=garment(E,'tee-m');s.lod=Sew(E);s.lod.pose(22);s.card=quad(E);s.nd=None;s.E=E
+        E.env('studio');E.env('dark');E.weave('knit');s.tee=garment(E,'tee-m');s.lod=lodtee(E);s.card=quad(E);s.nd=None;s.E=E
         rows=[];Rr=2.46;s.R=Rr
         for j in range(-4,5):
             ph=j*20/57.2958;n=max(3,int(round(2*math.pi*Rr*math.cos(ph)/.70)));w=2*math.pi*Rr*math.cos(ph)/n
@@ -31,33 +66,35 @@ class Shot:
     def level(s,E,t,feed,bg,cl_,seed):
         """t 0..1.5 zooming out of the print; then holds"""
         E.defaults();E.env('studio');u=t if t<1.5 else 1.5+.5*(1-math.exp(-(t-1.5)*2))*.12;d=D0*math.exp(K*u);z=pr(0,1.5,t)
-        if E.si==0:s.up(E,'lv',feed(E.ft))
-        w=ss(.1,1.5,t);e=np.array([.10*math.sin(t*1.4+seed)*w,WY+.03*w,CHZ+d]);g=np.array([0,WY-.080*w,CHZ]);E.cam(e,g,fov=FOV,focus=d,ap=.006*w,near=.04,far=30,roll=(.16*w*(1 if seed%2 else -1))*math.sin(min(t,1.5)*1.6))
-        E.u.update(uKeyPos=(-2.2,1.7,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.72,uSky=.6);E.keyc=(0,-.35,-.1);E.keyr=1.1;E.keysize=.6;E.skyr=1.2
+        if E.si==0:s.up(E,'lv',feed(t))   # local time: the frame that follows the join
+        w=ss(.1,1.5,t);e=np.array([.10*math.sin(t*1.4+seed)*w,WY+.03*w,CHZ+d]);g=np.array([0,WY-.080*w,CHZ]);E.cam(e,g,fov=FOV,focus=d,ap=.0042*w,near=.04,far=30,roll=(.16*w*(1 if seed%2 else -1))*math.sin(min(t,1.5)*1.6))
+        E.u.update(uKeyPos=(-2.2,1.7,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.72,uSky=.6,uRim=tuple(np.array([.62,.62,.66])*w*(1. if cl_[0]<.1 else .35)),uRimDir=(.65,.35,-.65));E.keyc=(0,-.35,-.1);E.keyr=1.45;E.keysize=.20;E.skyr=1.6
         E.draw(s.card,'plain',tr(0,-.33,-.6)@sc(9,5,1),uBase=tuple(np.array(bg)*.62),uSpec=0.,cast=False)
-        cu=s.tee.curve(t+seed);E.draw(s.tee,'tee',tr(0,.012*math.sin(t*3)*w,0)@ry(.16*math.sin(t*2.1)*w),deform=TWIST,tex='lv',uMode=tuple(c*.7*w for c in cu),uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=(0,PY,PW,PW*9/16),uP0=(1,0,0,0),uP1=(0,0,1.,w))
+        cu=s.tee.curve(t+seed);E.draw(s.tee,'teeR',tr(0,.012*math.sin(t*3)*w,0)@ry(.16*math.sin(t*2.1)*w),deform=FLAT,tex='lv',uMode=tuple(c*.7*w for c in cu),uBend=(0,0,0,relax(t)),uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=(0,PY,PW,PW*9/16),uP0=(1,0,0,0),uP1=(0,0,1.-.62*w,w),uSpec=.002+w)
         return bg
-    def A(s,E,t):return s.level(E,t,lambda x:fr('s12x',int(round(x*30)),1920,1080) if x<1.4 else fr('s12x',int(round(1.4*30)),1920,1080),TEAL,WH,1)
-    def B(s,E,t):return s.level(E,t,lambda x:fr('fa',int(round(x*30)),1920,1080),ORANGE,BK,2)
+    def A(s,E,t):return s.level(E,t,lambda x:fr('s12x',int(round(x*60)),1920,1080) if x<1.4 else fr('s12x',int(round(1.4*60)),1920,1080),TEAL,WT,1)
+    def B(s,E,t):return s.level(E,t,lambda x:fr('fa',int(round(x*60)),1920,1080),ORANGE,BT,2)
     def C(s,E,t):  # 0..3.2.. wall of tees curls into a planet
         E.defaults();E.env('studio');q=min(t,3.2);k=math.log(13./D0)/3.2;d=D0*math.exp(k*q)*(1+.10*max(0,t-3.2));cu=eio(pr(1.35,2.75,t),2.);kap=max(1e-4,cu/s.R);sp=.55*max(0,t-1.7)**1.6*.55;w=ss(.1,1.4,t)
         if E.si==0:
-            for n,(c,o) in enumerate(CLIPS):y,x=divmod(n,4);s.at[y*270:(y+1)*270,x*480:(x+1)*480,:3]=fr(c,int((E.ft+o)*15),480,270)
+            for n in range(16):y,x=divmod(n,4);s.at[y*270:(y+1)*270,x*480:(x+1)*480,:3]=clip(n,t)
             E.tex('atl',s.at,wrap=False)
-            if t<2.2:s.up(E,'lv',fr('fb',int(round(E.ft*30)),1920,1080))
+            if t<2.3:s.up(E,'lv',fr('fb',int(round(t*60)),1920,1080))
         m=np.zeros((len(s.g),16),'f4');Ry=ry(sp)[:3,:3];C0=np.array([0,0,-1/kap]);cen=None
         for n,(x,y,j,i) in enumerate(s.g):
             ph=y*kap;la=x*kap/max(.2,math.cos(y/s.R*cu));cp,sp_,cl2,sl=math.cos(ph),math.sin(ph),math.cos(la),math.sin(la);nn=np.array([sl*cp,sp_,cl2*cp]);uu=np.array([-sl*sp_,cp,-cl2*sp_]);rr=np.array([cl2,0,-sl]);P=nn/kap+C0
             wob=.10*math.sin(t*3+n*1.7)*w;c,s_=math.cos(wob),math.sin(wob);r2_=rr*c+nn*s_*1.;n2=nn*c-rr*s_
             if cu>0:P=Ry@(P-C0*cu/cu)+C0;r2_,uu,n2=Ry@r2_,Ry@uu,Ry@n2
             if j==0 and x==0:cen=(P,r2_,uu,n2)
-            sc_=1.02;Bm=np.stack([r2_*sc_,uu*sc_,n2*sc_],1);o=P-Bm@np.array([0,-.245,0]);m[n,0:3]=Bm[0];m[n,3]=o[0];m[n,4:7]=Bm[1];m[n,7]=o[1];m[n,8:11]=Bm[2];m[n,11]=o[2];cl_=BK if s.dk[n] else WH;m[n,12:15]=cl_;m[n,15]=s.til[n]
-            if j==0 and x==0:m[n,15]=16 if t<2.2 else 3;m[n,12:15]=WH
+            sc_=1.;Bm=np.stack([r2_*sc_,uu*sc_,n2*sc_],1);o=P-Bm@np.array([0,WY,0]);m[n,0:3]=Bm[0];m[n,3]=o[0];m[n,4:7]=Bm[1];m[n,7]=o[1];m[n,8:11]=Bm[2];m[n,11]=o[2];cl_=BT if s.dk[n] else WT;m[n,12:15]=cl_;m[n,15]=s.til[n]
+            if j==0 and x==0:M0=np.eye(4);M0[:3]=m[n,:12].reshape(3,4);m[n,:12]=0
         s.buf.write(m.tobytes());ctr=C0 if cu>.5 else np.array([0,0,-1/kap]);v=eio(pr(1.0,3.0,t),2);tg=mix(np.array([0,0,CHZ]),np.array([0,0,-s.R]),v);el=.34*v;az=-.25*v+.05*math.sin(t*2)*w;dd=d+CHZ+s.R*0
         e=np.array([math.sin(az)*math.cos(el)*dd,math.sin(el)*dd*.9,math.cos(az)*math.cos(el)*dd]);E.cam(e,tg,fov=FOV,focus=max(.2,np.linalg.norm(e-tg)-(s.R*.8)*v),ap=.007*w,near=.04,far=90,roll=.20*v*math.sin(t*1.1))
         E.u.update(uKeyPos=(-9,7,10),uKeyCol=(2.0,1.95,1.85),uAmb=mix(.72,.34,cu),uSky=.5,uRim=tuple(np.array([.9,.30,.08])*1.6*cu),uRimDir=(.7,-.2,-.6));E.keyc=(0,0,-s.R*cu);E.keyr=max(1.8,min(5.4,d*.9+1));E.keysize=1.2;E.skyr=E.keyr
         E.under=sky(E,'space','vec3 sky(vec3 d,vec2 v){vec2 p=v-.5;float r=length(p*vec2(1.78,1.));vec3 a=mix(vec3(.02,.018,.017),mix(vec3(.10,.006,.022),vec3(.004,.002,.004),smoothstep(.1,1.05,r)),uA.x);return a+vec3(.5,.10,.015)*uA.x*exp(-r*5.)*.35;}',t,A=(cu,0,0,0))
-        E.draw(s.lod.__class__ and s.lod,'teeA',inst=s.buf,ninst=len(s.g),tex='atl',texb='lv',uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.3,uPrint=(0,PY,PW,PW*9/16),uP1=(0,0,0,w))
+        E.draw(s.lod,'teeA',inst=s.buf,ninst=len(s.g),tex='atl',uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.3,uPrint=(0,PY,PW,PW*9/16),uP1=(0,0,0,w))
+        # the middle tee is the full one: it opens flat to the lens like the others
+        E.draw(s.tee,'teeR',M0,deform=FLAT,tex='lv',uBend=(0,0,0,relax(t)),uBase=WT,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=(0,PY,PW,PW*9/16),uP0=(1,0,0,0),uP1=(0,0,1.-.62*w,w),uSpec=.002+w)
         if cu>.02:
             E.draw(s.ring,'thread',tr(0,0,-s.R)@rz(.42)@rx(.16)@ry(t*1.5)@sc(1+3.*(1-eo(cu,2))),uBase=ORANGE,uRough=.7,uSheen=.4,uP0=(3,9.,200,0),cast=cu>.8)
             f=nz(tg-e);r=nz(np.cross(f,(0,1,0)));u=np.cross(r,f);B=np.eye(4);B[:3,0]=r;B[:3,1]=u;B[:3,2]=-f
@@ -67,7 +104,7 @@ class Shot:
     def D(s,E,t):  # 0..1.8 back out through the eye of the needle
         if s.nd is None:s.nd=s01.Shot(E)
         E.env('dark');E.weave('canvas')
-        if E.si==0:s.up(E,'S2in',fr('fc',int(round(E.ft*30)),1920,1080))
+        if E.si==0:s.up(E,'S2in',fr('fc',int(round(t*60)),1920,1080))
         u=cl(t/1.8);s.nd.lt=3.;s.nd.apk=.62;r=s.nd(E,max(.02,4.-3.98*u**1.3));return r
     def __call__(s,E,t):
         if t<6.2 and s.nd is not None:pass
@@ -75,12 +112,17 @@ class Shot:
         if t<3.:E.weave('knit');return s.B(E,t-1.5)
         if t<6.2:E.weave('knit');return s.C(E,t-3.)
         return s.D(E,t-6.2)
-MATS['teeA']='''void mat_(inout Mat m){vec4 w=texture(uWeave,U*uWeaveS);m.ao=X.r*mix(1.,w.z,.25);m.base=IC.rgb*mix(.9,1.05,w.z);vec2 q=(U-uPrint.xy)/uPrint.zw+.5;q.y=1.-q.y;float ds=length(uCam-P);
- if(K<.5&&gl_FrontFacing&&all(greaterThan(q,vec2(0)))&&all(lessThan(q,vec2(1)))){vec3 c;if(IC.a>15.5)c=textureLod(uTexB,q,clamp(log2(ds*2.),0.,5.)).rgb;else{float n=floor(IC.a+.5);c=textureLod(uTex,(clamp(q,.006,.994)+vec2(mod(n,4.),floor(n/4.)))/4.,clamp(log2(ds*.5),0.,4.)).rgb;}m.emit=c*mix(1.,mix(.8,1.06,w.z),uP1.w);m.base*=0.;m.sheen=0.;}
+_z='if(uP1.z>0.){m.emit=mix(m.emit,t.rgb*mix(1.,mix(.8,1.06,w.z),uP1.w),a*uP1.z);m.base*=1.-a*uP1.z;m.sheen*=1.-a*uP1.z;}'
+assert _z in MATS['tee'],'s10: tee print code changed'
+# as 'tee', but the print goes from a lit screen to ink on cloth as the camera leaves it
+MATS['teeR']=MATS['tee'].replace(_z,'if(uP1.z>0.){m.emit=t.rgb*mix(1.,mix(.86,1.04,w.z),uP1.w)*a*uP1.z;m.base=mix(m.base,m.base*.60*(1.-uP1.z),a);m.sheen*=1.-a;}')
+MATS['teeA']='''void mat_(inout Mat m){vec4 w=texture(uWeave,U*uWeaveS*2.9);m.ao=X.r*mix(1.,w.z,.2);m.base=IC.rgb*mix(.9,1.05,w.z);vec2 q=(U-uPrint.xy)/uPrint.zw+.5;q.y=1.-q.y;float ds=length(uCam-P);
+ float f1=fwidth(X.b)+1e-5,f2=fwidth(X.g)+1e-5;m.base*=1.-.34*smoothstep(.03+f1,.0,abs(X.b-.175))*min(1.,.06/f1)-.22*smoothstep(.03+f2,.0,abs(X.g-.27))*min(1.,.06/f2);
+ if(K<.5&&gl_FrontFacing&&all(greaterThan(q,vec2(0)))&&all(lessThan(q,vec2(1)))){float n=floor(IC.a+.5);vec3 c=textureLod(uTex,(clamp(q,.006,.994)+vec2(mod(n,4.),floor(n/4.)))/4.,clamp(log2(ds*.5),0.,4.)).rgb;m.emit=c*.42;m.base=c*.40;m.sheen=0.;}
  if(!gl_FrontFacing){m.base*=.5;m.ao*=.5;}}'''
 def post(a,t,x=None):
     if t>=6.2:return s01.post(a,0)
     a=srgb(tone(bloom(a,.06 if t<3. else .12,.9),.80))
     for t0,n in((0.,'s12x'),(1.5,'fa'),(3.,'fb')):
-        if t0<=t<t0+.12 and os.path.isdir(FD+n):h,w=a.shape[:2];k=1-ss(.0,.12,t-t0);d=math.exp(K*(t-t0)) if t0<3 else math.exp(math.log(13./D0)/3.2*(t-t0));f=fr(n,int(round((t-t0)*30)),1920,1080).astype('f4')/255.;M=np.array([[w/1920/d,0,w/2*(1-1/d)],[0,h/1080/d,h/2*(1-1/d)]]);g=cv2.warpAffine(f,M,(w,h),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE);a=a*(1-k)+g*k
+        if t0<=t<t0+.07 and os.path.isdir(FD+n):h,w=a.shape[:2];k=1-ss(.0,.07,t-t0);d=math.exp(K*(t-t0)) if t0<3 else math.exp(math.log(13./D0)/3.2*(t-t0));f=fr(n,int((t-t0)*60+.01),1920,1080).astype('f4')/255.;M=np.array([[w/1920/d,0,w/2*(1-1/d)],[0,h/1080/d,h/2*(1-1/d)]]);g=cv2.warpAffine(f,M,(w,h),flags=cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE);a=a*(1-k)+g*k
     return a

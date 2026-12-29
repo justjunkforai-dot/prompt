@@ -2,9 +2,9 @@ import numpy as np,soundfile as sf,sys,subprocess,glob,os
 sys.path.insert(0,'../bl')
 from pedalboard import Pedalboard,Reverb,Compressor,Limiter,HighpassFilter,LowpassFilter,LowShelfFilter,HighShelfFilter,Gain,Distortion,PeakFilter
 from scipy.signal import resample_poly,butter,sosfilt
-SR=48000;D=70.;N=int(D*SR);rng=np.random.default_rng(3)
+SR=48000;D=74.;N=int(D*SR);rng=np.random.default_rng(3)
 L={};SEC=[(0,3.9,2.),(14.1,15.95,6.),(16.2,17.9,4.),(18,21.9,5.5),(24,24.9,3.),(38.4,41.9,4.),(42,45.6,4.),(52,53.9,2.),(48,49.6,2.),(58,61.9,3.)]
-AL=dict(shing='thin-steel-blade-shing',punch='needle-punching-through-thick',pull='thread-pulled-very-fast',sew='industrial-sewing-machine-starting',whoosh='heavy-cloth-whoosh-passing',rip='thick-denim-ripping-apart',slam='huge-heavy-stuffed-leather',sub='massive-deep-sub-bass',spark='electric-spark-arc-zap',balloon='squeaky-rubber-balloon-inflating',hang='many-clothes-hangers-sliding',snip='large-tailor-s-fabric-scissors',riser='reversed-suction-riser-air',shout='group-of-men-shouting',fire='fire-burst-ignition-whoosh',click='single-premium-soft-mechanical',slap='slap',peel='peel',embro='embro',ting='ting')
+AL=dict(shing='thin-steel-blade-shing',punch='needle-punching-through-thick',pull='thread-pulled-very-fast',sew='industrial-sewing-machine-starting',whoosh='heavy-cloth-whoosh-passing',rip='thick-denim-ripping-apart',slam='huge-heavy-stuffed-leather',sub='massive-deep-sub-bass',spark='electric-spark-arc-zap',balloon='squeaky-rubber-balloon-inflating',hang='many-clothes-hangers-sliding',snip='large-tailor-s-fabric-scissors',riser='reversed-suction-riser-air',shout='group-of-men-shouting',fire='fire-burst-ignition-whoosh',click='single-premium-soft-mechanical',slap='slap',peel='peel',embro='embro',ting='ting',buzz='buzz',pop='pop',chime='chime')
 # anchor (s) inside each file: the moment that must meet the picture
 AN={'shing1':.095,'shing2':.095,'punch1':.018,'punch2':.026,'pull1':1.05,'pull2':.82,'whoosh1':.508,'whoosh2':.38,'whoosh3':.373,'whoosh4':.426,'rip1':.33,'rip2':.32,'slam1':.33,'slam2':.335,'slam3':.27,'slam4':.36,'sub1':.02,'sub2':.10,'spark1':.268,'spark2':.330,'snip1':.642,'snip2':.273,'riser1':3.16,'riser2':3.16,'shout1':.30,'shout2':.43,'fire1':.40,'fire2':.30,'click1':.18,'click2':.077,'slap1':.286,'slap2':.226,'slap4':.241,'peel1':.45,'ting1':.66,'ting2':.634,'balloon1':.35,'balloon2':.44,'embro1':.33,'embro2':.35,'sew1':0,'sew2':0,'hang1':0.,'hang2':0.}
 def attack(n):
@@ -117,9 +117,22 @@ put('embro1',62.06,-5,a=.33,b=2.35,rate=1.12,pan=0.,fo=.1,rev=-20);put('sew1',62
 put('sub1',64.,-1.5,rev=-16,dk=7);put(SL(1),64.,-1,rate=.75,rev=-10);put(SL(3),64.,-3,rate=.95,rev=-12);put('slap1',64.,-4,rate=.7,rev=-10);put('shing2',64.03,-13,rate=.7,rev=0);put('shout2',64.,-7,rate=.92,rev=-6)
 put('embro2',64.5,-15,a=.4,b=1.45,rate=1.25,fo=.15,rev=-18);put('snip1',66.62,-2.5,rev=-4,dk=2);put('pull2',66.8,-17,rate=.8,rev=-8);put('ting2',66.94,-6,rev=-3)
 # the loop: glint runs up the needle, star on the beat, one breath, then the fall through the eye on 69.5
-put('shing2',67.62,-17,rate=1.55,pan=.35,rev=-4,hp=1800);put('ting1',68.,-5,rate=1.35,pan=.55,rev=-2,a=.6);put('ting2',68.0,-9,rate=1.9,pan=.5,rev=-1)
-put('riser1',69.5,-3.5,rate=2.0,rev=-14);put('riser2',69.5,-11,rate=1.35,rev=-14,hp=700);put('whoosh2',68.66,-5.5,rate=.95,pan=-.45,rev=-14);put('whoosh4',69.06,-7,rate=.9,pan=.35,rev=-12,dk=2);put('whoosh1',69.46,-2.5,rate=.95,rev=-10,dk=3)
-put('shing1',69.5,-8,rate=.72,rev=0,hp=500);put('sub2',69.5,-6,rate=.75,rev=-14,lp=140,fo=.4)
+# the WhatsApp bubble (67.25-71.25): buzz, cord, slam, buttons typing, digits, ticks
+put('buzz1',67.27,-7,pan=.35,rev=-18);put('pull1',67.62,-9,rate=1.3,pan=.4,rev=-14);put('pull2',67.80,-12,rate=1.1,pan=-.4,rev=-14);put('whoosh3',67.93,-9,rate=1.2,rev=-14,dk=2)
+put('sub1',68.,-4,rev=-26,b=.55,fo=.25,dk=6);put(SL(1),68.,-3,rate=1.05,rev=-20);put(SL(2),68.,-8,rate=1.2);put('slap1',68.,-7,rate=.8,rev=-12);put('pop1',68.02,-8,rate=.85,rev=-10)
+for i in range(3):
+    for k in range(3):
+        q=68.23+.07*i+.25*k
+        if q<68.78:put(c('click',1+(i+k)%2),q,-13-3*k,rate=1.25+.18*i,pan=-.1+.25*i,rev=-14);put('pop1',q,-22-2*k,rate=1.3+.2*i,pan=-.1+.25*i,rev=-14)
+    put(W(i),68.92+.03*i,-15,rate=1.5,pan=(-.7,0,.7)[i],rev=-16)
+put('shing1',68.70,-15,rate=1.2,pan=.3,rev=-6);put('whoosh1',68.96,-12,rate=1.3,pan=-.3,rev=-14)
+for i,q in enumerate((69.,69.03,69.06,69.25,69.29,69.33,69.37,69.41,69.5,69.54,69.58,69.62,69.66)):put(c('punch',1+i%2),q+.03,(-10 if i in(0,3,8) else -15),rate=1.15+.03*i,pan=-.5+.08*i,rev=-16);put('click1',q+.03,-17,rate=1.4+.05*i,pan=-.5+.08*i)
+for q in(69.,69.25,69.5):put(SL(int(q*4)),q,-15,rate=1.3,rev=-18,dk=2)
+put('embro1',69.,-19,a=.33,b=1.35,rate=1.3,fo=.1,rev=-20);put('whoosh2',69.98,-12,rate=1.1,pan=.4,rev=-14);put('ting2',70.25,-10,rate=1.15,pan=.35,rev=-4);put('whoosh4',70.35,-14,rate=.7,rev=-12)
+put('click2',70.02,-9,rate=1.7,pan=.45,rev=-12);put('click2',70.13,-8,rate=1.9,pan=.5,rev=-12);put('chime1',70.5,-9,pan=.4,rev=-6)
+put('shing2',71.62,-17,rate=1.55,pan=.35,rev=-4,hp=1800);put('ting1',72.00,-5,rate=1.35,pan=.55,rev=-2,a=.6);put('ting2',72.00,-9,rate=1.9,pan=.5,rev=-1)
+put('riser1',73.50,-3.5,rate=2.0,rev=-14);put('riser2',73.50,-11,rate=1.35,rev=-14,hp=700);put('whoosh2',72.66,-5.5,rate=.95,pan=-.45,rev=-14);put('whoosh4',73.06,-7,rate=.9,pan=.35,rev=-12,dk=2);put('whoosh1',73.46,-2.5,rate=.95,rev=-10,dk=3)
+put('shing1',73.50,-8,rate=.72,rev=0,hp=500);put('sub2',73.50,-6,rate=.75,rev=-14,lp=140,fo=.4)
 sf.write('sfx_dry.wav',dry,SR,subtype='FLOAT')
 # --- music edit (120 BPM, joins on downbeats)
 m1,_=sf.read('m1.wav');b1,_=sf.read('w/b1.wav');b2,_=sf.read('w/b2.wav');mus=np.zeros((N+SR,2))
@@ -128,10 +141,10 @@ def seg(x,a,b,t,g=0.,fi=.004,fo=.012,hp=None):
     if hp:y=sosfilt(butter(2,hp,'high',fs=SR,output='sos'),y,axis=0)
     f=int(fi*SR);y[:f]*=np.linspace(0,1,f)[:,None];f=int(fo*SR);y[-f:]*=np.linspace(1,0,f)[:,None];j=int(round(t0*SR));k=max(0,-j);j=max(0,j);y=y[k:][:len(mus)-j];mus[j:j+len(y)]+=y*10**(g/20)
 rb=lambda x:20*np.log10(np.sqrt((x**2).mean()));gb=rb(m1[16*SR:32*SR])-rb(b2[0:8*SR]);gb1=rb(m1[16*SR:32*SR])-rb(b1[0:8*SR]);print('breakdown trim',round(gb,1),round(gb1,1))
-seg(m1,6,16,0,1.5,fi=1.2);seg(m1,16,32,10);seg(b2,0,11.5,26,gb-.3,fo=.02);seg(m1,40,48,38);seg(m1,32,40,46);seg(b1,0,8,46,gb1-9,hp=180);seg(m1,48,56,54);seg(b1,4,5.75,62,gb1-2.5,fo=.03);seg(m1,56,61.52,64,.5,fo=.03)
+seg(m1,6,16,0,1.5,fi=1.2);seg(m1,16,32,10);seg(b2,0,11.5,26,gb-.3,fo=.02);seg(m1,40,48,38);seg(m1,32,40,46);seg(b1,0,8,46,gb1-9,hp=180);seg(m1,48,56,54);seg(b1,4,5.75,62,gb1-2.5,fo=.03);seg(m1,56,60.0,64,.5,fo=.4);seg(m1,52,54,68,-3.);seg(m1,54,56,70,-.5);seg(m1,56,57.52,72,.5,fo=.03)
 mus=mus[:N].astype('f4')
 # the music is sucked into the eye: closes down to a rumble over the last beat, then stops dead
-i0,i1=int(68.9*SR),int(69.52*SR);q_=mus[i0:i1];k_=np.linspace(0,1,i1-i0)[:,None]
+i0,i1=int(72.9*SR),int(73.52*SR);q_=mus[i0:i1];k_=np.linspace(0,1,i1-i0)[:,None]
 for f_,a_,b_ in((2600,.0,.45),(700,.4,.85)):y_=sosfilt(butter(2,f_,'low',fs=SR,output='sos'),mus[i0-SR//2:i1],axis=0)[SR//2:];w_=np.clip((k_-a_)/(b_-a_),0,1);q_=q_*(1-w_)+y_*w_
 mus[i0:i1]=q_.astype('f4');duck=np.convolve(duck,np.ones(96)/96,'same');mus*=10**(-duck/20)[:,None]
 lo=Pedalboard([HighpassFilter(28),LowShelfFilter(90,.8),HighShelfFilter(9000,1.)])
@@ -139,9 +152,9 @@ mus=lo(mus,SR)
 room=Pedalboard([HighpassFilter(180),Reverb(room_size=.82,damping=.45,wet_level=1.,dry_level=0.,width=1.)])(wet,SR)
 fx=Pedalboard([HighpassFilter(24),Compressor(-10,3,2,80)])(dry+room*1.1,SR)
 # --- voice
-v,_=sf.read('vo/w2.wav');v=v.astype('f4');VO=np.zeros((N,2),'f4');vd=np.zeros(N,'f4')
+v,_=sf.read('vo/w2.wav');o2=len(v)/SR;v=np.concatenate([v,sf.read('vo/wa1.wav')[0]]).astype('f4');VO=np.zeros((N,2),'f4');vd=np.zeros(N,'f4')
 v=Pedalboard([HighpassFilter(95),LowShelfFilter(230,2.),PeakFilter(480,-1.5,1.),PeakFilter(3000,2.,.8),PeakFilter(7200,-2.,2.),HighShelfFilter(10500,2.),Compressor(-24,3.5,4,90)])(v[None],SR)[0]
-for a_,b_,on,t_,g_ in((.12,2.80,.19,.60,-1.),(3.68,5.00,3.75,42.05,0.),(5.66,6.92,5.74,46.58,1.),(7.37,8.75,7.45,50.72,0.),(9.18,10.45,9.26,53.08,1.),(11.05,12.46,11.13,64.80,0.)):
+for a_,b_,on,t_,g_ in((.12,2.80,.19,.60,-1.),(3.68,5.00,3.75,42.05,0.),(5.66,6.92,5.74,46.58,1.),(7.37,8.75,7.45,50.72,0.),(9.18,10.45,9.26,53.08,1.),(11.05,12.46,11.13,64.80,0.),(o2+.12,o2+2.24,o2+.19,68.27,3.)):
     y_=v[int(a_*SR):int(b_*SR)].copy();y_=y_/np.sqrt((y_[np.abs(y_)>.02]**2).mean())*.145*10**(g_/20);y_[:240]*=np.linspace(0,1,240);y_[-2400:]*=np.linspace(1,0,2400);j=int((t_-(on-a_))*SR);VO[j:j+len(y_)]+=y_[:,None];k0=np.arange(N)/SR;vd=np.maximum(vd,np.clip(np.minimum((k0-(t_-.12))/.12,(t_+b_-on+.22-k0)/.30),0,1).astype('f4'))
 vr=Pedalboard([HighpassFilter(250),Reverb(room_size=.62,damping=.55,wet_level=1.,dry_level=0.,width=1.)])(VO,SR);VO=VO+vr*.13
 mus=mus*10**(-6.5*vd/20)[:,None];fx=fx*10**(-3.5*vd/20)[:,None]
@@ -156,5 +169,5 @@ def limit(x,th):
     for i in range(len(gr)):v=min(gr[i],1-(1-v)*a);r[i]=v
     return x*uniform_filter1d(r,97)[:,None]
 y=limit(mixd*10**(g/20),10**(-1.7/20));f=int(.42*SR);y[-f:]*=np.linspace(1,0,f)[:,None]**1.3;sf.write('master.wav',y,SR,subtype='PCM_24');print('master LUFS, peak',lufs('master.wav'),'gain',round(g,1),'sfx',len(LOG))
-print([round(20*np.log10(np.sqrt((y[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)])
-print('vo/bed dB',[(t_,round(20*np.log10(np.sqrt((VO[int(t_*SR):int((t_+.9)*SR)]**2).mean())*1.35/np.sqrt(((mus*.69+fx*.63)[int(t_*SR):int((t_+.9)*SR)]**2).mean())),1)) for t_ in(.6,2.,42.05,46.7,50.8,53.2,64.9)]);print('sfx',[round(20*np.log10(np.sqrt((fx[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)]);print('mus',[round(20*np.log10(np.sqrt((mus[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)])
+print([round(20*np.log10(np.sqrt((y[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(74)])
+print('vo/bed dB',[(t_,round(20*np.log10(np.sqrt((VO[int(t_*SR):int((t_+.9)*SR)]**2).mean())*1.35/np.sqrt(((mus*.69+fx*.63)[int(t_*SR):int((t_+.9)*SR)]**2).mean())),1)) for t_ in(.6,2.,42.05,46.7,50.8,53.2,64.9,68.2,69.5)]);print('sfx',[round(20*np.log10(np.sqrt((fx[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(74)]);print('mus',[round(20*np.log10(np.sqrt((mus[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(74)])

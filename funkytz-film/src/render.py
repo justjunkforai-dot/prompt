@@ -5,7 +5,7 @@ def run(mod,W,H,ns,fps,out,todo,q,ext):
     while True:
         with q.get_lock():k=q.value;q.value+=1
         if k>=len(todo):break
-        i=todo[k];t=(i+.5*getattr(SH,'SHUT',.5)+.004)/fps;f=f'{out}/{i:04d}.'+ext;n=max(3,int(round((SH.n(t) if hasattr(SH,'n') else SH.N)*ns)));SH.Nn=n
+        i=todo[k];t=i/fps+(.5*getattr(SH,'SHUT',.5)+.004)/min(fps,30);f=f'{out}/{i:04d}.'+ext;n=max(3,int(round((SH.n(t) if hasattr(SH,'n') else SH.N)*ns)));SH.Nn=n
         a=m.post(E.frame(SH,t,n,getattr(SH,'SHUT',.5),min(fps,30)),t);a=np.clip(a,0,1)*255+(rng.random((H,W,1),'f4') if ext=='png' else .5);cv2.imwrite(f+'.tmp.'+ext,np.minimum(a,255).astype('u1')[:,:,::-1],[cv2.IMWRITE_PNG_COMPRESSION,1] if ext=='png' else [cv2.IMWRITE_JPEG_QUALITY,92]);os.replace(f+'.tmp.'+ext,f)
 if __name__=='__main__':
     mod,W,H,ns,fps,out=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),float(sys.argv[4]),float(sys.argv[5]),sys.argv[6];ext='png' if W>1000 else 'jpg'
