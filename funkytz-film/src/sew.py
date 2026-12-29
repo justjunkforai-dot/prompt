@@ -42,10 +42,16 @@ def make(kind,pocket=.0045):
     kk=np.full(len(xw),-1.);sm=np.zeros(len(xw),bool);j=inv[keep]
     lo=np.full(len(xw),9.);hi=np.full(len(xw),-9.);np.minimum.at(lo,j,k[keep]);np.maximum.at(hi,j,k[keep]);sm=(lo!=hi)&(lo<9);sd=np.where(sm,1.,0.);sb=np.clip((A@sd)/d*1.6,0,1);rg=sd.copy()   # round the crease the pattern edge leaves down the sleeve and side
     for _ in range(7):rg=np.maximum(rg,(A@rg)/d*1.55).clip(0,1)
-    rg=((A@rg)/d+rg)/2;rg[bd]=0;ys=xw
-    for _ in range(20):
-        for l_ in(.5,):yn=ys+l_*((A@ys)/d[:,None]-ys);yn[bd]=ys[bd];ys=yn
-    eh_=z['eh'];rg=rg*(np.clip((eh_-.78)/.18,0,1) if kind=='hoodie' else np.clip((eh_-.02)/.35,0,1))
+    rg=((A@rg)/d+rg)/2;ys=xw;fx=np.zeros(len(xw),bool);fx[bd]=True
+    # open edges relax along themselves, so a cuff turns the corner as a clean round instead of leaving a tab
+    a_=[[] for _ in range(len(xw))]
+    for i,j_ in loops(T):a_[i].append(j_);a_[j_].append(i)
+    lv=np.array([i for i in range(len(xw)) if len(a_[i])==2 and kind=='tee' and z['en'][i]>=.3],int);ln_=np.array([a_[i] for i in lv],int).reshape(-1,2);rg[fx&~np.isin(np.arange(len(xw)),lv)]=0
+    for _ in range(26):
+        yn=ys+.5*((A@ys)/d[:,None]-ys);yn[fx]=ys[fx]
+        if len(lv):yn[lv]=ys[lv]+.5*(ys[ln_].mean(1)-ys[lv])
+        ys=yn
+    eh_=z['eh'];rg=rg*(np.clip((eh_-.78)/.18,0,1) if kind=='hoodie' else 1.)
     xw=xw+(ys-xw)*(rg*.92)[:,None];n=normals(xw,T);xw=xw-n*(sd*.0004)[:,None];n=normals(xw,T);ao=ao*(1-.13*sd-.09*sb*(1-sd))
     parts=[[xw[inv],n[inv],u,np.stack([ao[inv]*np.sqrt(np.clip(e[:,0],.45,1)),e[:,1],e[:,2],e[:,3]],1),k.astype('f8'),[m.copy() for m in md],ix]]
     if kind=='tee':   # the rib collar is a separate, thicker band
