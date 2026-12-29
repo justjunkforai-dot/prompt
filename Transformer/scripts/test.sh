@@ -13,6 +13,11 @@ pkgbuild --quiet --root "$STAGE/root" --identifier com.example.hello --version 1
 
 SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
 # The newest iPhone whose iOS this Xcode knows.
+# A little website for the downloader to visit.
+python3 -m http.server 8765 --bind 127.0.0.1 --directory Tests/Site >/tmp/results/site.log 2>&1 &
+SITE=$!
+trap 'kill $SITE' EXIT
+
 DEVICE=$(xcrun simctl list devices available -j | SDK_VERSION=$SDK_VERSION python3 -c '
 import json, os, re, sys
 numbers = lambda text: tuple(map(int, re.findall(r"\d+", text)))
@@ -24,6 +29,7 @@ print(max(f for f in found if f[0] <= newest)[3])')
 echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE"), SDK $SDK_VERSION"
 xcrun simctl boot "$DEVICE" 2>/dev/null
 . scripts/get-xcodegen.sh
+scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \

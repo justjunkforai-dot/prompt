@@ -8,11 +8,11 @@ FFMPEG = os.environ.get('FFMPEG', 'ffmpeg')
 log, state = [], {'cancel_after': None}
 
 
-def progress(fraction, text):
+def progress(slot, fraction, text):
     log.append((fraction, text))
 
 
-def cancelled():
+def cancelled(slot):
     after = state['cancel_after']
     return after is not None and any(after in t for _, t in log)
 

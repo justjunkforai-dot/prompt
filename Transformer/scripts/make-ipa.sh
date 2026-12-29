@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/newest-xcode.sh
 . scripts/get-xcodegen.sh
+scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet
 xcodebuild -project Transformer.xcodeproj -scheme Transformer -configuration Release -sdk iphoneos -destination generic/platform=iOS \
   -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build/device.log 2>&1 \
@@ -15,4 +16,4 @@ cp -R build/device/Build/Products/Release-iphoneos/Transformer.app "$STAGE/Paylo
 xcrun lipo -info "$STAGE/Payload/Transformer.app/Transformer"
 (cd "$STAGE" && zip -qry Transformer.ipa Payload)
 cp "$STAGE/Transformer.ipa" build/Transformer.ipa
-ls -lh build/Transformer.ipa
+echo "Frameworks: $(ls "$STAGE/Payload/Transformer.app/Frameworks" | wc -l)"; ls -lh build/Transformer.ipa

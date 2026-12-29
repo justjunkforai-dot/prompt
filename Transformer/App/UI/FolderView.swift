@@ -90,12 +90,13 @@ struct FolderView: View {
         VStack(spacing: 14) {
             Image(systemName: folder == Paths.documents ? "doc.zipper" : "folder").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.silver)
                 .frame(width: 112, height: 112).glass(32).padding(.bottom, 12)
-            Text(folder == Paths.documents ? "Open, unzip or convert any file" : "This folder is empty").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text("Add something from Files or Photos, or choose Transformer in another app's share menu.")
+            Text(folder == Paths.documents ? "Download, open, unzip or convert anything" : "This folder is empty").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+            Text("Add something from Files or Photos, or paste a link to a video, picture, file or profile.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             VStack(spacing: 12) {
                 Button { picking = true } label: { Text("Choose files").frame(maxWidth: .infinity) }.buttonStyle(SilverButton())
                 Button { pickingPhotos = true } label: { Text("Choose photos").frame(maxWidth: .infinity) }.buttonStyle(GlassButton())
+                Button { library.linking = .init() } label: { Text("Download from a link").frame(maxWidth: .infinity) }.buttonStyle(GlassButton())
             }
             .frame(maxWidth: 300).padding(.top, 18)
         }
@@ -154,9 +155,11 @@ struct FolderView: View {
                     Button { library.newFolder() } label: { Label("New folder", systemImage: "folder.badge.plus") }
                     Picker("Sort by", selection: $sort) { Text("Newest first").tag("date"); Text("Name").tag("name"); Text("Largest first").tag("size") }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+                Button { library.linking = .init() } label: { Image(systemName: "link") }.accessibilityLabel("Download from a link")
                 Menu {
                     Button { picking = true } label: { Label("From Files", systemImage: "folder") }
                     Button { pickingPhotos = true } label: { Label("From Photos", systemImage: "photo.on.rectangle") }
+                    Button { library.linking = .init() } label: { Label("From a link", systemImage: "link") }
                 } label: { Image(systemName: "plus") }.accessibilityLabel("Add files")
             }
         }

@@ -98,6 +98,58 @@ final class ScreenTests: XCTestCase {
         app.buttons["Projects"].firstMatch.tap()
         XCTAssert(app.buttons["Notes.txt"].firstMatch.waitForExistence(timeout: 10), "the file should be in the new folder")
     }
+
+    private func find(_ link: String) {
+        let field = app.textFields["link"]
+        XCTAssert(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(link + "\n")
+    }
+
+    func testDownloadingFromLinks() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-empty"]
+        app.launch()
+        app.buttons["Download from a link"].firstMatch.tap()
+        XCTAssert(app.textFields["link"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("20-link")
+
+        find("instagram.com/nasa")
+        XCTAssert(app.buttons["choice-avatar"].waitForExistence(timeout: 60), "profile parts should appear")
+        sleep(1)
+        snap("21-profile")
+        app.buttons["choice-posts"].tap()
+        XCTAssert(app.buttons["download-part"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("22-posts")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["Clear"].tap()
+        find("http://127.0.0.1:8765/hls/master.m3u8")
+        XCTAssert(app.buttons["choice-q180"].waitForExistence(timeout: 60))
+        sleep(1)
+        snap("23-qualities")
+        app.buttons["Clear"].tap()
+        find("http://127.0.0.1:8765/album.html")
+        let get = app.buttons["Download 3"]
+        XCTAssert(get.waitForExistence(timeout: 60))
+        sleep(3)
+        snap("24-album")
+        get.tap()
+        XCTAssert(app.buttons["Holiday album"].firstMatch.waitForExistence(timeout: 60), "the album should arrive as a folder")
+        sleep(1)
+        snap("25-downloaded")
+
+        app.buttons["Download from a link"].firstMatch.tap()
+        XCTAssert(app.buttons["Open the browser"].waitForExistence(timeout: 10))
+        app.textFields["link"].tap()
+        app.textFields["link"].typeText("127.0.0.1:8765/album.html")
+        app.buttons["Open the browser"].tap()
+        XCTAssert(app.buttons["Close the browser"].waitForExistence(timeout: 20))
+        sleep(4)
+        snap("26-browser")
+    }
 }
 
 private extension XCUIElement {

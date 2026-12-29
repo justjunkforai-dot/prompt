@@ -1,8 +1,9 @@
 """Finds and downloads whatever a link leads to.
 
 Runs inside the app on the built-in Python. The app calls `call(name, json)` and gets JSON back.
-`_transformer` is the app's own module: progress(fraction, text), cancelled(), js(code),
-aes_cbc(data, key, iv), ffmpeg(arguments).
+`_transformer` is the app's own module: progress(slot, fraction, text), cancelled(slot), js(code),
+aes_cbc(data, key, iv), ffmpeg(arguments). Slot 0 is looking, slot 1 is everything else, so a new
+link can be looked up while something is downloading.
 
 A link is tried as, in order: a plain file, somebody's profile, a site yt-dlp or gallery-dl knows,
 a page yt-dlp can find a player on, and finally any page with pictures or files on it.
@@ -16,11 +17,12 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 import traceback
 import urllib.parse
 
-import _transformer as host
+import _transformer
 
 AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
          '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')
@@ -32,6 +34,22 @@ MEDIA = 'mp4 m4v mov webm mkv avi mp3 m4a aac ogg opus wav flac'.split()
 PICTURES = 'jpg jpeg png gif webp avif heic bmp svg tiff'.split()
 FILES = ('pdf zip rar 7z tar gz tgz xz bz2 dmg iso exe msi apk ipa deb rpm pkg epub mobi azw3 doc docx xls xlsx ppt pptx '
          'csv json txt rtf odt ods odp ttf otf srt vtt torrent psd ai stl obj usdz').split()
+
+
+_here = threading.local()
+
+
+class host:
+    """The app, as seen from whichever call this thread belongs to. Helper threads only exist in downloads."""
+    js, aes_cbc, ffmpeg = _transformer.js, _transformer.aes_cbc, _transformer.ffmpeg
+
+    @staticmethod
+    def progress(fraction, text):
+        _transformer.progress(getattr(_here, 'slot', 1), float(fraction), text)
+
+    @staticmethod
+    def cancelled():
+        return _transformer.cancelled(getattr(_here, 'slot', 1))
 
 
 class Problem(Exception):
@@ -52,9 +70,11 @@ _found = {}  # what the last looks turned up: token -> (look arguments, {choice 
 
 
 def call(name, argument):
-    fetch_all.last = None
+    _here.slot = 0 if name == 'look' else 1
+    if name == 'fetch':
+        fetch_all.last = None
     try:
-        result = {'look': look, 'fetch': fetch, 'update': update, 'versions': versions}[name](json.loads(argument))
+        result = {'look': look, 'fetch': fetch, 'update': update, 'versions': versions, 'selftest': selftest}[name](json.loads(argument))
     except Cancelled:
         result = {'cancelled': True, **(getattr(fetch_all, 'last', None) or {})}
     except Problem as e:
@@ -82,9 +102,9 @@ def explain(e):
         return {'error': 'This site only shows it to signed-in people, or wants to check you’re human. Open it in the browser here, sign in, then tap Download.\n\n(%s)' % text[:200], 'browser': True}
     if has('not available in your country', 'geo'):
         return {'error': 'This isn’t available in your country.', 'browser': False}
-    if has('404', 'not found', 'removed', 'does not exist', 'no longer available', 'unavailable'):
+    if has('404', 'not found', 'removed', 'does not exist', 'no longer available', 'unavailable', 'unable to resolve handle'):
         return {'error': 'Nothing is there any more. The link may be wrong, or it was deleted.', 'browser': True}
-    if has('timed out', 'timeout', 'resolve', 'unreachable', 'connection', 'network', 'nodename'):
+    if has('timed out', 'timeout', 'name resolution', 'failed to resolve', 'getaddrinfo', 'unreachable', 'connection', 'nodename'):
         return {'error': 'The site didn’t answer. Check your internet connection and try again.', 'browser': False}
     if isinstance(e, BaseException):
         print(''.join(traceback.format_exception(e)), file=sys.stderr)
@@ -113,7 +133,11 @@ def look(arg):
     if arg.get('media'):
         result = from_browser(arg, plan)
     if not result:
-        kind = probe(arg)
+        result = profile(arg, plan)  # known from the address alone
+    if not result:
+        # Sites with their own support don't need their page loaded first.
+        special = ytdl_site(url) or any(m in site_name(url) for m in MIXED)
+        kind = {'type': 'page', 'lazy': True} if special else probe(arg)
         if kind['type'] == 'file':
             plan['file'] = ('file', url, {}, kind['name'])
             result = {'title': kind['name'], 'mode': 'one', 'choices': [
@@ -130,9 +154,6 @@ def look(arg):
 
 def from_sites(arg, plan, page):
     url, errors = arg['url'], []
-    result = profile(arg, plan)
-    if result:
-        return result
     known = ytdl_site(url)
     mixed = any(m in site_name(url) for m in MIXED)
     if mixed:
@@ -180,7 +201,9 @@ def from_sites(arg, plan, page):
                 errors.append(e)
     check()
     host.progress(0, 'Searching the page…')
-    result = None if known and errors else from_page(arg, plan, page)
+    if page.get('lazy'):
+        page = probe(arg)
+    result = None if known and errors or page['type'] == 'file' else from_page(arg, plan, page)
     if result and not errors:
         return result
     # A failed sign-in is the more useful message, whichever library ran into it.
@@ -351,8 +374,17 @@ def ytdl_site(url):
 
 def from_ytdl(arg, plan, url=None, headers=None):
     options = {'http_headers': headers} if headers else {}
-    with ytdl(arg, **options) as y:
-        info = y.sanitize_info(y.extract_info(url or arg['url'], download=False))
+    for attempt in (1, 2):
+        try:
+            with ytdl(arg, **options) as y:
+                info = y.sanitize_info(y.extract_info(url or arg['url'], download=False))
+            break
+        except Exception as e:
+            # Pages sometimes arrive in a form that can't be read, and are fine a moment later.
+            if attempt == 2 or 'unable to extract' not in str(e).lower():
+                raise
+        check()
+        time.sleep(1)
     check()
     entries = info.get('entries')
     if entries is not None:
@@ -485,6 +517,9 @@ def gallery(arg):
 
     def sleep(self, seconds, reason):
         """Sites like Instagram block accounts that ask too fast, so gallery-dl waits; the wait stays cancellable."""
+        if seconds > 30 and not arg.get('cookies'):  # refused, and waiting minutes rarely helps a stranger
+            from gallery_dl import exception
+            raise exception.AuthorizationError('login required')
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             check()
@@ -1150,3 +1185,22 @@ def update(arg):
                     raise Problem('The update looks wrong, so it was not installed.')
             z.extractall(root)
     return {'updated': True, 'versions': {k: v['info']['version'] for k, v in wanted.items() if k in ENGINES}}
+
+
+def selftest(arg):
+    """Checks that everything the downloader leans on works on this device."""
+    import sqlite3
+    import ssl
+    import gallery_dl
+    import yt_dlp
+    from yt_dlp.extractor.youtube.jsc._registry import _jsc_providers
+    apple_javascript()
+    key, iv, secret = bytes(range(16)), bytes(16), bytes.fromhex(arg['cipher'])
+    return {
+        'javascript': host.js('class A { static x = 20n }; console.log(JSON.stringify([1, 2].map(n => n * 2)), String(A.x + 1n))').strip(),
+        'decrypted': host.aes_cbc(secret, key, iv).decode(),
+        'solver': 'JavaScriptCore' in _jsc_providers.value,
+        'sqlite': sqlite3.sqlite_version, 'ssl': ssl.OPENSSL_VERSION, 'python': sys.version.split()[0],
+        'yt-dlp': yt_dlp.version.__version__, 'gallery-dl': gallery_dl.__version__,
+        'sites': sum(1 for _ in yt_dlp.extractor.gen_extractor_classes()),
+    }

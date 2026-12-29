@@ -340,6 +340,63 @@ final class ConversionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try Archive.list(made[0]).filter { $0.path.hasPrefix("ppt/media/") }.count, 60)
     }
 
+    // MARK: Downloading. The build machine serves Tests/Site on this address.
+
+    private let site = "http://127.0.0.1:8765/"
+
+    func testDownloaderRunsOnThisDevice() async throws {
+        let got = try await Downloader.selfTest()
+        print("CHECKED downloader: \(got)")
+        XCTAssertEqual(got["javascript"] as? String, "[2,4] 21", "Apple's JavaScript engine")
+        XCTAssertEqual((got["decrypted"] as? String)?.prefix(14), "secret message", "Apple's AES")
+        XCTAssertEqual(got["solver"] as? Bool, true)
+        XCTAssertGreaterThan(got["sites"] as? Int ?? 0, 1500)
+    }
+
+    func testDownloadsAFile() async throws {
+        let found = try await Downloader.look(site + "files/notes.txt")
+        XCTAssertEqual(found.mode, "one")
+        let done = try await Downloader.fetch(found, [found.choices[0].id], into: Paths.temporary())
+        XCTAssertEqual(done.files.first?.lastPathComponent, "notes.txt")
+        XCTAssertEqual(try String(contentsOf: try XCTUnwrap(done.files.first), encoding: .utf8), "Hello from the web\n")
+    }
+
+    func testDownloadsAnEncryptedStream() async throws {
+        let found = try await Downloader.look(site + "hls/master.m3u8")
+        XCTAssertEqual(found.choices.map(\.label), ["180p", "Sound only"])
+        let video = try await Downloader.fetch(found, [found.choices[0].id], into: Paths.temporary())
+        let info = try XCTUnwrap(Media.probe(try XCTUnwrap(video.files.first)))
+        XCTAssert(info.has_video != 0 && info.has_audio != 0, "picture and sound should be joined")
+        XCTAssertEqual(info.duration, 3, accuracy: 0.5)
+        let sound = try await Downloader.fetch(found, ["sound"], into: Paths.temporary())
+        XCTAssertEqual(sound.files.first?.pathExtension, "m4a")
+    }
+
+    func testDownloadsAnAlbum() async throws {
+        let found = try await Downloader.look(site + "album.html")
+        XCTAssertEqual(found.title, "Holiday album")
+        XCTAssertEqual(Set(found.choices.map(\.label)), ["Sunset", "Forest", "Notes"])
+        let done = try await Downloader.fetch(found, found.choices.map(\.id), into: Paths.temporary())
+        XCTAssertEqual(Set(done.files.map(\.lastPathComponent)), ["sunset.jpg", "forest.jpg", "notes.txt"])
+    }
+
+    func testProfilesAndProblems() async throws {
+        let profile = try await Downloader.look("instagram.com/nasa")
+        XCTAssertEqual(profile.mode, "profile")
+        XCTAssert(Set(profile.choices.map(\.label)).isSuperset(of: ["Profile picture", "Posts", "Reels", "Stories", "Highlights"]))
+        do { _ = try await Downloader.look(site + "missing"); XCTFail("found something at a dead link") } catch let problem as Downloader.Problem { XCTAssertFalse(problem.message.isEmpty) }
+    }
+
+    func testStoppingADownload() async throws {
+        let task = Task { try await Downloader.look("http://10.255.255.1/never") }  // nobody answers there
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        task.cancel()
+        do { _ = try await task.value; XCTFail("not stopped") } catch {}
+        // And the next one works.
+        let found = try await Downloader.look(site + "files/notes.txt")
+        XCTAssertEqual(found.mode, "one")
+    }
+
     func testUniqueNames() throws {
         let folder = try Paths.temporary()
         try Data().write(to: folder.appendingPathComponent("a.tar.gz"))

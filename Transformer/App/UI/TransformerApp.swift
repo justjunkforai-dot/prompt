@@ -17,7 +17,11 @@ struct TransformerApp: App {
                 .environmentObject(library)
                 .tint(.white)
                 .preferredColorScheme(.dark)
-                .onOpenURL { library.add([$0], thenOpen: true) }
+                .onOpenURL { url in
+                    // transformer:https://… lets a Shortcut or another app hand over a link
+                    if url.scheme == "transformer" { library.linking = .init(address: String(url.absoluteString.dropFirst("transformer:".count))) }
+                    else { library.add([url], thenOpen: true) }
+                }
         }
     }
 }
@@ -26,7 +30,7 @@ struct RootView: View {
     @EnvironmentObject private var library: Library
     @State private var password = ""
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { library.converting != nil || library.moving != nil }
+    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil }
 
     var body: some View {
         NavigationStack(path: $library.path) {
@@ -38,6 +42,7 @@ struct RootView: View {
         .safeAreaInset(edge: .bottom) { ActivityBar() }
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
         .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
+        .sheet(item: $library.linking) { LinkView(address: $0.address) }
         .alert("Something went wrong", isPresented: .init(get: { library.failure != nil && !sheetOpen }, set: { if !$0 { library.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.failure ?? "") }
@@ -52,39 +57,49 @@ struct RootView: View {
     }
 }
 
-/// Progress of the running job, then a pointer to what it produced.
+/// Progress of what's running (a conversion and a download can run side by side), then a pointer to the result.
 struct ActivityBar: View {
     @EnvironmentObject private var library: Library
 
     var body: some View {
-        Group {
-            if let job = library.jobs.first {
+        VStack(spacing: 8) {
+            ForEach(library.active) { job in
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(job.title).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1)
-                        if library.progress > 0 { ProgressView(value: library.progress) } else { ProgressView().progressViewStyle(.linear) }
+                        Text(job.title).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                        if job.progress > 0 { ProgressView(value: job.progress) } else { ProgressView().progressViewStyle(.linear) }
+                        if !job.detail.isEmpty { Text(job.detail).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                     }
-                    if library.jobs.count > 1 { Text("+\(library.jobs.count - 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
-                    Button("Cancel") { library.cancel() }.font(.subheadline)
+                    let waiting = library.jobs.filter { $0.lane == job.lane }.count - 1
+                    if waiting > 0 { Text("+\(waiting)").font(.footnote.monospacedDigit()).foregroundStyle(.white.opacity(0.65)) }
+                    Button("Cancel") { library.cancel(job) }.font(.subheadline)
                 }
-            } else if let result = library.result {
+                .bar()
+            }
+            if library.active.isEmpty, let result = library.result {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.silver)
                     Text(result.lastPathComponent).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     ShareLink(item: result) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
                     Button("Open") { library.open(result) }.font(.subheadline.weight(.semibold))
-                    Button { library.result = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.secondary).accessibilityLabel("Dismiss")
+                    Button { library.result = nil } label: { Image(systemName: "xmark") }.foregroundStyle(.white.opacity(0.6)).accessibilityLabel("Dismiss")
                 }
+                .bar()
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .frame(maxWidth: 560)
-        .glass(24, smoked: true)
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
-        .padding(.horizontal, 12).padding(.bottom, 6)
-        .opacity(library.jobs.isEmpty && library.result == nil ? 0 : 1)
+        .padding(.bottom, library.active.isEmpty && library.result == nil ? 0 : 6)
         .animation(.easeInOut(duration: 0.25), value: library.result)
         .animation(.easeInOut(duration: 0.25), value: library.jobs.count)
+    }
+}
+
+private extension View {
+    func bar() -> some View {
+        padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: 560)
+            .glass(24, smoked: true)
+            .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+            .padding(.horizontal, 12)
     }
 }

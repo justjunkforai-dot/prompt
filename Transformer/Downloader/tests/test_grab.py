@@ -187,6 +187,12 @@ class Grab(unittest.TestCase):
         fakehost.state['cancel_after'] = 'MB'
         self.assertTrue(self.fetch(found, 'file').get('cancelled'))
 
+    def test_everything_it_leans_on(self):
+        cipher = subprocess.run(['openssl', 'enc', '-aes-128-cbc', '-K', bytes(range(16)).hex(), '-iv', '0' * 32], input=b'secret message', capture_output=True).stdout
+        got = json.loads(grab.call('selftest', json.dumps({'cipher': cipher.hex()})))
+        self.assertEqual((got['javascript'], got['decrypted'][:14], got['solver']), ('[2,4] 21', 'secret message', True), cipher.hex())
+        self.assertGreater(got['sites'], 1500)
+
     def test_link_inside_pasted_text(self):
         self.assertEqual(grab.clean('Look at this! https://example.com/a?b=1, wow'), 'https://example.com/a?b=1')
         self.assertEqual(grab.clean('instagram.com/natgeo'), 'https://instagram.com/natgeo')

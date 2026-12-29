@@ -26,4 +26,16 @@ void af_ffmpeg_last_error(char *out, int size);
 /// Runs a 7-Zip command line, sending everything it prints to `log_path`. Not re-entrant.
 int af_7z_run(int argc, char **argv, const char *log_path);
 void af_7z_cancel(void);
+
+// The link downloader. See Downloader/grab.py for what can be called.
+typedef void (*tf_progress_callback)(int slot, double fraction, const char *text);
+typedef int (*tf_ffmpeg_callback)(int argc, char **argv);
+/// Starts Python, once per app launch. Returns NULL, or what went wrong (free it).
+/// `executable` is the app itself: Python finds its frameworks relative to it.
+char *tf_python_start(const char *executable, const char *home, const char *bytecode, const char *const *paths, int count,
+                      tf_progress_callback progress, tf_ffmpeg_callback ffmpeg);
+/// Calls grab.call(name, argument). Returns JSON, or an error text when `failed` is set (free either).
+char *tf_python_call(const char *name, const char *argument, int *failed);
+/// Slot 0 is looking up a link, slot 1 is everything else.
+void tf_python_cancel(int slot, int on);
 #endif

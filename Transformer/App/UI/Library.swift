@@ -14,30 +14,39 @@ final class Library: ObservableObject {
         var opens = false
     }
 
+    /// Downloads wait for the internet, not for the processor, so they get their own line.
+    enum Lane: CaseIterable { case files, links }
+
     struct Job: Identifiable {
         let id = UUID()
+        let lane: Lane
         let title: String
         let work: Work
         let name: String
         var retry: ((String) -> Void)?
+        var progress = 0.0
+        /// What's happening right now, like "12 of 25 · 3.1 MB/s".
+        var detail = ""
     }
     struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
     struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void }
 
     @Published var path: [URL] = []
     @Published var jobs: [Job] = []
-    @Published var progress = 0.0
     @Published var result: URL?
     @Published var failure: String?
     @Published var note: String?
     @Published var passwordRequest: PasswordRequest?
     private var waitingForPassword: [PasswordRequest] = []
     @Published var moving: Selection?
+    /// The link screen, with what to look up straight away (empty: ask).
+    @Published var linking: Link?
+    struct Link: Identifiable { let id = UUID(); var address = "" }
     @Published var converting: Selection?
     /// Bumped whenever files change, so open folders reload.
     @Published var version = 0
 
-    private var running: Task<Void, Never>?
+    private var running: [UUID: Task<Void, Never>] = [:]
 
     /// Where new files go: the folder on screen.
     var currentFolder: URL {
@@ -52,40 +61,61 @@ final class Library: ObservableObject {
 
     // MARK: Queue
 
-    private func enqueue(_ title: String, name: String, retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
-        jobs.append(Job(title: title, work: work, name: name, retry: retry))
-        if jobs.count == 1 { runNext() }
+    private func enqueue(_ title: String, name: String, lane: Lane = .files, retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
+        jobs.append(Job(lane: lane, title: title, work: work, name: name, retry: retry))
+        startWaiting()
     }
 
-    private func runNext() {
-        guard let job = jobs.first else { UIApplication.shared.isIdleTimerDisabled = false; return }
-        progress = 0
+    private func startWaiting() {
+        for lane in Lane.allCases {
+            if let job = jobs.first(where: { $0.lane == lane }), running[job.id] == nil { start(job) }
+        }
+        UIApplication.shared.isIdleTimerDisabled = !jobs.isEmpty
+    }
+
+    private func update(_ id: UUID, _ change: (inout Job) -> Void) {
+        if let i = jobs.firstIndex(where: { $0.id == id }) { change(&jobs[i]) }
+    }
+
+    private func start(_ job: Job) {
         result = nil
-        UIApplication.shared.isIdleTimerDisabled = true
+        if job.lane == .links {
+            Downloader.progress.set(1) { fraction, text in
+                self.update(job.id) { $0.detail = text; $0.progress = fraction.isFinite ? max(0, min(1, fraction)) : 0 }
+            }
+        }
         // Finish what we can if the user switches apps.
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(background); background = .invalid }
-        running = Task {
-            let report: @Sendable (Double) -> Void = { value in Task { @MainActor in if value.isFinite { self.progress = min(1, max(self.progress, value)) } } }
+        running[job.id] = Task {
+            let report: @Sendable (Double) -> Void = { value in
+                Task { @MainActor in if value.isFinite { self.update(job.id) { $0.progress = min(1, max($0.progress, value)) } } }
+            }
             do {
                 let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in
                     try await Paths.cleaningUp { try await work(report) }
                 }.valueCancellingInner()
                 UINotificationFeedbackGenerator().notificationOccurred(made.note == nil ? .success : .warning)
-                note = made.note
+                if let text = made.note { note = note.map { $0 + "\n\n" + text } ?? text }
                 if made.opens, let url = made.urls.first { open(url) } else { result = made.urls.first }
             } catch is CancellationError {
             } catch AppError.needsPassword { askPassword(job, wasWrong: false)
             } catch AppError.wrongPassword { askPassword(job, wasWrong: true)
             } catch { fail(error.localizedDescription, about: job.name) }
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
-            jobs.removeFirst()
+            jobs.removeAll { $0.id == job.id }
+            running[job.id] = nil
             version += 1
-            runNext()
+            startWaiting()
         }
     }
 
-    func cancel() { running?.cancel() }
+    /// The job at the front of each line: what's running now.
+    var active: [Job] { Lane.allCases.compactMap { lane in jobs.first { $0.lane == lane } } }
+
+    func cancel(_ job: Job) {
+        if let task = running[job.id] { task.cancel() } else { jobs.removeAll { $0.id == job.id } }
+    }
 
     /// Several files can fail in a row; none of the messages should get lost.
     private func fail(_ text: String, about name: String) {
@@ -147,6 +177,40 @@ final class Library: ObservableObject {
             guard !made.isEmpty else { throw AppError.message("Nothing could be added from Photos.") }
             return Made(urls: made)
         }
+    }
+
+    /// Fetches picked things from a link. An `extent` means a whole part of a profile, which gets its own folder.
+    func download(_ found: Downloader.Found, _ ids: [String], named name: String, extent: Downloader.Extent? = nil) {
+        let here = currentFolder
+        enqueue("Downloading \(name)", name: "", lane: .links) { _ in
+            let clean = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            if let extent {
+                // The same folder every time, so "only new ones" adds to it.
+                let home = here.appendingPathComponent(String(clean.prefix(80)), isDirectory: true)
+                let isNew = !FileManager.default.fileExists(atPath: home.path)
+                do {
+                    let done = try await Downloader.fetch(found, ids, into: home, extent: extent)
+                    if done.saved == 0, isNew { try? FileManager.default.removeItem(at: home) }
+                    return Made(urls: done.saved > 0 || !isNew ? [home] : [], note: Self.summary(done, extent))
+                } catch {
+                    if isNew, (try? FileManager.default.contentsOfDirectory(atPath: home.path).isEmpty) == true { try? FileManager.default.removeItem(at: home) }
+                    throw error
+                }
+            }
+            let done = try await Downloader.fetch(found, ids, into: try Paths.temporary())
+            let missing = done.failed > 0 ? "\(done.files.count) downloaded, \(done.failed) didn't work: \(done.reason)" : nil
+            return Made(urls: try Self.keep(done.files, name: String(clean.prefix(80)), in: here), note: missing)
+        }
+    }
+
+    nonisolated private static func summary(_ done: Downloader.Fetched, _ extent: Downloader.Extent) -> String? {
+        var lines: [String] = []
+        if done.stopped { lines.append("Stopped. \(done.saved) were saved and are in the folder.") }
+        if done.failed > 0 { lines.append("\(done.failed) didn't work: \(done.reason)") }
+        if done.saved == 0, done.skipped > 0 { lines.append("Nothing new: you already have all \(done.skipped).") }
+        if done.saved == 0, done.skipped == 0, done.failed == 0 { lines.append("There was nothing to download here.") }
+        if !lines.isEmpty, done.saved > 0, !done.stopped { lines.insert("\(done.saved) saved.", at: 0) }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
     }
 
     func move(_ urls: [URL], to folder: URL) {

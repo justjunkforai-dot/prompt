@@ -18,7 +18,14 @@ targets:
     type: application
     platform: iOS
     sources: [App, Native]
-    dependencies: [{ package: Yams }]
+    dependencies:
+      - package: Yams
+      - framework: build/python/Python.xcframework
+        embed: true
+    postBuildScripts:
+      - name: Install Python and the downloader
+        path: scripts/install-python.sh
+        basedOnDependencyAnalysis: false
     info:
       path: build/Info.plist
       properties:
@@ -28,6 +35,9 @@ targets:
         UILaunchScreen: { UIColorName: LaunchBackground }
         UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
+        # The downloader follows links to any site, including old ones without encryption.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]
         # Without this, choosing "Save Image" in the share sheet crashes the app.
         NSPhotoLibraryAddUsageDescription: Saves pictures and videos you convert to your photo library.
         LSSupportsOpeningDocumentsInPlace: true
@@ -54,7 +64,7 @@ targets:
           -larchive -lfftools -lavfilter -lavformat -lavcodec -lswresample -lswscale -lavutil
           -lmp3lame -lopus -lvpx -lwebpmux -lwebp -lsharpyuv -llzma -lzstd
           -lz -lbz2 -liconv -lxml2 -lsqlite3 -lc++
-          -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework Security
+          -framework JavaScriptCore -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework Security
   TransformerTests:
     type: bundle.unit-test
     platform: iOS
