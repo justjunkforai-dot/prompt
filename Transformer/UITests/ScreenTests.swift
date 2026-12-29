@@ -123,7 +123,7 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.buttons["download-part"].waitForExistence(timeout: 10))
         sleep(1)
         snap("22-posts")
-        app.buttons["BackButton"].firstMatch.tap()
+        app.navigationBars["Posts"].buttons.firstMatch.tap()
 
         app.buttons["Clear"].tap()
         find("http://127.0.0.1:8765/hls/master.m3u8")

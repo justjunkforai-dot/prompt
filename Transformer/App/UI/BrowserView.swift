@@ -99,7 +99,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         scripts.addUserScript(WKUserScript(source: Self.watcher, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         scripts.add(Weak(self), name: "media")
         watching = [
-            web.observe(\.url) { [weak self] web, _ in MainActor.assumeIsolated { self?.address = web.url?.absoluteString ?? "" } },
+            web.observe(\.url) { [weak self] web, _ in MainActor.assumeIsolated { if let url = web.url, url.scheme != "about" { self?.address = url.absoluteString } } },
             web.observe(\.estimatedProgress) { [weak self] web, _ in MainActor.assumeIsolated { self?.progress = web.estimatedProgress } },
             web.observe(\.isLoading) { [weak self] web, _ in MainActor.assumeIsolated { self?.isLoading = web.isLoading } },
             web.observe(\.canGoBack) { [weak self] web, _ in MainActor.assumeIsolated { self?.canGoBack = web.canGoBack } },
@@ -137,7 +137,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let error = error as NSError
         // Not failures: a newer page replaced this one, or the link turned into a download.
-        if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" { return }
+        if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" && error.code == 102 { return }
         problem = error.localizedDescription
     }
 

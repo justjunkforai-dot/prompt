@@ -1,6 +1,6 @@
 # Transformer
 
-An iPhone app that opens, unpacks and converts files. Everything happens on the phone: no account, no uploads, no ads.
+An iPhone app that downloads, opens, unpacks and converts files. Everything happens on the phone: no account, no uploads, no ads.
 
 ## Install it on your iPhone
 
@@ -29,6 +29,17 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 | Subtitles, 3D, fonts | srt, vtt, ass; obj, stl, ply, usdz; ttf, otf | each other; pictures; sample sheets |
 | Anything else | shown as text or bytes | any archive, base64, hex, readable text |
 
+### Downloading from links
+
+Tap the link button and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.
+
+- **Profiles** (Instagram, TikTok, X, Facebook, Bluesky, YouTube and others): the profile picture, or posts, reels, stories, highlights… the newest 25, 100 or everything, skipping what you already have.
+- **Sites that need an account:** open them with the globe button, sign in once, and tap Download on the page.
+- **When a site stops working:** ••• → *Update the downloader* fetches the newest yt-dlp and gallery-dl without reinstalling the app.
+- `transformer:https://…` opens the app with a link, which is handy in Shortcuts.
+
+Copy-protected services (Netflix, Spotify and the like) don't work, and only download what you're allowed to keep.
+
 ### What it can't do
 
 - Create `.rar` (only WinRAR's makers can), or invent content that isn't there: a song can't become a spreadsheet.
@@ -38,4 +49,4 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 
 ## How it's built
 
-SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.
+SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). The downloader (`Downloader/grab.py`) runs on a built-in Python 3.13 with yt-dlp and gallery-dl. `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.
