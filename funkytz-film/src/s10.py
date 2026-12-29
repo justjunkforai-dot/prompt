@@ -121,7 +121,7 @@ class Shot:
     def D(s,E,t):  # 0..1.8 back out through the eye of the needle
         if s.nd is None:s.nd=s01.Shot(E)
         E.env('dark');E.weave('canvas')
-        if E.si==0:s.up(E,'S2in',fr('fc',int(round(t*60)),1920,1080))
+        if E.si==0:s.up(E,'S2in',wide(fr('fc',int(round(t*60)),1920,1080)));E.ov=2.
         u=cl(t/1.8);s.nd.lt=3.;s.nd.apk=.62;r=s.nd(E,max(.02,4.-3.98*u**1.3));return r
     def __call__(s,E,t):
         if t<6.2 and s.nd is not None:pass
@@ -129,6 +129,20 @@ class Shot:
         if t<3.:E.weave('knit');return s.B(E,t-1.5)
         if t<6.2:E.weave('knit');return s.C(E,t-3.)
         return s.D(E,t-6.2)
+_wd=[]
+def wide(a):
+    """the planet picture on a sky twice as wide: the radial glow carries on past the edge of the picture"""
+    h,w=a.shape[:2]
+    if not _wd:
+        Y,X=np.mgrid[0:2*h,0:2*w].astype('f4');r=np.hypot((X+.5-w)/w*1.78,(Y+.5-h)/h)
+        x=np.minimum(np.arange(w)+.5,w-np.arange(w)-.5)/w*1.78;y=np.minimum(np.arange(h)+.5,h-np.arange(h)-.5)/h;m=np.minimum(x[None],y[:,None]);m=np.clip(m/.11,0,1);m=(m*m*(3-2*m)).astype('f4')[...,None]
+        b=np.minimum((r[h//2:h//2+h,w//2:w//2+w]*100).astype('i4'),140);_wd.extend([r,m,b])
+    r,m,b=_wd;c=[]
+    e=np.ones((h,w),bool);e[int(h*.12):int(h*.88),int(w*.12):int(w*.88)]=False
+    for k in range(46,103):q=a[e&(b==k)];c.append(np.median(q,0) if len(q)>40 else (c[-1] if c else np.array([30.,8,16])))
+    c=cv2.GaussianBlur(np.array(c,'f4'),(1,9),0);o=np.stack([np.interp(r,np.arange(46,103)/100.+.005,c[:,i]) for i in range(3)],-1).astype('f4')
+    s=o[h//2:h//2+h,w//2:w//2+w];s[:]=s*(1-m)+a.astype('f4')*m
+    return np.clip(o+np.random.default_rng(1).random(o.shape[:2])[...,None],0,255).astype('u1')
 _z='if(uP1.z>0.){m.emit=mix(m.emit,t.rgb*mix(1.,mix(.8,1.06,w.z),uP1.w),a*uP1.z);m.base*=1.-a*uP1.z;m.sheen*=1.-a*uP1.z;}'
 assert _z in MATS['tee'],'s10: tee print code changed'
 # as 'tee', but the print goes from a lit screen to ink on cloth as the camera leaves it
