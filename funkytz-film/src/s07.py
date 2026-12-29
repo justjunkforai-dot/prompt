@@ -58,7 +58,7 @@ class Shot:
         c1=foc+np.array([-.55+.35*t,-1.05,.62]);g1=foc+np.array([.05,.05,.05]);w=eio(pr(.92,1.35,t),2);c2=foc+np.array([-1.7,-2.0,1.75]);g2=foc+np.array([.25,.12,0]);c=mix(c1,c2,w);g=mix(g1,g2,w)
         kk=sum(math.exp(-(t-b_)*10) for b_ in(2.,2.5,3.,3.5) if t>=b_);v=eio(pr(1.75,2.25,t),2.6);H=mix(4.6,6.0,pr(2.,4.,t))-.12*kk+7.*ei(pr(3.72,4.,t),3);an=mix(-.55,.10,eio(pr(2.,3.9,t),1.3));c3=np.array([math.sin(an)*H*.34,-H*.42+.4*pr(2,4,t),H*.90]);c=mix(c,c3,v);g=mix(g,np.array([0,-.02,0]),v);d=np.linalg.norm(c-g)
         E.cam(c,g,up=(0,1,.0) if True else 0,fov=mix(34,40,v),focus=mix(np.linalg.norm(c-foc),d,v),ap=mix(.022,.02,v)*(1-.6*v),near=.05,far=60,roll=mix(-.12,.08,pr(0,1.8,t))*(1-v)+.10*math.sin(an*3)*v)
-        L=an*3.5+t*1.6;E.u.update(uFog=.05,uFog0=7.,uFogCol=tuple(np.array(WC)*.5),uKeyPos=(foc[0]*(1-v)+5.5*math.cos(L+1.8),4.0*math.sin(L*.8+1.4)+1,3.6),uKeyCol=(2.5,2.3,2.05),uAmb=.40,uSky=.6);E.keyc=tuple(foc*(1-v));E.keyr=mix(1.5,5.2,v);E.keysize=.5;E.skyr=E.keyr
+        L=an*3.5+t*1.6;E.u.update(uFog=mix(.55,.05,v),uFog0=mix(2.6,7.,v),uFogCol=tuple(np.array(WC)),uKeyPos=(foc[0]*(1-v)+5.5*math.cos(L+1.8),4.0*math.sin(L*.8+1.4)+1,3.6),uKeyCol=(2.5,2.3,2.05),uAmb=.40,uSky=.6);E.keyc=tuple(foc*(1-v));E.keyr=mix(1.5,5.2,v);E.keysize=.5;E.skyr=E.keyr
         E.draw(s.fl,'cloth2',uBase=WC,uRough=.95,uSheen=.10,uSpec=0.,uWeaveS=.62,uWeaveN=1.1)
         for th in(s.tu,s.tw,s.tp):
             if th.n:E.draw(th.mesh,'silk',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0))

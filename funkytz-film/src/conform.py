@@ -34,7 +34,7 @@ def frame(f,G):
         q=t-h
         if -.001<=q<.25:a=a+(255-a)*g*math.exp(-q*22)
     a=a*VG;r=np.random.default_rng(f);g=G[r.integers(len(G))];oy,ox=r.integers(0,200,2);g=g[oy:oy+H,ox:ox+W]
-    lum=a.mean(2,keepdims=True)/255.;fd=min(1.,max(0.,(70-t)/1.0),t/.6+.15);a=a+g[...,None]*(2.0+2.2*lum*(1-lum)*2)*fd
+    lum=a.mean(2,keepdims=True)/255.;fd=min(1.,max(0.,(70-t)/1.0),t/.6+.15);a=a+g[...,None]*(1.4+1.9*lum*(1-lum)*2)*fd
     if t>=69.3:a=a*max(0.,1-(t-69.3)/.5)
     return np.clip(a+.5,0,255).astype('u1')
 def seg(k,f0,f1,crf,o):

@@ -15,7 +15,7 @@ class Shot:
         n=len(s.st);from scipy.ndimage import gaussian_filter1d as gf;from scipy.spatial import cKDTree
         k=np.argsort(c[:,0]+.10*np.sin(np.arange(n)));s.st=s.st[k];c=c[k];s.c0=gf(c,7,axis=0,mode='nearest');s.c1=gf(c,55,axis=0,mode='nearest');_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
         s.A=Thread(E,n+4);s.B=Thread(E,len(s.un)+4,3,3);s.C=Thread(E,len(s.tg)+4,4,4);s.nd=needle.build(E);s.th=Tube(E,240,10)
-        nx,ny=170,110;X,Y,q=grid(nx,ny,2,2);s.X=np.sign(X)*np.abs(X)**1.5*16;s.Y=np.sign(Y)*np.abs(Y)**1.5*10;s.nx,s.ny=nx,ny;z=np.zeros((nx*ny,3));s.g=Mesh(E,z,z,q,dyn=True);s.uv=np.stack([s.X,s.Y],-1).reshape(-1,2)
+        nx,ny=170,110;X,Y,q=grid(nx,ny,2,2);s.X=np.sign(X)*np.abs(X)**1.5*20;s.Y=np.sign(Y)*np.abs(Y)**1.5*10;s.nx,s.ny=nx,ny;z=np.zeros((nx*ny,3));s.g=Mesh(E,z,z,q,dyn=True);s.uv=np.stack([s.X,s.Y],-1).reshape(-1,2)
         a=cv2.imread(S+'/assets/img/logo.webp',-1);up=cv2.imread(S+'/sr/out/logo.png');h,w=a.shape[:2]
         if up is None:up=cv2.resize(a[...,:3],None,fx=4,fy=4,interpolation=cv2.INTER_CUBIC)
         up=cv2.resize(up,(w*3,h*3),interpolation=cv2.INTER_AREA);al=cv2.GaussianBlur(cv2.resize(a[...,3],(w*3,h*3),interpolation=cv2.INTER_CUBIC),(0,0),1.6);al=np.clip((al.astype('f4')-110)/40,0,1)*255;E.tex('logo',np.dstack([up[:,:,::-1],al.astype('u1')]),wrap=False);s.la=h/w
@@ -40,7 +40,7 @@ class Shot:
         kk=(math.exp(-(t-2.)*8) if t>2. else 0)+(math.exp(-t*7)*1.2 if t<1 else 0);H=5.95+.55*math.exp(-max(0,t-2.)*.9)-.05*max(0,t-2)-.16*kk*(t>1);an=mix(-.30,.0,eo(pr(1.2,4.5,t),2))+.05*math.sin(max(0,t-2)*.5)
         c1=foc+np.array([-.95+.35*t,-1.15,.62+.22*t]);g1=foc+np.array([.12,.10,.10]);c2=np.array([math.sin(an)*H,-.22-H*.20+.0,H*.96]);c=mix(c1,c2,v);g=mix(g1,np.array([0,-.20,0]),v);d=np.linalg.norm(c-g);sh_=.02*kk;c=c+np.array([math.sin(t*88),math.cos(t*79),0])*sh_
         E.cam(c,g,fov=mix(38,37,v),focus=mix(np.linalg.norm(c-foc),d-.05,v),ap=.024*(1-.55*v),near=.05,far=60,roll=mix(-.20,0,v)+.02*math.sin(t*.8))
-        L=mix(-.6,1.5,pr(1.8,7.2,t));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=tuple(np.array([2.35,2.25,2.05])*mix(1.,.0,ss(6.9,7.75,t))),uAmb=.44*(1-ss(6.7,7.7,t)),uSky=.6,uFog=.03,uFog0=8.,uFogCol=tuple(np.array(OR)*.4*(1-ss(6.7,7.7,t))));E.keyc=tuple(foc*(1-v)+np.array([0,-.2,0])*v);E.keyr=mix(1.6,4.3,v);E.keysize=.55;E.skyr=E.keyr
+        L=mix(-.6,1.5,pr(1.8,7.2,t));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=tuple(np.array([2.35,2.25,2.05])*mix(1.,.0,ss(6.9,7.75,t))),uAmb=.44*(1-ss(6.7,7.7,t)),uSky=.6,uFog=mix(.55,.03,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(OR)*.5*(1-ss(6.7,7.7,t))));E.keyc=tuple(foc*(1-v)+np.array([0,-.2,0])*v);E.keyr=mix(1.6,4.3,v);E.keysize=.55;E.skyr=E.keyr
         E.draw(s.g,'cloth2',uBase=OR,uRough=.95,uSheen=.08,uSpec=0.,uWeaveS=.62,uWeaveN=1.1)
         dim=1-ss(6.9,7.75,t)
         for th in(s.B,s.A,s.C):

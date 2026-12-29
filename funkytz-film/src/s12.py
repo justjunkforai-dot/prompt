@@ -97,7 +97,7 @@ class Shot:
         if E.si==0:s.ct.set(s.cap,np.tile(np.array((.012,.010,.010)),(len(s.cap),1)),.0165,np.clip((pr(.95,1.62,E.ft-4.)*len(s.cap)*1.02-np.arange(len(s.cap)))/3.,0,1),np.full(len(s.cap),.006))
         at=lambda C:np.array([np.interp(h,np.arange(len(C)),C[:,0]),np.interp(h,np.arange(len(C)),C[:,1]),0.]);foc=mix(at(s.R.c0),at(s.R.c1),.75);v=eio(pr(.55,1.35,t),2.2);kk=math.exp(-(t-1.5)*9) if t>1.5 else 0;H=mix(7.7,7.0,pr(1.3,2.,t))-.15*kk;c=mix(foc+np.array([-.75+.5*t,-1.25,.85]),np.array([.5-.8*pr(.9,2.,t),-.95-H*.30,H*.92]),v);g=mix(foc+np.array([.05,.06,.05]),np.array([0,-.78,0]),v);d=np.linalg.norm(c-g);fin=ei(pr(1.80,2.,t),3);c=c+np.array([0,0,-3.2])*fin
         E.cam(c,g,up=(0,1,0),fov=mix(36,40,v),focus=mix(np.linalg.norm(c-foc),d,v),ap=.022*(1-.6*v),near=.05,far=60,roll=mix(-.18,.05,v)+.05*math.sin(t*2))
-        L=t*2.2;E.u.update(uFog=.04,uFog0=8.,uFogCol=tuple(np.array(CREAM)*.5),uKeyPos=(foc[0]*(1-v)-4.5*math.cos(L*.6),3.5+1.5*math.sin(L),4.0),uKeyCol=(2.3,2.2,2.05),uAmb=.42,uSky=.6);E.keyc=tuple(foc*(1-v)+np.array([0,-.4,0])*v);E.keyr=mix(1.6,4.2,v);E.keysize=.5;E.skyr=E.keyr
+        L=t*2.2;E.u.update(uFog=mix(.55,.04,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(CREAM)*.6),uKeyPos=(foc[0]*(1-v)-4.5*math.cos(L*.6),3.5+1.5*math.sin(L),4.0),uKeyCol=(2.3,2.2,2.05),uAmb=.42,uSky=.6);E.keyc=tuple(foc*(1-v)+np.array([0,-.4,0])*v);E.keyr=mix(1.6,4.2,v);E.keysize=.5;E.skyr=E.keyr
         E.draw(s.fl,'cloth2',uBase=(.60,.55,.45),uRough=.95,uSheen=.10,uSpec=0.,uWeaveS=.62,uWeaveN=1.1);s.R.draw(E,f,.8)
         if s.ct.n and t>.94:E.draw(s.ct.mesh,'silk',inst=s.ct.buf,ninst=s.ct.n,uSpec=.3,uP0=(1.,0,0,0))
         if t<1.7:
