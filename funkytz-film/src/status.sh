@@ -1,0 +1,3 @@
+#!/bin/bash
+S=/tmp/claude-0/s/605899061506/scratchpad; date -u +%H:%M:%S; uptime -p; pgrep -f 'render\.py' >/dev/null && echo RENDERING || echo "NOT RENDERING"
+a=0; for x in s01:240 s02:360 s03:240 s04:240 s05:240 s06:240 s07:480 s08:240 s09:480 s12:480 s10:480 s11:720; do n=${x%:*}; t=${x#*:}; m=$(ls $S/final60/$n 2>/dev/null | grep -c '^....\.png$'); l=$(ls $S/final/$n 2>/dev/null | grep -c '^....\.png$'); [ $m -lt $l ] && m=$l; a=$((a+m)); printf "%s %s/%s  " $n $m $t; done; echo; echo "60fps frames $a / 4440"; echo "last 5 min $(find $S/final $S/final60 $S/feed60 -name '*.png' -mmin -5 2>/dev/null | wc -l)"

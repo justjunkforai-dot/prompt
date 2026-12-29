@@ -98,7 +98,7 @@ class Shot:
             if q0<=0:continue
             u=pr(0,.13,q0);v=u**1.5;st=.10*math.exp(-max(0,q0-.13)*16)*math.cos(max(0,q0-.13)*48) if u>=1 else 0;j=(hash1(i*3.7+len(wd)*1.3)-.5)
             pz=mix(np.array([cx*hs+j*.40,.26+.2*j,.27]),np.array([cx*hs,cy*hs*1.15+j*.022,.004*i]),v);S0=hs*mix(1.55,1.,v)*(1+st)
-            E.draw(s.cq,'stkm',ry(a*.75)@tr(0,-.452,.46)@tr(*pz)@rz(j*.22+(1-v)*1.1*(1 if i%2 else -1))@rx(.7*(1-v))@sc(S0*wa,S0*ha*1.18,S0),deform=CURL,tex=n,blend=True,cast=True,uBend=(mix(1.7,.10+.05*j,u**2),1 if j>0 else -1,0,0),uSpec=1.2,uRough=.28)
+            E.draw(s.cq,'stkm',ry(a*.75)@tr(0,-.452+(.030 if wd in('YOUR','WHERE') else 0.),.46)@tr(*pz)@rz(j*.22+(1-v)*1.1*(1 if i%2 else -1))@rx(.7*(1-v))@sc(S0*wa,S0*ha*1.18,S0),deform=CURL,tex=n,blend=True,cast=True,uBend=(mix(1.7,.10+.05*j,u**2),1 if j>0 else -1,0,0),uSpec=1.2,uRough=.28)
         return tuple(np.array(bg)*.9)
     def emb(s,E,t):  # 0..2
         E.defaults();E.weave('canvas');n=len(s.R.st);hd=lambda x:float(np.interp(x,[0,.35,1.0,1.5],[n*.10,n*.22,n*.62,n]));h=hd(t);f=hd(E.ft-4.)
