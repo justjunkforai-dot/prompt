@@ -21,6 +21,7 @@ class Shot:
         up=cv2.resize(up,(w*3,h*3),interpolation=cv2.INTER_AREA);al=cv2.GaussianBlur(cv2.resize(a[...,3],(w*3,h*3),interpolation=cv2.INTER_CUBIC),(0,0),1.6);al=np.clip((al.astype('f4')-110)/40,0,1)*255;E.tex('logo',np.dstack([up[:,:,::-1],al.astype('u1')]),wrap=False);s.la=h/w
         # raised badge: stacked cut-outs give it a real edge
         s.card=quad(E);rng=np.random.default_rng(3);s.lint=[(rng.normal(size=3)*np.array([1,.6,.5]),rng.uniform(.004,.012)) for _ in range(90)]
+    def n(s,t):return 30 if t<6.45 else 64 if t<6.86 else 42 if t<7.34 else 72 if t<7.58 else 16
     def head(s,t):n=len(s.st);return float(np.interp(t,[.05,.5,1.0,1.95],[0,n*.13,n*.36,n+2]))
     def hgt(s,X,Y,t):
         H=np.zeros_like(X)
@@ -32,6 +33,18 @@ class Shot:
         H=s.hgt(s.X,s.Y,t)
         # seams pull the cloth in a little
         nx=-np.gradient(H,axis=1)/np.gradient(s.X,axis=1);ny=-np.gradient(H,axis=0)/np.gradient(s.Y,axis=0);l=1/np.sqrt(nx*nx+ny*ny+1);s.g.update(np.stack([s.X,s.Y,H],-1).reshape(-1,3),np.stack([nx*l,ny*l,l],-1).reshape(-1,3),uv=s.uv)
+    # ---------- the loop: after the needle has come to rest the lens falls through its eye, back to the first frame of the film
+    TS,TE=6.42,7.50;F1=42.;DC=4.
+    EYE=np.array([1.43+.798*math.cos(.10),-1.74+.798*math.sin(.10),.07])
+    def dive(s,t,c,g,fov,foc,ap):
+        Q=s.EYE;c0=c-Q;d0=np.linalg.norm(c0);dir0=c0/d0;u=pr(s.TS,s.TE,t);w=u**2.2;D1=.11;v=D1*math.log(d0/D1)*2.2/(s.TE-s.TS);T2=8.-s.TE;ZF=v*T2/1.6-D1
+        ant=.26*math.sin(math.pi*pr(5.75,6.74,t))**2   # a breath back before the fall
+        if t<s.TE:
+            d=(d0+ant)*math.exp(math.log(D1/d0)*w);a=eio(pr(6.52,7.40,t),1.9);dr=nz(dir0*(1-a)+np.array([0,0,1.])*a+np.array([-.62,-.50,0])*math.sin(math.pi*pr(6.52,7.44,t))**1.5)
+        else:d=D1-(D1+ZF)*(1-(1-(t-s.TE)/T2)**1.6);dr=np.array([0,0,1.])
+        P=Q+dr*d;k=eio(pr(6.48,7.06,t),2.2);f=nz(nz(g-c)*(1-k)-dr*k);ro=.42*math.sin(math.pi*pr(6.52,7.46,t))**1.3-.10*ss(6.95,7.5,t);fv=mix(fov,s.F1,ss(7.1,7.62,t))+11*math.sin(math.pi*pr(6.6,7.62,t))**2
+        near=.05 if d>1.2 else max(.0025,.05*max(d,0)/1.2);fd=mix(foc,max(d,.02),ss(6.45,6.9,t));A=mix(ap,.026*max(d,0.),ss(6.45,7.0,t))*ss(.10,.95,d) if t<s.TE else .0
+        s.zf=ZF;s.dr=dr;return P,P+f,float(fv),float(fd),float(A),near,ro,d
     def __call__(s,E,t):
         E.defaults();ft=E.ft;h=s.head(t);n=len(s.st)
         if E.si==0:
@@ -39,16 +52,27 @@ class Shot:
         at=lambda C:np.array([np.interp(h,np.arange(n),C[:,0]),np.interp(h,np.arange(n),C[:,1]),0.]);foc=mix(at(s.c0),at(s.c1),.85);v=eio(pr(1.05,2.0,t),2.3)
         kk=(math.exp(-(t-2.)*8) if t>2. else 0)+(math.exp(-t*7)*1.2 if t<1 else 0);H=5.95+.55*math.exp(-max(0,t-2.)*.9)-.05*max(0,t-2)-.16*kk*(t>1);an=mix(-.30,.0,eo(pr(1.2,4.5,t),2))+.05*math.sin(max(0,t-2)*.5)
         c1=foc+np.array([-.95+.35*t,-1.15,.62+.22*t]);g1=foc+np.array([.12,.10,.10]);c2=np.array([math.sin(an)*H,-.22-H*.20+.0,H*.96]);c=mix(c1,c2,v);g=mix(g1,np.array([0,-.20,0]),v);d=np.linalg.norm(c-g);sh_=.02*kk;c=c+np.array([math.sin(t*88),math.cos(t*79),0])*sh_
-        E.cam(c,g,fov=mix(38,37,v),focus=mix(np.linalg.norm(c-foc),d-.05,v),ap=.024*(1-.55*v),near=.05,far=60,roll=mix(-.20,0,v)+.02*math.sin(t*.8))
-        L=mix(-.6,1.5,pr(1.8,7.2,t));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=tuple(np.array([2.35,2.25,2.05])*mix(1.,.0,ss(6.9,7.75,t))),uAmb=.44*(1-ss(6.7,7.7,t)),uSky=.6,uFog=mix(.55,.03,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(OR)*.5*(1-ss(6.7,7.7,t))));E.keyc=tuple(foc*(1-v)+np.array([0,-.2,0])*v);E.keyr=mix(1.6,4.3,v);E.keysize=.55;E.skyr=E.keyr
-        E.draw(s.g,'cloth2',uBase=OR,uRough=.95,uSheen=.08,uSpec=0.,uWeaveS=.62,uWeaveN=1.1)
-        dim=1-ss(6.9,7.75,t)
+        fall=t>5.75;dd=9.
+        if fall:
+            P,g,fv,fd,A,ne,ro,dd=s.dive(t,c,g,37.,d-.05,.024*.45);E.cam(P,g,fov=fv,focus=fd,ap=A,near=ne,far=60,roll=ro+.02*math.sin(t*.8)*(1-ss(6.4,7.3,t)));c=P
+        else:E.cam(c,g,fov=mix(38,37,v),focus=mix(np.linalg.norm(c-foc),d-.05,v),ap=.024*(1-.55*v),near=.05,far=60,roll=mix(-.20,0,v)+.02*math.sin(t*.8))
+        L=mix(-.6,1.5,pr(1.8,7.2,t));E.u.update(uKeyPos=(foc[0]*(1-v)+5.2*math.sin(L*1.6-.9),3.4,4.3),uKeyCol=(2.35,2.25,2.05),uAmb=.44,uSky=.6,uFog=mix(.55,.03,v),uFog0=mix(2.6,8.,v),uFogCol=tuple(np.array(OR)*.5));E.keyc=tuple(foc*(1-v)+np.array([0,-.2,0])*v);E.keyr=mix(1.6,4.3,v);E.keysize=.55;E.skyr=E.keyr
+        G=dict(uBase=OR,uRough=.95,uSheen=.08,uSpec=0.,uWeaveS=.62,uWeaveN=1.1);dim=1.
+        if fall:
+            k=ss(3.2,.8,dd);E.keyc=tuple(np.array([0,-.2,0])*(1-k)+s.EYE*k);E.keyr=E.skyr=float(np.clip(dd*1.15,.35,4.3)) if dd<3.7 else 4.3;E.keysize=.55
+            x=np.array([math.cos(.10),math.sin(.10),0]);MN=needle.place(s.EYE-x*1.748,s.EYE+x*.152)@sc(1,1.7,1.7)
+            if dd>0.:E.draw(s.g,'cloth3',uNI=np.linalg.inv(MN),**G)
+            # the first second of the film waits behind the eye, running backwards to its first frame
+            if E.si==0:
+                i=int(cl(240-int(ft*30+1e-3),1,34));a=cv2.imread(f'{S}/final/s01/{i:04d}.png')[:,:,::-1];b=np.empty(a.shape[:2]+(4,),'u1');b[...,:3]=a;b[...,3]=255;E.tex('S1in',b,wrap=False)
+            hh=2*math.tan(math.radians(s.F1)/2)*s.DC;E.draw(s.card,'port',tr(*(s.EYE-s.dr*(s.zf+s.DC)))@rz(.10)@sc(6*hh*16/9,6*hh,1),tex='S1in',cast=False,uSpec=0.,uFog=0.)
+        else:E.draw(s.g,'cloth2',**G)
         for th in(s.B,s.A,s.C):
             if th.n:E.draw(th.mesh,'silk',inst=th.buf,ninst=th.n,uSpec=.3,uP0=(1.,0,0,0))
         # badge
         if t>1.72:
             u=pr(1.72,2.,t);z=mix(4.2,.02,ei(u,2.4));sq=.05*math.exp(-(t-2)*9)*math.cos((t-2)*38) if t>2 else 0;W=3.25*(1+sq);M=tr(0,.62,z)@rz(mix(.5,.0,eo(u,2))+.0)@rx(mix(-.7,0,u))
-            for i in range(7):E.draw(s.card,'patch',M@tr(0,0,.010*i)@sc(W,W*s.la,1),tex='logo',cut=.5,uP0=(1. if i==6 else 0.,0,0,0),uSpec=.8,uRough=.42,cast=i in(0,6))
+            for i in range(7):E.draw(s.card,'patch',M@tr(0,0,.010*i)@sc(W,W*s.la,1),tex='logo',cut=.5,uP0=(1. if i==6 else 0.,0,0,0),uP1=(mix(-.5,1.9,pr(5.30,6.15,t)),1. if 5.3<t<6.15 else 0.,0,0),uSpec=.8,uRough=.42,cast=i in(0,6))
         # needle and thread
         T1=1.96
         if t<2.4:
@@ -63,6 +87,15 @@ class Shot:
                     for t0,du,hh in((0,.20,.34),(.20,.12,.11),(.32,.07,.03)):
                         if t0<=b<t0+du:x=(b-t0)/du;bz=4*hh*x*(1-x)
                 ang=mix(1.5,.0,eo(pr(4.62,5.3,t),1.6));ctr=np.array([1.25+.18*eo(pr(4.93,5.6,t),2),-1.74,.07+4.*(1-f*f)*(b<0)+bz]);dr=np.array([math.cos(.10+ang*.8),math.sin(.10+ang*.8),.55*(1-f)+.35*bz]);dr=nz(dr);E.draw(s.nd,'steel',needle.place(ctr-dr*.95,ctr+dr*.95)@sc(1,1.7,1.7),uBase=(.85,.85,.87),uRough=.18,uMetal=1.,ENV='dark',uAmb=1.5*dim+.02)
+        if 5.28<t<6.75:
+            x=np.array([math.cos(.10),math.sin(.10),0]);q=eio(pr(5.38,5.97,t),1.7);R=nz(np.cross(nz(g-c),(0,1,0)));U_=np.cross(R,nz(g-c));B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-nz(g-c)
+            if t<6.02:a_=math.sin(math.pi*pr(5.32,6.02,t))**.7;E.draw(s.card,'star',tr(*(s.EYE+x*(-1.70+1.83*q)+[0,0,.075]))@B@sc(.62*a_+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.93,.82])*1.5*a_))
+            if t>5.93:b_=pr(5.93,6.0,t)*math.exp(-max(0,t-6.0)*6.5);E.draw(s.card,'star',tr(*(s.EYE+x*.13+[0,0,.08]))@B@rz(.5*(t-5.9))@sc(1.75*b_**.6+.01),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([1.,.95,.88])*3.*b_))
+        if 6.5<t<7.46:
+            f_=nz(g-c);R=nz(np.cross(f_,(0,1,0)));U_=np.cross(R,f_);B=np.eye(4);B[:3,0]=R;B[:3,1]=U_;B[:3,2]=-f_;al=math.sin(math.pi*pr(6.5,7.46,t))
+            for i,(v_,z) in enumerate(s.lint):
+                p=s.EYE+np.array([v_[0]*.55-.35*(i%3),v_[1]*.8-.25*(i%3),.10+abs(v_[2])*3.2*(i/90.)**1.2]);
+                if np.dot(p-c,f_)>.12:E.draw(s.card,'mote',tr(*p)@B@sc(z*1.5),blend=True,add=True,cast=False,uSpec=0.,uEmit=tuple(np.array([.9,.62,.4])*.55*al))
         s.th.set(pts,.0112);E.draw(s.th,'thread',uBase=(.70,.625,.48),uRough=.7,uSheen=.3,uP0=(3,30.,900,0))
         if 1.98<t<4.4:
             for i,(v_,z) in enumerate(s.lint):
@@ -71,7 +104,11 @@ class Shot:
         return tuple(np.array(OR)*.5*dim)
 import s01
 MATS['cloth2']=MATS['weave'].replace('*X.r','').replace('mix(1.,w.z,.85)','mix(1.,w.z,.75)')
-MATS['patch']='''void mat_(inout Mat m){vec4 t=texture(uTex,U);if(t.a<.5)discard;vec3 c=t.rgb;float e=1.-uP0.x;m.base=mix(c*.62,vec3(.004,.20,.23),e);float st=vn(U*vec2(900.,300.));m.base*=.94+.12*st;m.n=normalize(m.n+vec3((st-.5)*.10,(vn(U*vec2(700.,400.)+9.)-.5)*.10,0.)*uP0.x);m.sheen=.05;}'''
+MATS['patch']='''void mat_(inout Mat m){vec4 t=texture(uTex,U);if(t.a<.5)discard;vec3 c=t.rgb;float e=1.-uP0.x;m.base=mix(c*.62,vec3(.004,.20,.23),e);float st=vn(U*vec2(900.,300.));m.base*=.94+.12*st;m.n=normalize(m.n+vec3((st-.5)*.10,(vn(U*vec2(700.,400.)+9.)-.5)*.10,0.)*uP0.x);m.sheen=.05;float bd=U.x+(1.-U.y)*.25-uP1.x;m.emit+=uP0.x*uP1.y*c*vec3(1.,.97,.9)*.55*exp(-bd*bd*90.);}'''
+EYT='''vec3 cN=(uNI*vec4(uCam,1.)).xyz,pN=(uNI*vec4(P,1.)).xyz;'''
+MATS['cloth3']='uniform mat4 uNI;'+MATS['cloth2'].replace('void mat_(inout Mat m){','void mat_(inout Mat m){'+EYT+'if(cN.z<=0.)discard;vec3 hN=cN+(pN-cN)*(cN.z/(cN.z-pN.z));if(length(vec2(hN.x-clamp(hN.x,%.3f,%.3f),hN.y))<%.4f)discard;'%(needle.HX0,needle.HX1,needle.HR+.012),1)
+MATS['port']='void mat_(inout Mat m){vec2 q=(U-.5)*6.,o=max(abs(q)-.5,0.);vec3 c=texture(uTex,clamp(q+.5,.0005,.9995)).rgb;c=mix(c,.76-.24*log(max(1.-(c-.76)/.24,.02)),step(.76,c));m.base=vec3(0);m.ao=0.;m.sheen=0.;m.emit=c*exp(-dot(o,o)*7.);}'
+MATS['star']='void mat_(inout Mat m){vec2 q=(U-.5)*2.;float r=length(q);float s=exp(-abs(q.y)*46.)*exp(-abs(q.x)*3.6)+.7*exp(-abs(q.x)*46.)*exp(-abs(q.y)*5.5)+.9*exp(-r*r*140.)+.10*exp(-r*7.);m.base=vec3(0);m.a=1.;m.ao=0.;m.sheen=0.;m.emit=uEmit*s*smoothstep(1.,.6,r);}'
 def post(a,t):
-    a=srgb(tone(bloom(a,.05,.85),.76));k=1-ss(7.35,7.95,t);fl=math.exp(-t*16)*.55 if t<.4 else 0
-    return a*k+fl*np.array([1.,.93,.82])
+    a=srgb(tone(bloom(a,.05*(1-ss(7.5,7.7,t)),.85),.76));fl=math.exp(-t*16)*.55 if t<.4 else 0
+    return a+fl*np.array([1.,.93,.82])

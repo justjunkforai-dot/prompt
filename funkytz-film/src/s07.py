@@ -40,7 +40,7 @@ class Shot:
         X,Y,q=grid(70,60,1,1);s.wq=Mesh(E,np.stack([X,Y,0*X],-1).reshape(-1,3),np.tile([0,0,1.],(X.size,1)),q,np.stack([X+.5,.5-Y],-1).reshape(-1,2));s.q=quad(E)
         s.words=[text3d(E,'anton',t,1.,.16,.022,track=.02) for t in('HONOUR','NEVER','RETREATS')]
         rng=np.random.default_rng(8);s.em=[(rng.uniform(-1,1),rng.uniform(0,1),rng.uniform(-1,1),rng.uniform(.4,1),rng.uniform(.5,1.6)) for _ in range(170)]
-        s.tee=garment(E,'tee-m');printtex(E,'gold')
+        s.tee=garment(E,'tee-m');printtex(E,'gold');import polish;polish.goldfix(E)
     # ----- embroidery
     def head(s,t):  # stitches completed
         n=len(s.st);return float(keys(t,[(0,0),(.95,95),(1.05,110),(2.,n)],lambda u:u)) if t<2 else n
@@ -89,9 +89,9 @@ class Shot:
         return (.010,.004,.001)
     def back(s,E,t):  # t 0..2 : it was a print all along
         E.defaults();E.env('hot');E.weave('knit');kk=sum(math.exp(-(t-b)*8) for b in(0,.5,1.,1.5) if t>=b);z=expo(t/1.1);yc=-.315;a=mix(0,.30,z)*math.sin(t*1.7+.2)
-        e=np.array([.10*math.sin(t*1.3)*z,mix(-.305,-.33,z),mix(.50,1.16,z)-.04*kk+.10]);g=np.array([0,mix(-.305,-.345,z),.10]);d=ei(pr(1.72,2.,t),3);e=mix(e,np.array([.02,-.60,.20]),d);E.cam(e,g+np.array([0,-.22,0])*d,fov=36,focus=max(.1,np.linalg.norm(e-g)-.03),ap=.012*z*(1-d),near=.02,far=30,roll=.06*math.sin(t*2)*z+.5*d)
-        E.under=sky(E,'fire',FIRE,t+2,A=(kk*.6,1.,0,0));E.u.update(uKeyPos=(1.9,1.4,1.6),uKeyCol=(2.4,1.5,.8),uAmb=.55,uSky=.5,uRim=(3.2,1.3,.35),uRimDir=(-.6,.5,-.6));E.keyc=(0,-.34,0);E.keyr=.95;E.keysize=.4
-        nm,ar=printtex(E,'gold');cu=s.tee.curve(t);E.draw(s.tee,'tee',tr(0,.0,0)@ry(math.pi+a)@tr(0,0,0),deform=TWIST,tex=nm,uMode=tuple(c*.8 for c in cu),uBend=(.10*math.sin(t*3),0,0,0),uBase=(.013,.0115,.011),uRough=.9,uSheen=.10,uWeaveS=9.,uWeaveN=.5,uSide=0.,uPrint=(0,-.315,.40,.40*ar),uP0=(1,.5,.55+.9*kk,0))
+        e=np.array([.10*math.sin(t*1.3)*z,mix(-.305,-.34,z),mix(.50,1.30,z)-.04*kk+.10]);g=np.array([0,mix(-.305,-.372,z),.10]);d=ei(pr(1.72,2.,t),3);e=mix(e,np.array([.02,-.60,.20]),d);E.cam(e,g+np.array([0,-.22,0])*d,fov=36,focus=max(.1,np.linalg.norm(e-g)-.03),ap=.012*z*(1-d),near=.02,far=30,roll=.06*math.sin(t*2)*z+.5*d)
+        E.under=sky(E,'fire',FIRE,t+2,A=(kk*.6,1.,0,0));E.u.update(uKeyPos=(1.9,1.4,1.6),uKeyCol=(2.4,1.5,.8),uAmb=.55,uSky=.5,uRim=(2.6,1.05,.30),uRimDir=(-.6,.5,-.6));E.keyc=(0,-.34,0);E.keyr=.95;E.keysize=.4
+        nm,ar=printtex(E,'gold');cu=s.tee.curve(t);E.draw(s.tee,'tee',tr(0,.0,0)@ry(math.pi+a)@tr(0,0,0),deform=TWIST,tex=nm,uMode=tuple(c*.8 for c in cu),uBend=(.10*math.sin(t*3),0,0,0),uBase=(.013,.0115,.011),uRough=.9,uSheen=.10,uWeaveS=9.,uWeaveN=.5,uSide=0.,uPrint=(0,-.310,.36,.36*ar),uP0=(1,.5,.55+.9*kk,0))
         s.embers(E,t+5,(0,-.35,0),.0026,.95,.75,.75,1.8*ss(0,.4,t));return (.010,.004,.001)
     def __call__(s,E,t):
         if t<4:return s.emb(E,t)

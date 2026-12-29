@@ -101,6 +101,11 @@ put('whoosh1',49.95,-6,rate=.9,rev=-14,dk=2);put('riser2',50.,-15,rate=2.,rev=-1
 put('embro1',50.02,-5.5,a=.33,b=2.0,rate=1.0,pan=.1,fo=.25,rev=-22);put('sew1',50.02,-18,a=3.,b=4.6,fo=.3,pan=-.2);put('pull2',50.95,-12,rev=-14,rate=.9);put('shing1',51.55,-15,rate=1.1,rev=-5);put('embro2',50.95,-15,a=.4,b=1.2,rate=1.4,pan=.4);put('whoosh4',51.96,-8,rev=-16)
 for i,h in enumerate((52.,52.5,53.,53.5)):put(SL(i),h,-3.5,rate=.9+.04*i,rev=-18,dk=4.5);put(W(i),h+.08,-7,pan=(-.7,.7)[i%2],rate=1.1,rev=-18);put('slap2',h+.22,-14,pan=.1,rate=.9)
 put('hang2',53.55,-22,a=.55,b=1.3,hp=700)
+# die-cut letters slap on one by one; varsity patches land soft
+k_=0
+for h,n_ in((46.,4),(47.,8),(48.,5),(48.5,2),(49.,5),(49.25,5)):
+    for j in range(n_):put(SP(k_),h+.03*j+.012,-14.5-.25*j,pan=-.55+1.1*j/max(1,n_-1),rate=rng.uniform(1.12,1.5),rev=-22,hp=300);k_+=1
+for i,h in enumerate((52.,52.5,53.,53.5)):put(SL(i+2),h+.01,-9,rate=.62+.05*i,lp=420,rev=-20);put('punch2',h+.02,-17,rate=.7,lp=1400,pan=(-.25,.25)[i%2])
 # --- S10 the zoom out (54-62)
 for i,h in enumerate((54.,55.5,57.)):put(c('riser',1+i%2),h+.02,-17,rate=2.4,rev=-16);put(W(i),h+.12,-5,rate=.95-.12*i,rev=-12,dk=3);put(SL(i),h,-6,rate=.85-.06*i,rev=-14,dk=3);put('sub2',h,-10+i,rate=1.2-.15*i)
 for i,h in enumerate((57.7,58.2,58.7,59.2)):put(W(i),h,-14,pan=(-.8,.8)[i%2],rate=.7,rev=-9)
@@ -111,6 +116,10 @@ put('punch1',62.,-1,rev=-10,dk=6);put('punch2',62.,-3,rate=.7,rev=-10);put(SL(0)
 put('embro1',62.06,-5,a=.33,b=2.35,rate=1.12,pan=0.,fo=.1,rev=-20);put('sew1',62.06,-15,a=3.2,b=5.1,rate=1.0,fo=.1);put('pull2',63.2,-14,rev=-12);put('whoosh2',63.86,-6,rate=1.0,rev=-14);put('pull1',63.97,-13,rate=1.4,rev=-12)
 put('sub1',64.,-1.5,rev=-16,dk=7);put(SL(1),64.,-1,rate=.75,rev=-10);put(SL(3),64.,-3,rate=.95,rev=-12);put('slap1',64.,-4,rate=.7,rev=-10);put('shing2',64.03,-13,rate=.7,rev=0);put('shout2',64.,-7,rate=.92,rev=-6)
 put('embro2',64.5,-15,a=.4,b=1.45,rate=1.25,fo=.15,rev=-18);put('snip1',66.62,-2.5,rev=-4,dk=2);put('pull2',66.8,-17,rate=.8,rev=-8);put('ting2',66.94,-6,rev=-3)
+# the loop: glint runs up the needle, star on the beat, one breath, then the fall through the eye on 69.5
+put('shing2',67.62,-17,rate=1.55,pan=.35,rev=-4,hp=1800);put('ting1',68.,-5,rate=1.35,pan=.55,rev=-2,a=.6);put('ting2',68.0,-9,rate=1.9,pan=.5,rev=-1)
+put('riser1',69.5,-3.5,rate=2.0,rev=-14);put('riser2',69.5,-11,rate=1.35,rev=-14,hp=700);put('whoosh2',68.66,-5.5,rate=.95,pan=-.45,rev=-14);put('whoosh4',69.06,-7,rate=.9,pan=.35,rev=-12,dk=2);put('whoosh1',69.46,-2.5,rate=.95,rev=-10,dk=3)
+put('shing1',69.5,-8,rate=.72,rev=0,hp=500);put('sub2',69.5,-6,rate=.75,rev=-14,lp=140,fo=.4)
 sf.write('sfx_dry.wav',dry,SR,subtype='FLOAT')
 # --- music edit (120 BPM, joins on downbeats)
 m1,_=sf.read('m1.wav');b1,_=sf.read('w/b1.wav');b2,_=sf.read('w/b2.wav');mus=np.zeros((N+SR,2))
@@ -119,8 +128,12 @@ def seg(x,a,b,t,g=0.,fi=.004,fo=.012,hp=None):
     if hp:y=sosfilt(butter(2,hp,'high',fs=SR,output='sos'),y,axis=0)
     f=int(fi*SR);y[:f]*=np.linspace(0,1,f)[:,None];f=int(fo*SR);y[-f:]*=np.linspace(1,0,f)[:,None];j=int(round(t0*SR));k=max(0,-j);j=max(0,j);y=y[k:][:len(mus)-j];mus[j:j+len(y)]+=y*10**(g/20)
 rb=lambda x:20*np.log10(np.sqrt((x**2).mean()));gb=rb(m1[16*SR:32*SR])-rb(b2[0:8*SR]);gb1=rb(m1[16*SR:32*SR])-rb(b1[0:8*SR]);print('breakdown trim',round(gb,1),round(gb1,1))
-seg(m1,6,16,0,1.5,fi=1.2);seg(m1,16,32,10);seg(b2,0,11.5,26,gb-.3,fo=.02);seg(m1,40,48,38);seg(m1,32,40,46);seg(b1,0,8,46,gb1-9,hp=180);seg(m1,48,56,54);seg(b1,4,5.75,62,gb1-2.5,fo=.03);seg(m1,56,63.4,64,.5,fo=1.5)
-mus=mus[:N].astype('f4');duck=np.convolve(duck,np.ones(96)/96,'same');mus*=10**(-duck/20)[:,None]
+seg(m1,6,16,0,1.5,fi=1.2);seg(m1,16,32,10);seg(b2,0,11.5,26,gb-.3,fo=.02);seg(m1,40,48,38);seg(m1,32,40,46);seg(b1,0,8,46,gb1-9,hp=180);seg(m1,48,56,54);seg(b1,4,5.75,62,gb1-2.5,fo=.03);seg(m1,56,61.52,64,.5,fo=.03)
+mus=mus[:N].astype('f4')
+# the music is sucked into the eye: closes down to a rumble over the last beat, then stops dead
+i0,i1=int(68.9*SR),int(69.52*SR);q_=mus[i0:i1];k_=np.linspace(0,1,i1-i0)[:,None]
+for f_,a_,b_ in((2600,.0,.45),(700,.4,.85)):y_=sosfilt(butter(2,f_,'low',fs=SR,output='sos'),mus[i0-SR//2:i1],axis=0)[SR//2:];w_=np.clip((k_-a_)/(b_-a_),0,1);q_=q_*(1-w_)+y_*w_
+mus[i0:i1]=q_.astype('f4');duck=np.convolve(duck,np.ones(96)/96,'same');mus*=10**(-duck/20)[:,None]
 lo=Pedalboard([HighpassFilter(28),LowShelfFilter(90,.8),HighShelfFilter(9000,1.)])
 mus=lo(mus,SR)
 room=Pedalboard([HighpassFilter(180),Reverb(room_size=.82,damping=.45,wet_level=1.,dry_level=0.,width=1.)])(wet,SR)
@@ -142,6 +155,6 @@ def limit(x,th):
     gr=np.minimum(1,th/(p+1e-9));gr=minimum_filter1d(gr,241);gr=uniform_filter1d(gr,241);r=np.empty_like(gr);v=1.;a=np.exp(-1/(.06*SR))
     for i in range(len(gr)):v=min(gr[i],1-(1-v)*a);r[i]=v
     return x*uniform_filter1d(r,97)[:,None]
-y=limit(mixd*10**(g/20),10**(-1.7/20));f=int(.8*SR);y[-f:]*=np.linspace(1,0,f)[:,None]**1.5;sf.write('master.wav',y,SR,subtype='PCM_24');print('master LUFS, peak',lufs('master.wav'),'gain',round(g,1),'sfx',len(LOG))
+y=limit(mixd*10**(g/20),10**(-1.7/20));f=int(.42*SR);y[-f:]*=np.linspace(1,0,f)[:,None]**1.3;sf.write('master.wav',y,SR,subtype='PCM_24');print('master LUFS, peak',lufs('master.wav'),'gain',round(g,1),'sfx',len(LOG))
 print([round(20*np.log10(np.sqrt((y[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)])
 print('vo/bed dB',[(t_,round(20*np.log10(np.sqrt((VO[int(t_*SR):int((t_+.9)*SR)]**2).mean())*1.35/np.sqrt(((mus*.69+fx*.63)[int(t_*SR):int((t_+.9)*SR)]**2).mean())),1)) for t_ in(.6,2.,42.05,46.7,50.8,53.2,64.9)]);print('sfx',[round(20*np.log10(np.sqrt((fx[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)]);print('mus',[round(20*np.log10(np.sqrt((mus[i*SR:(i+1)*SR]**2).mean())+1e-6)) for i in range(70)])

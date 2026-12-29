@@ -44,24 +44,24 @@ class Shot:
             u=t-3.5;e=np.array([.16-.3*u,yc+.42+.35*u,1.15-.55*u]);g=np.array([0,yc+.26,0]);ro=.05
         E.cam(e,g,fov=39,focus=np.linalg.norm(e-g)-.12,ap=.012,near=.05,far=40,roll=ro)
         if dead:E.env('dark');E.u.update(uKeyPos=(-1.6,2.6,-1.6),uKeyCol=(3.2,3.1,3.),uAmb=.55,uSky=.2,uRim=(.55,.55,.6),uRimDir=(0,.6,-.8))
-        else:E.env('studio');E.u.update(uKeyPos=(-2.4,2.8,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.70,uSky=.75)
-        E.keyc=(0,-.45,-.4);E.keyr=1.75;E.keysize=.7;E.skyr=1.9
+        else:E.env('studio');E.u.update(uKeyPos=(-2.8,2.7,2.3),uKeyCol=(2.05,2.0,1.92),uAmb=.70,uSky=.75)
+        E.keyc=(0,-.45,-.4);E.keyr=1.75;E.keysize=.36;E.skyr=1.9
         if not dead:
-            E.draw(s.bg,'plain',uBase=tuple(np.array(bg)*.66),uRough=.95,uSpec=0.,cast=False)
+            E.draw(s.bg,'plain',uBase=tuple(np.array(bg)*.69),uRough=.95,uSpec=0.,cast=False)
             m=s.W[wd];big=3<k<8;u=eo((q+.03)/.10,3);sq=.22*math.exp(-q*13)*math.cos(q*42)
             if big:wi=1.05 if wd!='XL' else 1.30;h=1.18;Mt=tr(.50+(1-u)*2.5,-1.02+h*(1-sq)/2,-.75)
-            else:wi={3:1.32,4:1.40,5:1.48,6:1.52}[len(wd)];h=.43;Mt=tr(0,-.745+h*(1-sq)/2-(1-u)*.8,.50)
+            else:wi={3:1.30,4:1.38,5:1.46,6:1.50}[len(wd)];h=.36;Mt=tr(0,-0.690+h*(1-sq)/2-(1-u)*.8,.50)
             E.draw(m,'paint',tr(0,0,0)@ry(a*(.62 if not big else .3))@Mt@sc(wi/m.w*(1+sq*.3),h*(1-sq),.9 if big else .40),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.38)+(0,),uRough=.6,uSpec=.6)
         # garment
         f=keys(t,[(0,0),(.36,0.),(.5,3.,lambda u:u*u),(.85,6),(1.,10,lambda u:u*u),(1.35,13),(1.5,17,lambda u:u*u),(1.95,22)])
-        cloth=(.62,.60,.565) if t<1. else (.018,.017,.0165) if not(t>=3.125 and t<3.25) else (.60,.585,.56)
-        if wd in('HEAVY','WEIGHT'):cloth=(.62,.60,.565)
+        cloth=(.55,.535,.505) if t<1. else (.018,.017,.0165) if not(t>=3.125 and t<3.25) else (.135,.006,.016)
+        if wd in('HEAVY','WEIGHT'):cloth=(.55,.535,.505)
         if wd in('CUT','PRINT'):cloth=(.018,.017,.0165)
-        if PR[k] in('dealer','cute','dragon'):cloth=(.60,.585,.56)
+        if PR[k] in('dealer','cute','dragon'):cloth=(.55,.535,.512)
         spin_=a*.35+.5*math.sin(t*2.+.4)*(t<2)+ (2*math.pi*eo(pr(0,.5,t),2.5) if t<.5 else 0);S_=dict(S=.72,M=.86,L=1.,XL=1.16).get(wd,1.)
         if k>=4 and k<8:pv=[.6,.72,.86,1.][k-4];S_=mix(pv,S_,spring(q,3.2,11))
-        S_=float(S_)*(1+.03*kick);M=tr(-.40 if 3<k<8 and not dead else 0,yc+.03*math.sin(t*3.)*(not dead)+(.13 if not(3<k<8) and not dead else 0),.05)@rz(.05*math.sin(t*2.6))@ry(spin_)@sc(S_)@tr(0,-yc,0)
-        base=dict(uBase=cloth,uRough=.88,uSheen=.14,uWeaveS=9.,uWeaveN=.45)
+        S_=float(S_)*(1+.03*kick);M=tr(-.40 if 3<k<8 and not dead else 0,yc+.03*math.sin(t*3.)*(not dead)+(.165 if not(3<k<8) and not dead else 0),.05)@rz(.05*math.sin(t*2.6))@ry(spin_)@sc(S_)@tr(0,-yc,0)
+        base=dict(uRim=E.u['uRim'] if dead else (.62,.62,.68) if cloth[2]<.1 else (.10,.10,.11),uRimDir=E.u['uRimDir'] if dead else (.55,.35,-.75),uBase=cloth,uRough=.88,uSheen=.14,uWeaveS=9.,uWeaveN=.45)
         if t<2.:
             if E.si%4==0:s.sew.pose(keys(E.ft+ (E.si/max(1,s.N)-.5)*.018,[(0,0),(.36,0.),(.5,3.,lambda u:u*u),(.85,6),(1.,10,lambda u:u*u),(1.35,13),(1.5,17,lambda u:u*u),(1.95,22)]),.42*(1-eo(pr(.0,.5,t),2)))
             E.draw(s.sew,'tee',M,uP0=(0,0,0,0),**base)
@@ -69,7 +69,7 @@ class Shot:
             u=np.linspace(0,1,420);g_=pr(0,1.9,t);tw=u*2*math.pi*7+t*9.;r=mix(.95,.30,eo(g_,2))*(1+.12*np.sin(u*40+t*13))+.55*np.clip(u-.86,0,1)*7;y=-.70+.78*u+.02*np.sin(u*60-t*20);p=np.stack([np.cos(tw)*r*1.15,y,np.sin(tw)*r*.72],-1);s.th.set(p,.0042);E.draw(s.th,'thread',tr(0,.13,.05),uBase=ORANGE,uRough=.7,uSheen=.5,uP0=(3,60.,1500,0))
         else:
             n=PR[k];cu=s.tee.curve(t*1.3);u=dict(base,uMode=tuple(c*.7 for c in cu),uBend=(.25*math.exp(-q*8)*(1 if k%2 else -1),0,0,0),uSide=1.)
-            if n:nm,ar=printtex(E,n);pw={'human':.37,'dealer':.33,'king':.35,'cute':.36,'dragon':.40}[n];u.update(uPrint=(0,-.31,pw,pw*ar),uP0=(1,.6,0,0))
+            if n:nm,ar=printtex(E,n);pw={'human':.32,'dealer':.300,'king':.315,'cute':.305,'dragon':.345}[n];u.update(uPrint=(0,min(-.30,-.118-pw*ar/2),pw,pw*ar),uP0=(1,.6,0,0))
             else:nm=None
             E.draw(s.tee,'tee',M,deform=TWIST,tex=nm,**u)
         return tuple(np.array(bg)*.9) if not dead else (.002,.002,.0025)

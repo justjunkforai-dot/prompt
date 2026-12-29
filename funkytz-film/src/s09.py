@@ -1,9 +1,9 @@
 from type3d import *
 from tee import printtex,TWIST
 from s08 import Sew,dragonprint
-WH=(.60,.585,.555);BK=(.018,.017,.0165)
+WH=(.54,.526,.50);BK=(.018,.017,.0165)
 #      name  cloth  width y
-CAT=[('human',BK,.37,-.31),('cute',WH,.35,-.30),('gold',BK,.36,-.31),('dealer',WH,.33,-.31),('king',BK,.35,-.31),('dragon',WH,.40,-.31),('blue',BK,.35,-.31),('balance',WH,.19,-.31),('panda',WH,.32,-.31),('stripe',WH,0,0)]
+CAT=[('human',BK,.335,-.305),('cute',WH,.305,-.29),('gold',BK,.315,-.305),('dealer',WH,.30,-.30),('king',BK,.32,-.305),('dragon',WH,.345,-.30),('blue',BK,.315,-.305),('balance',WH,.19,-.31),('panda',WH,.29,-.30),('stripe',WH,0,0)]
 WD=[('EVERY',0.,.5),('THING',.5,1.),('ON THE',1.,1.5),('RAIL',1.5,2.),('15',2.,2.5),('DESIGNS',2.5,3.)]
 COLS=[((.022,.020,.019),CREAM),(ORANGE,BLACK),(TEAL,CREAM),(MAROON,GOLD)]
 def hanger(E):
@@ -11,11 +11,12 @@ def hanger(E):
     P,N,U=tube(p,.0042,7);return Mesh(E,P,N,tubeidx(len(p),7),U)
 class Shot:
     DUR=8.;N=22;ENV='studio';SHUT=.55
-    DZ=.36;NT=6;R=1.33
+    DZ=.36;NT=6;R=1.33;NEAR=float(os.environ.get('NEARD','4.8'))
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.lod=Sew(E);s.lod.pose(22);s.tee=garment(E,'tee-m');s.hg=hanger(E);dragonprint(E)
         for c in CAT:
             if c[2]:printtex(E,c[0])
+        import polish;polish.goldfix(E)
         from s04 import sdf;E.tex('sdf',sdf(),mip=False,wrap=False)
         s.tx={w:text3d(E,'dela',w,1.,.30,.02) for w,_,_ in WD};s.rail=Tube(E,900,9);s.card=quad(E)
         s.ps=sk.Surf(900,1080);s.pn=sk.Surf(1000,1200);s.logo=None;s.pk=None
@@ -39,9 +40,9 @@ class Shot:
             if d<-.25:continue
             a=j/s.NT*2*math.pi;nm,cl_,pw,py=CAT[j%len(CAT)] if j%3!=2 else CAT[(j*7+3)%len(CAT)]
             sw=.30*math.sin((t%.5)*13+j)*math.exp(-(t%.5)*4.5)*min(1,dv+.6)+.05*math.sin(t*3+j*2);tilt=-.10-.30*min(1.,max(0,dv-2)*.08)
-            M=np.linalg.multi_dot([rz(-a),tr(0,s.R-.105,z),rz(sw),rx(tilt)]);near=d<2.9;m=s.tee if near else s.lod;u=dict(uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.4,uSide=1.)
+            M=np.linalg.multi_dot([rz(-a),tr(0,s.R-.105,z),rz(sw),rx(tilt)]);near=d<s.NEAR;m=s.tee if near else s.lod;u=dict(uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.4,uSide=1.,uRim=(.55,.55,.6) if cl_ is BK else (.08,.08,.09),uRimDir=(.5,.5,-.7))
             if near:cu=s.tee.curve(t+j*.7);u['uMode']=tuple(c*.8 for c in cu)
-            if pw:tn,ar=printtex(E,nm);u.update(uPrint=(0,py,pw,pw*ar),uP0=(1,.6,0,0))
+            if pw:tn,ar=printtex(E,nm);u.update(uPrint=(0,min(py,-.118-pw*ar/2),pw,pw*ar),uP0=(1,.6,0,0))
             else:tn=None;u.update(uP1=(1.,.0,0,0),uQ=(0,-.30,.2435,0),uT=t*1.3+j,uAmp=1.)
             E.draw(m,'tee',M@tr(0,-.045,0),deform=TWIST,tex=tn,**u)
             if d<5:E.draw(s.hg,'chrome',M,uBase=(.9,.9,.92),uMetal=1.,uRough=.2,uP0=(0,0,0,0),cast=False)
@@ -51,7 +52,7 @@ class Shot:
         return bg
     # ---------- make it yours
     NAME='YOUR NAME'
-    ST=[(0.,CREAM,WH,BLACK,0),(2.,ORANGE,BK,CREAM,1),(2.5,TEAL,WH,MAROON,2),(3.,MAROON,(.16,.006,.018),GOLD,3)]
+    ST=[(0.,CREAM,WH,BLACK,0),(2.,ORANGE,BK,CREAM,1),(2.5,TEAL,(.006,.135,.160),CREAM,2),(3.,MAROON,(.16,.006,.018),GOLD,3)]
     SW=[('White',CREAM),('Black',BLACK),('Teal',TEAL),('Maroon',MAROON)]
     def state(s,t):
         n=int(cl((t-.05)/.105,0,9));k=sum(t>=a[0] for a in s.ST)-1;num='07' if t>=1.5 else f'{int(hash1(int(t*30)))*0+int(hash1(int(t*30))*100):02d}' if t>1.02 else '';sz=1 if t<3.12 else 2 if t<3.25 else 3;return s.NAME[:n],num,k,sz,t>=3.5
@@ -83,14 +84,14 @@ class Shot:
         return np.array([(x/900-.5)*.60,(.5-y/1080)*.72,.012])
     def yours(s,E,t):
         E.defaults();nm,num,k,sz,cart=s.state(t);tb,bg,cl_,ink,_=s.ST[k];q=t-tb;pv=s.ST[max(0,k-1)];kb=[1.5,2.,2.5,3.,3.5];kick=sum(math.exp(-(t-b)*10) for b in kb if t>=b);kk=math.exp(-((t-.05)%.105)*30)*(t<1.0)
-        a=.20*math.sin(min(t,4.6)*.9-1.);R=1.46-.05*kick-.05*pr(0,3.5,t);e=np.array([math.sin(a)*R,-.30+.08*math.sin(t*1.1),math.cos(a)*R]);g=np.array([.115,-.335,0]);E.cam(e,g,fov=37,focus=R-.10,ap=.006,near=.05,far=30,roll=.03*math.sin(t*1.4)+.012*kick)
+        a=.20*math.sin(min(t,4.6)*.9-1.);R=1.62-.05*kick-.05*pr(0,3.5,t);e=np.array([math.sin(a)*R,-.30+.08*math.sin(t*1.1),math.cos(a)*R]);g=np.array([.10,-.355,0]);E.cam(e,g,fov=37,focus=R-.10,ap=.006,near=.05,far=30,roll=.03*math.sin(t*1.4)+.012*kick)
         PMm=tr(*s.PM)@ry(-.30+.04*math.sin(t*1.5))@tr(0,0,0)
         if E.si==0:s.panel(E.ft-4.);E.tex('panel',s.ps.np().copy(),wrap=False);s.tprint(E,E.ft-4.)
         # colour floods out of the pressed swatch
-        cx=(PMm@np.array([*s.pt(44+k*207+95,464),1]))[:3];rad=eo(q/.34,2.4)*4.2 if k else 9.;E.u.update(uKeyPos=(-2.2,2.0,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.72,uSky=.6);E.keyc=(0,-.35,-.1);E.keyr=1.15;E.keysize=.6;E.skyr=1.2
-        E.draw(s.card,'flood',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.62),uP1=tuple(np.array(pv[1])*.62)+(0,),uP0=(cx[0],cx[1],rad,0),uSpec=0.,cast=False)
+        cx=(PMm@np.array([*s.pt(44+k*207+95,464),1]))[:3];rad=eo(q/.34,2.4)*4.2 if k else 9.;E.u.update(uKeyPos=(-2.7,2.0,2.3),uKeyCol=(2.0,1.95,1.87),uAmb=.66,uSky=.65);E.keyc=(0,-.35,-.1);E.keyr=1.15;E.keysize=.26;E.skyr=1.2
+        E.draw(s.card,'flood',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.67),uP1=tuple(np.array(pv[1])*.67)+(0,),uP0=(cx[0],cx[1],rad,0),uSpec=0.,cast=False)
         M=tr(-.33,-.345+.012*math.sin(t*3),0)@rz(.03*math.sin(t*2.1))@ry(math.pi+.24*math.sin(t*1.7+.4)+ (2*math.pi*eio(pr(1.18,1.62,t),2.5)) + (2*math.pi*eo(q/.42,3) if k else 0))@sc(1.10*(1+.035*kick+.006*kk)*(1,1,1.05,1.12)[sz])@tr(0,.345,0)
-        cu=s.tee.curve(t);fl=math.exp(-(t-1.5)*8)*.6 if t>1.5 else 0;E.draw(s.tee,'tee',M,deform=TWIST,tex='namep',uMode=tuple(c*.7 for c in cu),uBend=(.35*math.exp(-(t-1.5)*6)*math.sin((t-1.5)*20) if t>1.5 else 0,0,0,0),uBase=cl_,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=0.,uPrint=(0,-.315,.38,.456),uP0=(1.,.6,fl,0))
+        cu=s.tee.curve(t);fl=math.exp(-(t-1.5)*8)*.6 if t>1.5 else 0;E.draw(s.tee,'tee',M,deform=TWIST,tex='namep',uMode=tuple(c*.7 for c in cu),uBend=(.35*math.exp(-(t-1.5)*6)*math.sin((t-1.5)*20) if t>1.5 else 0,0,0,0),uBase=cl_,uRough=.88,uSheen=.12,uRim=(.55,.55,.6) if k else (.10,.10,.11),uRimDir=(.55,.35,-.75),uWeaveS=9.,uWeaveN=.45,uSide=0.,uPrint=(0,-.315,.335,.402),uP0=(1.,.6,fl,0))
         pop=1-.045*(math.exp(-(t-3.5)*9) if t>=3.5 else 0);E.draw(s.card,'plain',PMm@tr(.012,-.014,-.03)@sc(.60*pop,.72*pop,1),uBase=tuple(np.array(BLACK)*1.),uSpec=0.);E.draw(s.card,'panelm',PMm@sc(.60*pop,.72*pop,1),tex='panel',uSpec=0.)
         # cursor
         P0=[(0,300,330),(1.,300,330),(1.42,740,296),(1.6,740,296),(1.93,44+207+110,470),(2.1,44+207+110,470),(2.43,44+414+110,470),(2.6,44+414+110,470),(2.93,44+621+110,470),(3.02,44+621+110,470),(3.12,44+260+60,664),(3.17,44+260+60,664),(3.24,44+390+60,664),(3.29,44+390+60,664),(3.47,560,930),(9,600,960)]

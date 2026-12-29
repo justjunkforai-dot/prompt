@@ -239,9 +239,9 @@ class Eng:
         for mesh,mat,M,inst,ni,df,cast,blend,tex,texb,add,cut,u in s.dl:
             if dep and (blend or (only_cast and not cast)):continue
             p=s.prog(mat,mesh.modes,inst is not None,df)[1 if dep else 0]
-            d=dict(uBase=(1,1,1),uRough=.8,uMetal=0.,uSheen=0.,uEmit=(0,0,0),uAlpha=1.,uSpec=1.,uWeaveS=30.,uWeaveN=.6,uPrint=(0,-.3,.4,.5),uSide=1.,uP0=(0,0,0,0),uP1=(0,0,0,0),uMode=(0,0,0,0),uMMax=mesh.mmax,uBend=(0,0,0,0),uCut=cut);d.update(s.u);d.update(g);d.update(u);d['uM']=M;d['uVP']=VP
+            d=dict(uBase=(1,1,1),uRough=.8,uMetal=0.,uSheen=0.,uEmit=(0,0,0),uAlpha=1.,uSpec=1.,uWeaveS=30.,uWeaveN=.6,uPrint=(0,-.3,.4,.5),uSide=1.,uP0=(0,0,0,0),uP1=(0,0,0,0),uMode=(0,0,0,0),uMMax=mesh.mmax,uBend=(0,0,0,0),uCut=cut,uRib=0.,uSlv=(1.,0.),uCord=(.60,.55,.44),uTabP=(9.,9.));d.update(s.u);d.update(getattr(mesh,'uni',None) or {});d.update(g);d.update(u);d['uM']=M;d['uVP']=VP
             s.setu(p,d)
-            tx=s.texs.get(tex,s.white) if tex else s.white;tx.use(0);(s.texs.get(texb,s.white) if texb else s.white).use(1);s.wv.use(2);ev=s.envs[u['ENV']] if 'ENV' in u else s.ev;ev[0].use(3);ev[1].use(4);s.sk.use(5);s.ss.use(6)
+            tx=s.texs.get(tex,s.white) if tex else s.white;tx.use(0);(s.texs.get(texb or getattr(mesh,'tb',None),s.white) if (texb or getattr(mesh,'tb',None)) else s.white).use(1);s.wv.use(2);ev=s.envs[u['ENV']] if 'ENV' in u else s.ev;ev[0].use(3);ev[1].use(4);s.sk.use(5);s.ss.use(6)
             if not dep:
                 s.setu(p,dict(uTex=0,uTexB=1,uWeave=2,uEnv=3,uIrr=4,uShK=5,uShS=6,uSDF=7));'sdf' in s.texs and s.texs['sdf'].use(7)
                 if blend:s.ctx.enable(moderngl.BLEND);s.ctx.blend_func=(moderngl.ONE,moderngl.ONE if add else moderngl.ONE_MINUS_SRC_ALPHA);s.fb.depth_mask=False
@@ -319,10 +319,18 @@ def tubeidx(n,sides=10):
 class Tube(Mesh):
     def __init__(s,E,n,sides=10):s.nn,s.sd=n,sides;z=np.zeros((n*(sides+1),3));Mesh.__init__(s,E,z,z,tubeidx(n,sides),dyn=True)
     def set(s,pts,r):p,n,u=tube(pts,r,s.sd);s.update(p,n,uv=u)
+def label(E):
+    '''woven brand label: neck and hem'''
+    if 'wlabel' in E.texs:return
+    import sk;s=sk.Surf(640,320);c=s.c;c.clear(0);c.drawRect(sk.skia.Rect.MakeWH(640,320),sk.P(ORANGE));p=sk.text_path('dela','FUNKYTZ',88,0,0,track=3,align='l');b=p.computeTightBounds();p.offset(320-b.centerX(),160-b.centerY());c.drawPath(p,sk.P(CREAM));a=sk.straight(s.np()).astype('f4');y,x=np.mgrid[:320,:640];a[...,:3]*=(.90+.10*(((x//2+y//3)%3)>0))[...,None];E.tex('wlabel',a.clip(0,255).astype('u1'),wrap=False)
+SIMUNI={'tee-m':dict(uTabP=(.150,-.700),uRib=0.,uSlv=(.545,.840)),'hoodie-m':dict(uTabP=(.165,-.622),uRib=1.,uSlv=(.620,.785)),'pants-m':dict(uRib=-1.,uSlv=(1.,0.))}
 def garment(E,name):
+    f=f'{A}/sim/{name[:-2]}.mesh.npz'
+    if os.path.exists(f) and not os.environ.get('OLDCLOTH'):
+        z=np.load(f);r,_=fzload(name);m=Mesh(E,z['p'],z['n'],z['idx'].reshape(-1),z['uv'],z['ext'],z['k'],[z[f'm{i}'] for i in range(4)],r['mMax']);m.info=r;m.uni=SIMUNI[name];label(E);m.tb='wlabel';cu=np.array(r['curves'],'f8');m.curve=lambda t,fps=30.:tuple(np.interp((t*fps)%cu.shape[1],np.arange(cu.shape[1]+1),np.append(c,c[0])) for c in cu);return m
     r,P=fzload(name);px=r['px'];p=P['pos'].reshape(-1,4)[:,:3]*px;nk=P['nrm'].reshape(-1,4);n=nk[:,:3]/127.
     md=[P[f'mp{i}'].reshape(-1,4)[:,:3]/127. for i in range(4)] if 'mp0' in P else None
-    m=Mesh(E,p,n,P['index'],P['uv'].reshape(-1,2)*px,P['ext'].reshape(-1,4)/255.,nk[:,3],md,r.get('mMax',0));m.info=r;cu=r.get('curves')
+    m=Mesh(E,p,n,P['index'],P['uv'].reshape(-1,2)*px,P['ext'].reshape(-1,4)/255.,nk[:,3],md,r.get('mMax',0));m.info=r;m.uni=SIMUNI.get(name,{});cu=r.get('curves')
     if cu:
         cu=np.array(cu,'f8');m.curve=lambda t,fps=30.:tuple(np.interp((t*fps)%cu.shape[1],np.arange(cu.shape[1]+1),np.append(c,c[0])) for c in cu)
     return m

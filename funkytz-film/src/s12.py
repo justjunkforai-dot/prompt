@@ -2,12 +2,14 @@ from type3d import *
 from custom_art import *
 from stitch import *;import needle
 from tee import TWIST
+from letters import sticker_word,chenille
 from s08 import Shot as S8,BEAT
 from s09 import WH,BK
 CX=(0.,0.,-2.0);PXR=1536;RG=(0,-.29,.62,.66)
 STM=[('smile',.30,.40,.30,-14),('bolt',.68,.33,.31,12),('heart',.50,.62,.36,-6),('flame',.24,.70,.27,-18),('eye',.74,.60,.30,10),('punjab',.50,.24,.27,4),('check',.75,.82,.25,-8),('logo',.40,.45,.40,-10)]
-BG1=[(0.,ORANGE,'YOUR',BLACK),(1.,TEAL,'STICKERS',CREAM),(2.,MAROON,'STICK',GOLD),(2.5,PINK,'IT',BLACK),(3.,ORANGE,'EVERY',CREAM),(3.25,TEAL,'WHERE',BLACK)]
-BG2=[(6.,TEAL,'HOODIES',CREAM),(6.5,PINK,'TEES',MAROON),(7.,GOLD,'SHIRTS',BLACK),(7.5,ORANGE,'ANYTHING',CREAM)]
+BG1=[(0.,ORANGE,'YOUR',BLACK),(1.,TEAL,'STICKERS',ORANGE),(2.,MAROON,'STICK',GOLD),(2.5,PINK,'IT',MAROON),(3.,ORANGE,'EVERY',TEAL),(3.25,TEAL,'WHERE',RED)]
+BG2=[(6.,TEAL,'HOODIES',CREAM),(6.5,PINK,'TEES',CREAM),(7.,GOLD,'SHIRTS',CREAM),(7.5,ORANGE,'ANYTHING',CREAM)]
+FELT={'HOODIES':MAROON,'TEES':tuple(np.array(TEAL)*.55),'SHIRTS':MAROON,'ANYTHING':BLACK}
 BIKE=Mesh
 def bake(E0=None):
     f=T+'/rose.png'
@@ -34,7 +36,7 @@ class Rose:
         for t in(s.b,s.a):
             if t.n:E.draw(t.mesh,'silk',inst=t.buf,ninst=t.n,uSpec=.3,uP0=(amt,0,0,0))
 def collar(E):
-    A=np.radians([0,45,90,135,180,225,270,315,360]);r=[.071,.080,.106,.092,.083,.095,.114,.083,.071];y=[-.050,-.041,.003,-.004,-.006,-.002,.004,-.044,-.050];a=np.radians(np.linspace(5,355,90));rr=np.interp(a,A,r);yy=np.interp(a,A,y);fr=np.exp(-(np.minimum(a,2*math.pi-a)/.42)**2);rows=[(-.004,-.006),(.000,.020),(.006,.033),(.016,.030),(.034,.004)];P=[]
+    from drape import neck;a=np.radians(np.linspace(5,355,90));q_=neck('tee')(a)*np.array([1.055,.965,1.03]);rr=np.hypot(q_[:,0],q_[:,2])*1.0+.004;yy=q_[:,1]+.006;fr=np.exp(-(np.minimum(a,2*math.pi-a)/.42)**2);rows=[(-.004,-.006),(.000,.020),(.006,.033),(.016,.030),(.034,.004)];P=[]
     for i,(dr,dy) in enumerate(rows+[(.046,-.022)]):
         R=rr+dr+(.012*fr if i==5 else 0);Y=yy+dy-(.050*fr if i==5 else .018*fr if i==4 else 0);P.append(np.stack([np.sin(a)*R*1.03,Y,np.cos(a)*R*1.03],1))
     P=np.array(P);du=np.gradient(P,axis=1);dv=np.gradient(P,axis=0);n=np.cross(du,dv);n/=np.linalg.norm(n,axis=2,keepdims=True)+1e-9
@@ -53,7 +55,7 @@ class Shot:
             elif v<.7:a=(v-.4)/.3*math.pi/2;prof.append((-1.02+.9*(1-math.cos(a)),-2.2-.9*math.sin(a)))
             else:prof.append((-.12+(v-.7)/.3*4.,-3.1))
         prof=np.array(prof);xs=np.linspace(-16,16,3);P=np.array([[xx,y,zz] for y,zz in prof for xx in xs]);g=np.gradient(prof,axis=0);n=np.stack([0*g[:,0],-g[:,1],g[:,0]],1);n/=np.linalg.norm(n,axis=1,keepdims=True);n=np.repeat(n,3,0);i=np.arange(180).reshape(60,3);ix=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[:-1,:-1],i[1:,1:],i[1:,:-1]],-1).reshape(-1);s.sweep=Mesh(E,P,n,ix,P[:,:2]*1.)
-        s.W={w:text3d(E,'dela',w,1.,.22,.016,track=-.01) for _,_,w,_ in BG1+BG2};s.im={};X,Y,q=grid(26,26,1,1);s.cq=Mesh(E,np.stack([X,Y,0*X],-1).reshape(-1,3),np.tile([0,0,1.],(X.size,1)),np.concatenate([q,q[::-1]]),np.stack([X+.5,.5-Y],-1).reshape(-1,2))
+        s.L={w:sticker_word(E,w,c) for _,_,w,c in BG1};s.CH={w:chenille(E,w,c,FELT[w]) for _,_,w,c in BG2};s.im={};X,Y,q=grid(26,26,1,1);s.cq=Mesh(E,np.stack([X,Y,0*X],-1).reshape(-1,3),np.tile([0,0,1.],(X.size,1)),q,np.stack([X+.5,.5-Y],-1).reshape(-1,2))
         for k in STK:a=sticker(k);E.tex('st_'+k,a,wrap=False);s.im[k]=skia.Image.fromarray(a.copy(),colorType=skia.kRGBA_8888_ColorType,copy=True) if False else skia.Image.fromarray(np.ascontiguousarray(np.dstack([(a[...,:3]*(a[...,3:]/255.)).astype('u1'),a[...,3]])),skia.kRGBA_8888_ColorType)
         s.sf=sk.Surf(PXR,PXR);s.wl=sk.Surf(1920,1080);rg=np.random.default_rng(12);s.bomb=[(STK[rg.integers(8)],rg.uniform(-.02,1.02),rg.uniform(-.02,1.02),rg.uniform(.19,.30),rg.uniform(-40,40),2.0+.125*(i//6)) for i in range(72)]
         gp=[(i,j) for i in range(15) for j in range(9)];rg.shuffle(gp);s.wall=[(STK[rg.integers(8)],(i+.5+rg.uniform(-.25,.25)+.5*(j%2))/15,(j+.5+rg.uniform(-.25,.25))/9,rg.uniform(.16,.22),rg.uniform(-35,35),2.0+.125*(n*12//len(gp))) for n,(i,j) in enumerate(gp)]
@@ -67,8 +69,8 @@ class Shot:
         c.save();c.translate(x,y);c.rotate(rot);h=w/2;sp=skia.Paint(AntiAlias=True);sp.setImageFilter(skia.ImageFilters.DropShadow(w*.012,w*.02,w*.018,w*.018,skia.Color4f(0,0,0,.45).toColor()));c.drawImageRect(s.im[k],skia.Rect.MakeXYWH(-h,-h,w,w),skia.SamplingOptions(skia.FilterMode.kLinear,skia.MipmapMode.kLinear),sp);c.restore()
     def stick(s,E,t):
         E.defaults();E.weave('knit');k=sum(t>=b[0]-1e-4 for b in BG1)-1;tb,bg,wd,fc=BG1[k];q=t-tb;hits=[.25*i for i in range(8)];hk=sum(math.exp(-(t-h)*13) for h in hits if t>=h);bk=math.exp(-((t-2.)%.125)*26) if 2.<=t<3.5 else 0;kick=math.exp(-q*10);fin=ei(pr(3.72,4.,t),3)
-        a=.34*math.sin(t*1.25-.8);R=1.46-.05*kick-.10*pr(0,2,t)-.95*fin;e=np.array([math.sin(a)*R,-.30+.12*math.sin(t*1.7),math.cos(a)*R]);g=np.array([0,-.32+.05*fin,0]);E.cam(e,g,fov=39,focus=R-.16,ap=.010,near=.05,far=40,roll=.06*math.sin(t*2.1)+.03*kick*(1 if k%2 else -1)+.6*fin)
-        E.u.update(uKeyPos=(-2.4,2.6,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.70,uSky=.7);E.keyc=(0,-.45,-.4);E.keyr=1.75;E.keysize=.7;E.skyr=1.9
+        a=.34*math.sin(t*1.25-.8);R=1.70-.05*kick-.08*pr(0,2,t)-1.12*fin;e=np.array([math.sin(a)*R,-.20+.10*math.sin(t*1.7),math.cos(a)*R]);g=np.array([0,-.175-.10*fin,0]);E.cam(e,g,fov=39,focus=R-.16,ap=.010,near=.05,far=40,roll=.06*math.sin(t*2.1)+.03*kick*(1 if k%2 else -1)+.6*fin)
+        E.u.update(uKeyPos=(-2.6,2.3,2.3),uKeyCol=(2.05,2.,1.9),uAmb=.62,uSky=.72,uRim=(.30,.30,.32),uRimDir=(.5,.4,-.75));E.keyc=(0,-.45,-.4);E.keyr=1.75;E.keysize=.7;E.skyr=1.9
         if E.si==0:
             c=s.sf.c;c.clear(0);T0=E.ft
             for i,(n,x,y,w,r) in enumerate(STM):
@@ -83,14 +85,20 @@ class Shot:
                 E.tex('wal',sk.straight(s.wl.np()),wrap=False)
         E.draw(s.sweep,'plain',uBase=tuple(np.array(bg)*.66),uRough=.95,uSpec=0.,cast=False)
         if t>=2.:E.draw(s.card,'ink3',tr(0,-.02,-1.9)@sc(5.3*(1+.015*bk),2.98*(1+.015*bk),1),blend=True,cast=False,tex='wal',uSpec=0.)
-        jolt=.10*hk*math.sin(t*60)*.4;yaw=a*.4+.14*math.sin(t*2.)+(2*math.pi*eio(pr(1.74,2.02,t),2.2) if t<2.1 else 0)+(2*math.pi*eio(pr(2.75,3.05,t),2.2) if t>2.5 else 0);M=tr(0,.02*math.sin(t*3)+.05,0)@rx(-.10*hk)@ry(yaw)@sc(1.03+.012*bk);cu=s.hd.curve(t*1.2)
+        jolt=.10*hk*math.sin(t*60)*.4;yaw=a*.4+.14*math.sin(t*2.)+(2*math.pi*eio(pr(1.74,2.02,t),2.2) if t<2.1 else 0)+(2*math.pi*eio(pr(2.75,3.05,t),2.2) if t>2.5 else 0);M=tr(0,.015*math.sin(t*3)+.01,0)@rx(-.06*hk)@ry(yaw)@sc(.99+.012*bk);cu=s.hd.curve(t*1.2)
         E.draw(s.hd,'tee',M,deform=TWIST,tex='stk',uMode=tuple(c*.8 for c in cu),uBend=(jolt,0,0,0),uBase=BK if True else 0,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=RG,uP0=(1,.9,0,0))
         # stickers in flight: they peel off the lens and slap down
         for i,(n,x,y,w,r) in enumerate(STM):
             h=hits[i];d=.20
             if h-d<t<h:
                 u=pr(h-d,h,t);z=np.array([(x-.5)*RG[2]+RG[0],(.5-y)*RG[3]+RG[1]+.05,.155]);sd=1 if x>.5 else -1;st=np.array([z[0]+sd*.42,z[1]+.24,1.02]);p=mix(st,z,u**1.7);S0=w*RG[2]*mix(1.3,1.,u);E.draw(s.cq,'stkm',tr(*p)@rz(-math.radians(r)+(1-u)*1.4*sd)@rx(.9*(1-u))@sc(S0),deform=CURL,tex='st_'+n,blend=True,cast=False,uBend=(mix(3.4,0.,u**2.2),sd,0,0),uSpec=1.,uRough=.35)
-        m=s.W[wd];u=eo((q+.03)/.10,3);sq=.22*math.exp(-q*13)*math.cos(q*42);wi=min(1.04,.24*len(wd)+.08);h=.25;Mt=tr(0,-.615+h*(1-sq)/2-(1-u)*.6,.46);E.draw(m,'paint',ry(a*.75)@Mt@sc(wi/m.w*(1+sq*.3),h*(1-sq),.40),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.36)+(0,),uRough=.6,uSpec=.6)
+        L,lw=s.L[wd];wi=min(1.27,.30*len(wd)+.10);hs=min(.205,wi/lw);
+        for i,(n,cx,wa,ha,cy) in enumerate(L):
+            q0=q-.03*i+.03
+            if q0<=0:continue
+            u=pr(0,.13,q0);v=u**1.5;st=.10*math.exp(-max(0,q0-.13)*16)*math.cos(max(0,q0-.13)*48) if u>=1 else 0;j=(hash1(i*3.7+len(wd)*1.3)-.5)
+            pz=mix(np.array([cx*hs+j*.40,.26+.2*j,.27]),np.array([cx*hs,cy*hs*1.15+j*.022,.004*i]),v);S0=hs*mix(1.55,1.,v)*(1+st)
+            E.draw(s.cq,'stkm',ry(a*.75)@tr(0,-.452,.46)@tr(*pz)@rz(j*.22+(1-v)*1.1*(1 if i%2 else -1))@rx(.7*(1-v))@sc(S0*wa,S0*ha*1.18,S0),deform=CURL,tex=n,blend=True,cast=True,uBend=(mix(1.7,.10+.05*j,u**2),1 if j>0 else -1,0,0),uSpec=1.2,uRough=.28)
         return tuple(np.array(bg)*.9)
     def emb(s,E,t):  # 0..2
         E.defaults();E.weave('canvas');n=len(s.R.st);hd=lambda x:float(np.interp(x,[0,.35,1.0,1.5],[n*.10,n*.22,n*.62,n]));h=hd(t);f=hd(E.ft-4.)
@@ -106,25 +114,27 @@ class Shot:
         return tuple(np.array(CREAM)*.6)
     def many(s,E,t):  # 6..8
         E.defaults();E.weave('knit');k=sum(t>=b[0]-1e-4 for b in BG2)-1;k=max(k,0);tb,bg,wd,fc=BG2[k];q=t-tb;kick=math.exp(-q*10);a=.24*math.sin((t-6)*2.0-.7);wide=k==3;fin=ei(pr(7.75,8.,t),3);R=(1.75 if not wide else mix(2.0,2.42,eo(q/.3)))-.06*kick-.10*q+0*fin
-        e=np.array([math.sin(a)*R,-.28+.08*math.sin(t*2),math.cos(a)*R]);yy=-.33 if not wide else -.52;g=np.array([0,yy,0]);E.cam(e,g,fov=39,focus=R-.14,ap=.010,near=.05,far=40,roll=.03*kick*(1 if k%2 else -1)+.04*math.sin(t*2.4));E.u.update(uKeyPos=(-2.4,2.6,2.8),uKeyCol=(1.9,1.86,1.78),uAmb=.70,uSky=.7);E.keyc=(0,-.5,-.4);E.keyr=1.9 if not wide else 2.3;E.keysize=.7;E.skyr=E.keyr
+        e=np.array([math.sin(a)*R,-.28+.08*math.sin(t*2),math.cos(a)*R]);yy=-.33 if not wide else -.52;g=np.array([0,yy,0]);E.cam(e,g,fov=39,focus=R-.14,ap=.010,near=.05,far=40,roll=.03*kick*(1 if k%2 else -1)+.04*math.sin(t*2.4));E.u.update(uKeyPos=(-2.6,2.3,2.3),uKeyCol=(2.05,2.,1.9),uAmb=.62,uSky=.72,uRim=(.30,.30,.32),uRimDir=(.5,.4,-.75));E.keyc=(0,-.5,-.4);E.keyr=1.9 if not wide else 2.3;E.keysize=.7;E.skyr=E.keyr
         E.draw(s.sweep,'plain',uBase=tuple(np.array(bg)*.66),uRough=.95,uSpec=0.,cast=False);sp=2*math.pi*eo(pr(-.03,.32,q),4);B=dict(uRough=.88,uSheen=.13,uWeaveS=9.,uWeaveN=.45,uSide=1.)
-        def H_(M,cl_=BK):E.draw(s.hd,'tee',M,deform=TWIST,tex='rose',uMode=tuple(c*.8 for c in s.hd.curve(t*1.2)),uBase=cl_,uPrint=(0,-.305,.205,.215*s.ra),uP0=(1,.5,0,0),**B)
-        def T_(M,cl_=WH):E.draw(s.tee,'tee',M,deform=TWIST,tex='rose',uMode=tuple(c*.8 for c in s.tee.curve(t*1.2)),uBase=cl_,uPrint=(0,-.30,.27,.27*s.ra),uP0=(1,.5,0,0),**B)
+        def H_(M,cl_=BK):E.draw(s.hd,'tee',M,deform=TWIST,tex='rose',uMode=tuple(c*.8 for c in s.hd.curve(t*1.2)),uBase=cl_,uPrint=(0,-.312,.200,.200*s.ra),uP0=(1,.5,0,0),**B)
+        def T_(M,cl_=(.50,.487,.46)):E.draw(s.tee,'tee',M,deform=TWIST,tex='rose',uMode=tuple(c*.8 for c in s.tee.curve(t*1.2)),uBase=cl_,uPrint=(0,-.325,.25,.25*s.ra),uP0=(1,.5,0,0),**B)
         def S_(M,cl_=(.27,.006,.022)):
             E.draw(s.tee,'tee',M,deform=TWIST,tex='shirtp',uMode=tuple(c*.5 for c in s.tee.curve(t*1.2)),uBase=cl_,uPrint=(0,-.385,.62,.6613),uP0=(1,.5,0,0),**B);E.draw(s.col,'tee',M,uBase=cl_,uP0=(0,0,0,0),**B)
         def P_(M,cl_=(.007,.20,.235)):E.draw(s.pt,'tee',M,deform='',tex='rose',uMode=tuple(c*.8 for c in s.pt.curve(t*1.2)),uBase=cl_,uPrint=(.105,-.80,.10,.10*s.ra),uP0=(1,.5,0,0),**dict(B,uSide=0.))
         y=.085+.02*math.sin(t*4);S0=1.04*(1+.03*kick);C=lambda x,ang=0.,z=0.:tr(x,y,z)@tr(0,-.33,0)@ry(ang)@sc(S0)@tr(0,.33,0)
-        if not wide:[H_,T_,S_][k](C(0,sp+a*.4+.10))
+        if not wide:[H_,T_,S_][k]((tr(0,-.128,0)@C(0,sp+a*.4+.10)@tr(0,-.33,0)@sc(.87)@tr(0,.33,0)) if k==0 else C(0,sp+a*.4+.10))
         else:
             for i,(f,x) in enumerate(((H_,-1.06),(T_,-.34),(S_,.38),(P_,1.02))):
-                w=spring(pr(i*.03,.6,q)*.6,2.2,9);M=tr(x*w,(1-w)*.3+(.30 if f is P_ else .0),0)@C(0,(1-w)*3+.15*math.sin(t*3+i))@sc(.86 if f is not P_ else .74);f(M)
-        m=s.W[wd];u=eo((q+.03)/.10,3);sq=.22*math.exp(-q*13)*math.cos(q*42);z=.46 if not wide else .55;W0=(1.36 if not wide else 1.95);h=.31 if not wide else .34;yb=-.76 if not wide else -1.02;E.draw(m,'paint',ry(a*.75)@tr(0,yb+h*(1-sq)/2-(1-u)*.8,z)@sc(min(W0,.34*len(wd))/m.w*(1+sq*.3),h*(1-sq),.40),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.36)+(0,),uRough=.6,uSpec=.6)
+                w=spring(pr(i*.03,.6,q)*.6,2.2,9);M=tr(x*w,(1-w)*.3+(.30 if f is P_ else -.115 if f is H_ else .02),0)@C(0,(1-w)*3+.15*math.sin(t*3+i))@sc(.75 if f is H_ else .86 if f is not P_ else .74);f(M)
+        n,asp=s.CH[wd];u=eo((q+.03)/.11,3);sq=.16*math.exp(-q*13)*math.cos(q*42);z=.46 if not wide else .55;W0=min(1.10,asp*.198) if not wide else 1.72;yb=(-.655 if k==0 else -.640 if k==1 else -.612) if not wide else -.885;fe=np.array(FELT[wd]);Mt=ry(a*.75)@tr(0,yb-(1-u)*.7,z)@rz(.035*(1 if k%2 else -1)+(1-u)*.4)@rx(-.10-.5*(1-u))
+        for i in range(6):E.draw(s.card,'patchc',Mt@tr(0,0,.0045*i)@sc(W0*(1+sq*.4),W0/asp*1.12*(1-sq),1),tex=n,cut=.5,uBase=tuple(fe*.55),uP0=(1. if i==5 else 0.,0,0,0),uSpec=0.,cast=i in(0,5))
         return tuple(np.array(bg)*.9)
     def __call__(s,E,t):
         if t<4:return s.stick(E,t)
         return s.emb(E,t-4.) if t<6 else s.many(E,t)
 MATS['cloth2']=MATS['weave'].replace('*X.r','').replace('mix(1.,w.z,.85)','mix(1.,w.z,.75)')
 MATS['ink3']='void mat_(inout Mat m){vec4 t=texture(uTex,U);m.a=t.a*uAlpha;m.base=vec3(0);m.ao=0.;m.sheen=0.;m.emit=t.rgb*.95+.002;}'
-MATS['stkm']='void mat_(inout Mat m){vec4 t=texture(uTex,U);m.a=t.a;m.base=gl_FrontFacing?t.rgb*.62:vec3(.55,.54,.5);m.rough=.3;m.sheen=0.;}'
+MATS['stkm']='void mat_(inout Mat m){vec4 t=texture(uTex,U);m.a=t.a;m.base=gl_FrontFacing?t.rgb*.66:vec3(.40,.39,.37);m.rough=.6;m.sheen=0.;m.ao=1.;}'
+MATS['patchc']='''void mat_(inout Mat m){vec4 t=texture(uTex,U);if(t.a<.5)discard;if(uP0.x<.5){m.base=uBase*(.6+.4*vn(U*vec2(600.,120.)));}else{float l=dot(t.rgb,vec3(.3,.6,.1));vec2 d=vec2(dFdx(l),dFdy(l));m.base=t.rgb*.80;m.n=normalize(m.n+vec3(-d*1.6,0.));}m.sheen=.10;m.rough=.9;m.ao=1.;}'''
 CURL='void deform(inout vec3 q,inout vec3 m){float k=uBend.x;if(k>.02){float s=(q.x*uBend.y+q.y*.6+.55);s=max(s,0.);float r=1./k;float a=s/r;float d=s-r*sin(a);q.x-=uBend.y*d*.86;q.y-=d*.51;q.z+=r*(1.-cos(a));m=normalize(vec3(-uBend.y*sin(a)*.86,-sin(a)*.51,cos(a)));}}'
 def post(a,t):return srgb(tone(bloom(a,.05,.9),.76))

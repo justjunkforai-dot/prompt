@@ -26,7 +26,7 @@ def frame(f,G):
     for h,g in HIT:
         q=t-h
         if -.001<=q<.5:k+=g*math.exp(-q*15);z+=g*math.exp(-q*12)
-    if t<69:
+    if t<69.9:
         ca=.0007+.0042*min(k,1.8)
         if z>.03:a=zoom(a,1+.010*min(z,1.6),2.4*z*math.sin(t*151),2.4*z*math.cos(t*133))
         a=np.dstack([zoom(a[...,0],1+ca),a[...,1],zoom(a[...,2],1+.00001-ca*.0+ca*.0)]) if 0 else np.dstack([zoom(a[...,0],1+ca),a[...,1],zoom(a[...,2],max(1.,1-ca*.5))]) 
@@ -34,8 +34,7 @@ def frame(f,G):
         q=t-h
         if -.001<=q<.25:a=a+(255-a)*g*math.exp(-q*22)
     a=a*VG;r=np.random.default_rng(f);g=G[r.integers(len(G))];oy,ox=r.integers(0,200,2);g=g[oy:oy+H,ox:ox+W]
-    lum=a.mean(2,keepdims=True)/255.;fd=min(1.,max(0.,(70-t)/1.0),t/.6+.15);a=a+g[...,None]*(1.4+1.9*lum*(1-lum)*2)*fd
-    if t>=69.3:a=a*max(0.,1-(t-69.3)/.5)
+    lum=a.mean(2,keepdims=True)/255.;fd=.8+.2*min(1.,max(0.,(70-t)/1.0),t/1.0);a=a+g[...,None]*(1.4+1.9*lum*(1-lum)*2)*fd
     return np.clip(a+.5,0,255).astype('u1')
 def seg(k,f0,f1,crf,o):
     rng=np.random.default_rng(9);G=[]
