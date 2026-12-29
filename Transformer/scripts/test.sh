@@ -46,6 +46,7 @@ xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination 
 status=${PIPESTATUS[0]}
 sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
+[ $status -eq 0 ] || { sleep 5; python3 scripts/crash-report.py; }
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
 for shot in /tmp/results/screens/*.png; do
   [ -f "$shot" ] || continue
