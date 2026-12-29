@@ -38,13 +38,13 @@ class Shot:
             p=c+np.array([math.sin(t*.4+i)*.12,t*.05+math.cos(t*.3+i*2)*.08,0]);p[1]=(p[1]+1.6)%3.2-1.6
             if np.dot(p-e,f)>.15 and abs(p[0]-e[0])<2.6:E.draw(s.q,'mote',tr(*p)@B@sc(sz),blend=True,add=True,cast=False,uEmit=tuple(np.array([1.,.75,.5])*.55*ss(.5,1.5,t)*(1-a*.6)),uSpec=0.)
         if 'S2in' in E.texs and t>1.6:
-            zc=-1.35;h=2*math.tan(math.radians(34)/2)*(-.42-zc);E.u['uFade']=ss(3.72,3.35,t);E.draw(s.card,'portal',tr(9.17,0,zc)@sc(3*h*E.W/E.H,3*h,1),tex='S2in',cast=False,uSpec=0.,uEmit=(1,1,1),uP0=(needle.HX0,needle.HX1,needle.HR+.02,0))
+            zc=-1.35;h=2*math.tan(math.radians(34)/2)*(-.42-zc);E.u['uFade']=ss(3.72,3.35,t);E.u['uOv']=getattr(E,'ov',1.);E.draw(s.card,'portal',tr(9.17,0,zc)@sc(3*h*E.W/E.H,3*h,1),tex='S2in',cast=False,uSpec=0.,uEmit=(1,1,1),uP0=(needle.HX0,needle.HX1,needle.HR+.02,0))
         return (.0015,.0015,.002)
 MATS['mote']='void mat_(inout Mat m){float d=length(U-.5)*2.;m.base=vec3(0);m.a=1.;m.ao=0.;m.emit=uEmit*smoothstep(1.,.2,d);if(d>1.)m.a=0.;}'
-MATS['portal']='''uniform float uFade;
-void mat_(inout Mat m){vec3 d=P-uCam;float k=-uCam.z/d.z;vec3 h=uCam+d*k;float dx=h.x-clamp(h.x,uP0.x,uP0.y);if(uCam.z>0.&&length(vec2(dx,h.y))>uP0.z)discard;m.base=vec3(0);m.sheen=0.;m.ao=0.;vec2 q=(U-.5)*3.,o=max(abs(q)-.5,0.);m.emit=texture(uTex,clamp(q+.5,.001,.999)).rgb*mix(1.,exp(-dot(o,o)*9.),uFade);}'''
+MATS['portal']='''uniform float uFade,uOv;
+void mat_(inout Mat m){vec3 d=P-uCam;float k=-uCam.z/d.z;vec3 h=uCam+d*k;float dx=h.x-clamp(h.x,uP0.x,uP0.y);if(uCam.z>0.&&length(vec2(dx,h.y))>uP0.z)discard;m.base=vec3(0);m.sheen=0.;m.ao=0.;vec2 q=(U-.5)*3.,o=max(abs(q)-.5*uOv,0.);m.emit=texture(uTex,clamp(q/uOv+.5,.001,.999)).rgb*mix(1.,exp(-dot(o,o)*9.),uFade);}'''
 def post(a,t):return srgb(tone(bloom(a,.16,.75)))
 
 def pre(E):
-    f=S+'/feed/s02first.png'
+    f=S+'/feed/s02over.png';E.ov=2.
     if os.path.exists(f):a=cv2.imread(f)[:,:,::-1];b=np.empty(a.shape[:2]+(4,),'u1');b[...,:3]=a;b[...,3]=255;E.tex('S2in',b,wrap=False)
