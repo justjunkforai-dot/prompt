@@ -32,7 +32,12 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
 export TEST_RUNNER_RESULTS=/tmp/results
-xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator \
+# A commit message with "[tests: testOne testTwo]" runs only those, for quick rounds. Plain commits run everything.
+ONLY=()
+for name in $(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}"); do
+  if grep -q "func $name(" UITests/*.swift; then ONLY+=("-only-testing:TransformerUITests/ScreenTests/$name"); else ONLY+=("-only-testing:TransformerTests/ConversionTests/$name"); fi
+done
+xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
   ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
 status=$?
 grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|has crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
