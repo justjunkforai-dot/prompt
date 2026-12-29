@@ -144,11 +144,20 @@ final class ScreenTests: XCTestCase {
         app.buttons["Download from a link"].firstMatch.tap()
         XCTAssert(app.buttons["Open the browser"].waitForExistence(timeout: 10))
         app.textFields["link"].tap()
-        app.textFields["link"].typeText("127.0.0.1:8765/album.html")
+        app.textFields["link"].typeText("http://127.0.0.1:8765/album.html")
         app.buttons["Open the browser"].tap()
         XCTAssert(app.buttons["Close the browser"].waitForExistence(timeout: 20))
-        sleep(4)
+        XCTAssert(app.webViews.links["Notes"].waitForExistence(timeout: 30), "the page should load")
+        sleep(1)
         snap("26-browser")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssert(app.buttons["Download 3"].waitForExistence(timeout: 60), "Download in the browser should look the page up")
+
+        app.buttons["Clear"].tap()
+        app.textFields["link"].typeText("http://127.0.0.1:1/nothing")
+        app.buttons["Open the browser"].tap()
+        XCTAssert(app.staticTexts["This page didn't open"].waitForExistence(timeout: 30))
+        snap("27-browser-problem")
     }
 }
 

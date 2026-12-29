@@ -1,5 +1,6 @@
 import AVFoundation
 import PDFKit
+import WebKit
 import XCTest
 @testable import Transformer
 
@@ -387,6 +388,39 @@ final class ConversionTests: XCTestCase {
         // And the next one works.
         let found = try await Downloader.look(site + "files/notes.txt")
         XCTAssertEqual(found.mode, "one")
+    }
+
+    @MainActor func testSignInsReachTheDownloader() async throws {
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: ".example.com", .path: "/", .name: "sessionid", .value: "abc123", .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 9999)]))
+        await store.setCookie(cookie)
+        let file = try await Browser.exportCookies(to: Paths.temporary())
+        let text = try String(contentsOf: try XCTUnwrap(file), encoding: .utf8)
+        XCTAssert(text.hasPrefix("# Netscape HTTP Cookie File\n"))
+        let line = try XCTUnwrap(text.split(separator: "\n").first { $0.contains("sessionid") }).components(separatedBy: "\t")
+        XCTAssertEqual([line[0], line[1], line[2], line[3], line[5], line[6]], [".example.com", "TRUE", "/", "TRUE", "sessionid", "abc123"])
+        // Python has to accept the file too.
+        let found = try await Downloader.look(site + "files/notes.txt")
+        XCTAssertEqual(found.mode, "one")
+        await store.deleteCookie(cookie)
+    }
+
+    /// Real websites, from the build machine. Some always refuse data centres, so this only asks that most work.
+    func testRealWebsites() async throws {
+        let links = ["https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf", "https://www.dailymotion.com/video/x5kesuj", "https://x.com/NASA",
+                     "https://www.tiktok.com/@nasa", "https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy", "https://www.youtube.com/@NASA"]
+        var worked = 0
+        for link in links {
+            do {
+                let found = try await Downloader.look(link)
+                let choice = try XCTUnwrap(found.mode == "profile" ? found.choices.first { $0.id == "avatar" } : found.choices.last { $0.id != "sound" } ?? found.choices.first)
+                let done = try await Downloader.fetch(found, [choice.id], into: Paths.temporary())
+                let file = try XCTUnwrap(done.files.first)
+                print("CHECKED downloads \(link): \(file.lastPathComponent), \(Archive.fileSize(file)) bytes, \(FileKind.detect(file))")
+                worked += 1
+            } catch { print("CHECKED downloads \(link): no, \(error.localizedDescription.prefix(200))") }
+        }
+        XCTAssertGreaterThanOrEqual(worked, 3)
     }
 
     func testUniqueNames() throws {

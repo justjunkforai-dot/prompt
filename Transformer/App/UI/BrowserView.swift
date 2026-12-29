@@ -25,6 +25,17 @@ struct BrowserView: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
             if model.isLoading { ProgressView(value: model.progress).progressViewStyle(.linear) }
             WebPage(web: model.web).ignoresSafeArea(edges: .bottom)
+                .overlay {
+                    if let problem = model.problem {
+                        VStack(spacing: 14) {
+                            Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(Theme.silver)
+                            Text("This page didn't open").font(.headline)
+                            Text(problem).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Button("Try again") { model.go(address) }.buttonStyle(GlassButton())
+                        }
+                        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Backdrop())
+                    }
+                }
         }
         .background(Theme.ink.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
@@ -39,8 +50,8 @@ struct BrowserView: View {
             .padding(10).glass(30, smoked: true).padding(.horizontal, 12).padding(.bottom, 4)
         }
         .preferredColorScheme(.dark).tint(.white)
-        .onAppear { if model.web.url == nil { model.web.load(URLRequest(url: start)) } }
-        .onChange(of: model.address) { new in if !typing { address = new } }
+        .onAppear { if model.web.url == nil { address = start.absoluteString; model.web.load(URLRequest(url: start)) } }
+        .onChange(of: model.address) { new in if !typing, !new.isEmpty { address = new } }
     }
 }
 
@@ -59,6 +70,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published private(set) var media: [String] = []
+    @Published private(set) var problem: String?
     private var watching: [NSKeyValueObservation] = []
 
     /// Reports sound and video files as pages load them, in every frame.
@@ -120,7 +132,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         (web.url?.absoluteString ?? address, media, web.title)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { media = [] }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { media = []; problem = nil }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let error = error as NSError
+        // Not failures: a newer page replaced this one, or the link turned into a download.
+        if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" { return }
+        problem = error.localizedDescription
+    }
 
     /// Links that want a new window open here instead.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
