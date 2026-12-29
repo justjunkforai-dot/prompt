@@ -1,0 +1,5 @@
+from s12 import *;from s12 import post as _p
+class Shot(Shot):
+    DUR=1.5
+    def __call__(s,E,t):ft=E.ft;E.ft=ft+8.;r=s.many(E,t+8.);E.ft=ft;return r
+def post(a,t):return _p(a,8.+t)
