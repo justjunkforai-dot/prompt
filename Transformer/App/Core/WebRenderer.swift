@@ -55,15 +55,12 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
     }
 
     private func print(landscape: Bool) throws -> Data {
-        try print(on: landscape ? CGRect(x: 0, y: 0, width: 841.8, height: 595.2) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8), margin: 28)
-    }
-
-    private func print(on page: CGRect, margin: CGFloat, limit: Int = .max) throws -> Data {
-        let printer = Printer(page: page, margin: margin)
+        let page = landscape ? CGRect(x: 0, y: 0, width: 841.8, height: 595.2) : CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
+        let printer = Printer(page: page, margin: 28)
         printer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
         let data = NSMutableData()
         UIGraphicsBeginPDFContextToData(data, page, nil)
-        let pages = min(limit, printer.numberOfPages)
+        let pages = printer.numberOfPages
         printer.prepare(forDrawingPages: NSRange(location: 0, length: pages))
         for i in 0..<pages {
             UIGraphicsBeginPDFPage()
@@ -104,9 +101,7 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         return html ?? ""
     }
 
-    enum Drawing: String, CaseIterable { case snapshot, capture, print }
-
-    static func svg(_ url: URL, by method: Drawing = .snapshot) async throws -> CGImage {
+    static func svg(_ url: URL) async throws -> CGImage {
         let data = try Data(contentsOf: url)
         guard let root = XNode.parse(data), root.name == "svg" else { throw AppError.message("This SVG drawing is damaged.") }
         func number(_ s: String?) -> Double? { s.flatMap { $0.contains("%") ? nil : Double($0.prefix { $0.isNumber || $0 == "." }) } }
@@ -115,7 +110,6 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         guard w > 0, h > 0 else { throw AppError.message("This SVG drawing is empty.") }
         let scale = 700 / max(w, h)
         (w, h) = ((w * scale).rounded(.up), (h * scale).rounded(.up))
-        let failure = AppError.message("This SVG drawing couldn't be drawn.")
 
         let r = await WebRenderer(width: w)
         r.web.frame.size.height = h
@@ -127,21 +121,10 @@ final class WebRenderer: NSObject, WKNavigationDelegate {
         let html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/><style>html,body{margin:0;background:transparent}img{display:block;width:\(w)px;height:\(h)px}</style></head><body><img src=\"data:image/svg+xml;base64,\(data.base64EncodedString())\"/></body></html>"
         try await r.load { $0.loadHTMLString(html, baseURL: nil) }
 
-        let area = CGRect(x: 0, y: 0, width: w, height: h)
-        switch method {
-        case .snapshot:
-            let configuration = WKSnapshotConfiguration()
-            configuration.rect = area
-            guard let image = try await r.web.takeSnapshot(configuration: configuration).cgImage else { throw failure }
-            return image
-        case .capture:
-            let configuration = WKPDFConfiguration()
-            configuration.rect = area
-            guard let image = try Images.pages(of: try await r.web.pdf(configuration: configuration), pixels: 2048, opaque: false).first else { throw failure }
-            return image
-        case .print:
-            guard let image = try Images.pages(of: try r.print(on: area, margin: 0, limit: 1), pixels: 2048, opaque: false).first else { throw failure }
-            return image
-        }
+        // Not WKWebView's Swift-only pdf(configuration:): it needs a library that iOS 18 doesn't have, and then the app won't start.
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = CGRect(x: 0, y: 0, width: w, height: h)
+        guard let image = try await r.web.takeSnapshot(configuration: configuration).cgImage else { throw AppError.message("This SVG drawing couldn't be drawn.") }
+        return image
     }
 }

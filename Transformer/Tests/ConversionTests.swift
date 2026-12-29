@@ -284,14 +284,6 @@ final class ConversionTests: XCTestCase {
         }
         for ext in Images.targets where !["pbm", "pgm", "xbm", "wbmp", "fits", "exr", "hdr", "pfm", "phm", "ico", "icns"].contains(ext) {
             let made = try await Converter.convert(png, kind: .image, to: ext, group: "Pictures", options: ConvertOptions(), into: Paths.temporary(), progress: { _ in })
-            if ext == "svg", let keep = Self.keep {  // seen in the CI log
-                let folder = keep.appendingPathComponent("screens")
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                for method in WebRenderer.Drawing.allCases {
-                    let image = try await WebRenderer.svg(made[0], by: method)
-                    try Images.pngData(image)?.write(to: folder.appendingPathComponent("svg-\(method.rawValue).png"))
-                }
-            }
             try await compare(made[0], ext)
         }
         for ext in ["mp4", "mov", "webm", "avi", "wmv", "mpg", "3gp", "gif"] {
