@@ -19,6 +19,7 @@ class Shot:
         import polish;polish.goldfix(E)
         from s04 import sdf;E.tex('sdf',sdf(),mip=False,wrap=False)
         s.tx={w:text3d(E,'dela',w,1.,.30,.02) for w,_,_ in WD};s.rail=Tube(E,900,9);s.card=quad(E)
+        import ppl;s.look=ppl.Look(E);E.env('studio')
         s.ps=sk.Surf(900,1080);s.pn=sk.Surf(1000,1200);s.logo=None;s.pk=None
         cs=sk.Surf(256,256);c=cs.c;c.clear(0);p=skia.Path();[p.lineTo(*q) if i else p.moveTo(*q) for i,q in enumerate([(40,20),(40,206),(86,164),(118,236),(152,221),(121,151),(184,151)])];p.close();c.drawPath(p,sk.P((1,1,1),1,stroke=22));c.drawPath(p,sk.P(BLACK));E.tex('cur',sk.straight(cs.np()),wrap=False)
     # ---------- the endless rail
@@ -101,7 +102,7 @@ class Shot:
                 if 0<=t-c<.4:w=(t-c)/.4;pc=keys(c,[(a_,(x,y)) for a_,x,y in P0],lambda u:eio(u,2.6));E.draw(s.card,'ring',PMm@tr(*(s.pt(*pc)+[0,0,.006]))@sc(.05+.30*eo(w,3)),blend=True,cast=False,uSpec=0.,uP0=(1-w,0,0,0),uEmit=tuple(np.array(ORANGE)*1.) if k!=1 else tuple(np.array(BLACK)))
         E.draw(s.card,'ink3',PMm@tr(L[0]+.034*sc_/.105,L[1]-.044*sc_/.105,z)@sc(sc_),blend=True,cast=False,tex='cur',uSpec=0.)
         return tuple(np.array(bg))
-    def __call__(s,E,t):s.CLEAN=float(t>=4.);s.SHJ=.014*s.CLEAN;return s.railshot(E,t) if t<4. else s.yours(E,t-4.)
+    def __call__(s,E,t):s.CLEAN=1.;s.SHJ=.014;return s.look(E,t) if t<4. else s.yours(E,t-4.)
 MATS['flood']='void mat_(inout Mat m){float d=length((P.xy-uP0.xy)*vec2(1.,1.))+.05*vn(P.xy*6.);float k=smoothstep(uP0.z+.006,uP0.z-.006,d);m.base=mix(uP1.rgb,uBase,k);m.sheen=0.;}'
 MATS['panelm']='void mat_(inout Mat m){vec4 t=texture(uTex,U);m.base=t.rgb*.62;m.sheen=0.;m.rough=.8;}'
 MATS['ring']='void mat_(inout Mat m){float d=length(U-.5)*2.;float w=.05+.22*uP0.x;float a=smoothstep(1.,.97,d)*smoothstep(1.-w-.03,1.-w,d)*uP0.x;m.base=vec3(0);m.ao=0.;m.a=a;m.emit=uEmit;}'

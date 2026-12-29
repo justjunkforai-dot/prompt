@@ -4,9 +4,9 @@ from pedalboard import Pedalboard,Reverb,Compressor,Limiter,HighpassFilter,Lowpa
 from scipy.signal import resample_poly,butter,sosfilt
 SR=48000;D=76.;N=int(D*SR);rng=np.random.default_rng(3)
 L={};SEC=[(0,3.9,2.),(14.1,15.95,6.),(16.2,17.9,4.),(18,21.9,5.5),(24,24.9,3.),(38.4,41.9,4.),(42,45.6,4.),(52,53.9,2.),(48,49.6,2.),(58,61.9,3.)]
-AL=dict(shing='thin-steel-blade-shing',punch='needle-punching-through-thick',pull='thread-pulled-very-fast',sew='industrial-sewing-machine-starting',whoosh='heavy-cloth-whoosh-passing',rip='thick-denim-ripping-apart',slam='huge-heavy-stuffed-leather',sub='massive-deep-sub-bass',spark='electric-spark-arc-zap',balloon='squeaky-rubber-balloon-inflating',hang='many-clothes-hangers-sliding',snip='large-tailor-s-fabric-scissors',riser='reversed-suction-riser-air',shout='group-of-men-shouting',fire='fire-burst-ignition-whoosh',click='single-premium-soft-mechanical',slap='slap',peel='peel',embro='embro',ting='ting',buzz='buzz',pop='pop',chime='chime')
+AL=dict(shutter='shutter',crowd='crowd',shing='thin-steel-blade-shing',punch='needle-punching-through-thick',pull='thread-pulled-very-fast',sew='industrial-sewing-machine-starting',whoosh='heavy-cloth-whoosh-passing',rip='thick-denim-ripping-apart',slam='huge-heavy-stuffed-leather',sub='massive-deep-sub-bass',spark='electric-spark-arc-zap',balloon='squeaky-rubber-balloon-inflating',hang='many-clothes-hangers-sliding',snip='large-tailor-s-fabric-scissors',riser='reversed-suction-riser-air',shout='group-of-men-shouting',fire='fire-burst-ignition-whoosh',click='single-premium-soft-mechanical',slap='slap',peel='peel',embro='embro',ting='ting',buzz='buzz',pop='pop',chime='chime')
 # anchor (s) inside each file: the moment that must meet the picture
-AN={'shing1':.095,'shing2':.095,'punch1':.018,'punch2':.026,'pull1':1.05,'pull2':.82,'whoosh1':.508,'whoosh2':.38,'whoosh3':.373,'whoosh4':.426,'rip1':.33,'rip2':.32,'slam1':.33,'slam2':.335,'slam3':.27,'slam4':.36,'sub1':.02,'sub2':.10,'spark1':.268,'spark2':.330,'snip1':.642,'snip2':.273,'riser1':3.16,'riser2':3.16,'shout1':.30,'shout2':.43,'fire1':.40,'fire2':.30,'click1':.18,'click2':.077,'slap1':.286,'slap2':.226,'slap4':.241,'peel1':.45,'ting1':.66,'ting2':.634,'balloon1':.35,'balloon2':.44,'embro1':.33,'embro2':.35,'sew1':0,'sew2':0,'hang1':0.,'hang2':0.}
+AN={'shutter1':.012,'shutter2':.012,'crowd1':.05,'shing1':.095,'shing2':.095,'punch1':.018,'punch2':.026,'pull1':1.05,'pull2':.82,'whoosh1':.508,'whoosh2':.38,'whoosh3':.373,'whoosh4':.426,'rip1':.33,'rip2':.32,'slam1':.33,'slam2':.335,'slam3':.27,'slam4':.36,'sub1':.02,'sub2':.10,'spark1':.268,'spark2':.330,'snip1':.642,'snip2':.273,'riser1':3.16,'riser2':3.16,'shout1':.30,'shout2':.43,'fire1':.40,'fire2':.30,'click1':.18,'click2':.077,'slap1':.286,'slap2':.226,'slap4':.241,'peel1':.45,'ting1':.66,'ting2':.634,'balloon1':.35,'balloon2':.44,'embro1':.33,'embro2':.35,'sew1':0,'sew2':0,'hang1':0.,'hang2':0.}
 def attack(n):
     x=np.abs(load(n)).max(1);h=48;e=x[:len(x)//h*h].reshape(-1,h).max(1);e=np.convolve(e,np.ones(6)/6,'same');k=np.argmax(e);return max(0,(np.argmax(e[:k+1]>.6*e[k])-2))*h/SR
 def load(n):
@@ -61,6 +61,8 @@ for i,h in enumerate((16.,16.5,17.,17.5)):put('balloon1',h+.03,-20,rate=1.0+.1*i
 # --- S5 spin (18-22)
 put('whoosh1',18.08,-7,rate=1.05,rev=-16,dk=3);put('hang2',18.6,-27,a=.55,b=1.6,hp=900)
 for i in range(6):h=19+i*.5;put(W(i),h-.02,-5.5,pan=(-.75,.75)[i%2],rate=1.12,rev=-18,dk=2.5);put(SL(i),h+.04,-11,rate=1.25);put('click2',h+.05,-14,rate=.8,rev=-18)
+for i in range(6):put(c('shutter',1+i%2),19+i*.5+.015,-11,pan=(.4,-.4)[i%2],rate=1.+.05*(i%2),rev=-14)
+for i,h in enumerate((.55,1.55,2.55)):put(c('shutter',1+i%2),h,-13,pan=(-.4,.4,0.)[i],rev=-12)
 # --- S6 dragon, focus (22-26)
 put('whoosh4',22.3,-9,rate=.8,rev=-14);put(SL(2),22.34,-10,rate=.8,rev=-16)
 for i,(h,g) in enumerate(((22.95,-25),(23.08,-22),(23.2,-20),(23.3,-18),(23.4,-16))):put(c('spark',1+i%2),h,g,pan=rng.uniform(-.6,.6),rate=rng.uniform(1.1,1.6),rev=-14)
@@ -82,7 +84,12 @@ put('snip2',34.27,-11,pan=-.4,rev=-16);put('snip1',34.77,-12,pan=.4,rate=1.1,rev
 for i in range(4):h=36+i*.25;put('click1',h,-6,rate=1-.08*i,rev=-18);put(SL(i),h,-7-.5*i+i,rate=1.35-.13*i,pan=.4,dk=3)
 put(SL(1),37.,-4,rev=-18,dk=3);put(SL(2),37.25,-4,rate=1.05,rev=-18,dk=3);put('embro2',37.,-14,a=.35,b=.85,rate=1.2);put('snip2',37.5,-3,rev=-3);put('pull2',37.98,-19,rate=1.6,rev=-10)
 # --- S9 rail (38-42), customiser (42-46)
-put('sub1',38.,-3.5,rev=-22,dk=6);put(SL(3),38.,-3,rate=.8,rev=-16);put('hang2',38.05,-13,a=.5,b=2.9,rate=1.1,fo=.4,hp=300);put('hang1',40.0,-14,a=.3,b=2.4,fo=.3,rate=1.05,hp=300)
+put('sub1',38.,-3.5,rev=-22,dk=6);put(SL(3),38.,-3,rate=.8,rev=-16);
+# the lookbook: a camera goes off on every person, everybody pops up on 41
+for i,h in enumerate((38.,38.5,39.,39.5,40.,40.25,40.5,40.75)):put(c('shutter',1+i%2),h,-7.5,pan=(-.45,.45)[i%2],rate=1.+.04*(i%3),rev=-14)
+for h in(40.25,40.75):put(W(1),h,-11,pan=.6,rate=1.35,rev=-18);put(SL(2),h,-9,rate=1.35)
+put('crowd1',41.02,-11.5,a=0.,b=1.25,fo=.45,rev=-14);put(SL(3),41.,-3.5,rate=.85,rev=-14,dk=4);put('sub2',41.,-7,rate=1.1,dk=2)
+for i,dl in enumerate((.0,.02,.05,.07,.08,.10,.12,.13)):put(SL(i),41.03+dl*1.25,-19,rate=1.7+.07*i,pan=(-.7,.7,-.4,.0,.4,-.8,.8,0.)[i],hp=350)
 for i in range(1,8):h=38+i*.5;put(W(i),h,-9.5,pan=(-.8,.8)[i%2],rate=1.15,rev=-18,dk=2);put(SL(i),h,-11,rate=1.3)
 put('whoosh1',41.98,-7,rate=.9,rev=-16)
 for i in range(9):put(c('click',1+i%2),42.12+i*.105,-7,pan=.45,rate=rng.uniform(.95,1.25),rev=-24)

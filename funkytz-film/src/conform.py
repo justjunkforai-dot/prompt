@@ -7,7 +7,7 @@ HIT=[(10+i*.25,.45) for i in range(7)]+[(h,.7) for h in(12.,12.5,13.,13.5)]+[(16
 FL=[(10.,.35),(16.,.25),(30.,.30),(38.,.25),(64.,.22)]
 yy,xx=np.mgrid[0:H,0:W].astype('f4');rr=np.hypot((xx-W/2)/(W/2),(yy-H/2)/(H/2)*.8);VG=(1-.20*np.clip(rr-.45,0,1)**1.7)[...,None].astype('f4')
 # cold open: the clothes hit first. two garments, five frames each, on each metal ring
-BURST=[(.55,(('s05',66),('s12',381))),(1.55,(('s05',126),('s12',411))),(2.55,(('s05',216),('s12',441)))]
+BURST=[(.55,(('s09',17),('s05',131))),(1.55,(('s09',103),('s05',161))),(2.55,(('s09',72),('s09',207)))]
 def src(f):
     t=f/FPS
     for h,L in BURST:

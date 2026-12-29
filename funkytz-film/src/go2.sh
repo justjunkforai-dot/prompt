@@ -11,8 +11,12 @@ for a,b in plan.CH[sys.argv[1]]:print(a,b)
 P
 }
 r s07 .62 ../final60/s07; r s03 .70 ../final60/s03
-n s05 .75; n s08 .70; n s12 .64; n s07 .62; r s09 .70 ../final60/s09 0 3.95; n s09 .70; n s02 .62
-r s12x .5 ../feed60/s12x; r fa .5 ../feed60/fa; r fb .5 ../feed60/fb; [ -f ../feed60/clips.ok ] || { python3 recclips.py && touch ../feed60/clips.ok; }; r fc .5 ../feed60/fc
-r s10 2.2 ../new/s10 6.88 7.46; n s10 .66
+n s08 .70; n s12 .64; n s07 .62; r s09 .70 ../new/s09 3.95 8; n s02 .62
+r s12x .5 ../feed60/s12x; r fa .5 ../feed60/fa; r fb .5 ../feed60/fb
 r s11 2.0 ../new/s11 13.34 13.58; n s11 .62
+# scenes with real people: need ../ppl.ok (cut-outs and scene code approved)
+while [ ! -f ../ppl.ok ]; do sleep 2; done
+n s05 .75; n s09 .70
+[ -f ../feed60/clips.ok ] || { python3 recclips.py && touch ../feed60/clips.ok; }; r fc .5 ../feed60/fc
+r s10 2.2 ../new/s10 6.88 7.46; n s10 .66
 python3 plan.py; echo GO2DONE

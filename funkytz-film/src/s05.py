@@ -1,4 +1,6 @@
-from tee import *
+from tee import *;import ppl
+WHO=dict(human='human-after-all_0',dealer='dealer_0',king='king-stay-focused_0',gold='saragarhi-1897_0',balance='balance_0',cute='too-cute-panda_0')
+PY=dict(human=-.055,dealer=-.05,king=-.055,gold=-.03,balance=-.045,cute=-.05)
 #      time  print  cloth  bg  ink  word    size(width m) y  gloss
 SET=[(0.,None,(.02,.018,.017),BLACK,ORANGE,'FUNK ',0,0),
  (1.,'human',(.018,.017,.0165),CREAM,ORANGE,'HUMAN ',.335,-.305),
@@ -24,6 +26,9 @@ class Shot:
         E.u.update(uKeyPos=(-2.7,1.75,2.1),uKeyCol=(2.15,2.1,2.0),uAmb=.64 if cl_[0]<.1 else .76,uSky=.65,uRim=(.62,.62,.68) if cl_[0]<.1 else (.10,.10,.11),uRimDir=(.55,.35,-.75));E.keyc=(0,yc,-.1);E.keyr=1.05;E.keysize=.28;E.skyr=1.15
         E.cam(e,g,fov=37,focus=np.linalg.norm(e-g)-.1,ap=.008*z,near=.05,far=30,roll=.05*math.sin(t*1.9)*z+.05*kick*(1 if k%2 else -1))
         n,asp=word(E,wd.strip(),wd);wz=-.62;E.draw(s.w,'wall',tr(0,yc,wz)@sc(5.2,3.2,1),tex=n,uBase=tuple(np.array(bg)*.66),uInk=tuple(np.array(ink)*.66),uSpec=0.,uP0=(5.2,3.2,z if k==0 else 1.,0),uRow=(.62*(1-.04*kick),asp,.30*(t-T0)+.55*(1-expo((t-T0+.1)*3)),.5),cast=False,uAmb=.86,uRim=(0,0,0))
+        rem=a-round(a/math.pi)*math.pi
+        if k>0 and abs(rem)<.80:
+            q=t-B[k-1];fl=math.exp(-max(0,q)*13)*(q>-.03);ppl.put(E,WHO[pn],tr(0,yc+PY[pn]+.004*math.sin(t*4),.02)@ry(rem*.62+.10*math.sin(q*3.2-.5))@sc(1.13*(1+.04*fl)),wrap=bg,sw=-.8+3.*max(0,q),fl=.40*fl,wr=.30);return tuple(bg)
         M=tr(0,yc+.02*math.sin(t*4),0)@rx(.03*math.sin(t*3))@ry(a+.12*math.sin(t*2.2)*z)@sc(1.06+.03*kick)@tr(0,-yc,0)
         cu=s.t.curve(t*1.0);u=dict(uMode=tuple(c*.7 for c in cu),uBend=(lag*.30,min(.30,abs(om)*.011),min(.35,abs(om)*.012),0),uBase=cl_,uRough=.88,uSheen=.10 if cl_[0]<.1 else .15,uWeaveS=9.,uWeaveN=.40,uSide=1. if k%2==0 else 0.)
         if k==0:u.update(uP1=(1.,1-ss(.08,.55,t),0,0),uQ=(0,-.30,.2435,0),uT=t+2.,uAmp=1.)
