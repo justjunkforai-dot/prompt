@@ -15,7 +15,7 @@ def sdf(word='FUNK'):
     m=skia.Matrix();m.setRectToRect(b,skia.Rect.MakeXYWH(N/2-1.42/8*N,N/2-.62/8*N,1.42/4*N,.62/4*N),skia.Matrix.kFill_ScaleToFit);p.transform(m);s.c.drawPath(p,sk.P((1,1,1)));m=(s.np()[...,0]>127).astype('u1')
     d=(cv2.distanceTransform(1-m,cv2.DIST_L2,5)-cv2.distanceTransform(m,cv2.DIST_L2,5))/N*4;d=cv2.GaussianBlur(d.astype('f4'),(0,0),1.6);a=np.dstack([d/.8]*4).astype('f2');np.save(f,a);return a
 class Shot:
-    DUR=4.;SHADOWS=False;N=36;ENV='studio';SHUT=.6
+    DUR=4.;SHADOWS=False;N=36;ENV='studio';SHUT=.30;CUTS=[1.,1.25,1.5,1.75,2.]
     def __init__(s,E):
         E.tex('sdf',sdf(),mip=False,wrap=False);s.S=sk.Surf(E.W,E.H);v=FSQ;s.p=E.ctx.program(vertex_shader=v,fragment_shader='#version 330\nin vec2 v;out vec4 o;uniform float T,amp,asp,px,zoom,rot;'+STRIPE+'void main(){vec2 q=(v-.5)*vec2(asp,1.);float c=cos(rot),s=sin(rot);q=mat2(c,-s,s,c)*q*zoom;o=vec4(stripes(q,T,amp,px*zoom),1);}');s.va=E.ctx.vertex_array(s.p,[])
     def wear(s,c,t):

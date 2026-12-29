@@ -12,7 +12,7 @@ def letters(E):
     return o
 WORLD=[(ORANGE,CREAM,(.02,.30,.34),BLACK),(TEAL,CREAM,(.75,.09,.01),BLACK),(MAROON,GOLD,(.10,.004,.02),CREAM),(CREAM,ORANGE,(.02,.015,.012),BLACK)]
 class Shot:
-    DUR=4.;N=26;ENV='studio';SHUT=.6
+    DUR=4.;N=26;ENV='studio';SHUT=.27;CUTS=[1.75,2.5,3.,3.5]
     def __init__(s,E):
         s.L=letters(E);E.env('studio');E.weave('knit');s.nx,s.ny=300,150;X,Y,s.q=grid(s.nx,s.ny,2,2,True);s.X=np.sign(X)*np.abs(X)**1.85*17;s.Z=np.sign(Y)*np.abs(Y)**1.6*7-.5;z=np.zeros((s.nx*s.ny,3));s.g=Mesh(E,z,z,s.q,dyn=True)
         s.uv=np.stack([s.X,s.Z],-1).reshape(-1,2)
