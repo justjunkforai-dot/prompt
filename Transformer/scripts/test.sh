@@ -37,10 +37,13 @@ ONLY=()
 for name in $(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}"); do
   if grep -q "func $name(" UITests/*.swift; then ONLY+=("-only-testing:TransformerUITests/ScreenTests/$name"); else ONLY+=("-only-testing:TransformerTests/ConversionTests/$name"); fi
 done
+export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
+# Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
-  ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > /tmp/results/xcodebuild.log 2>&1
-status=$?
-grep -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(passed|failed)|Executed|has crashed|Fatal" /tmp/results/xcodebuild.log | sort -u | cut -c1-1500 | head -n 200
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 900 \
+  ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/results/xcodebuild.log \
+  | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
+status=${PIPESTATUS[0]}
 sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.

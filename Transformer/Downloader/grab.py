@@ -73,6 +73,10 @@ def call(name, argument):
     _here.slot = 0 if name == 'look' else 1
     if name == 'fetch':
         fetch_all.last = None
+    if os.environ.get('TRANSFORMER_DEBUG'):
+        import faulthandler
+        print('CHECKED call', name, argument[:120], file=sys.__stderr__, flush=True)
+        faulthandler.dump_traceback_later(45, repeat=True, file=sys.__stderr__)
     try:
         result = {'look': look, 'fetch': fetch, 'update': update, 'versions': versions, 'selftest': selftest}[name](json.loads(argument))
     except Cancelled:
@@ -81,6 +85,9 @@ def call(name, argument):
         result = {'error': str(e), 'browser': e.browser}
     except Exception as e:
         result = explain(e)
+    finally:
+        if os.environ.get('TRANSFORMER_DEBUG'):
+            faulthandler.cancel_dump_traceback_later()
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
