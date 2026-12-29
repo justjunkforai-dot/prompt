@@ -55,7 +55,7 @@ class Shot:
             E.draw(s.bg,'plain',uBase=tuple(np.array(bg)*.69),uRough=.95,uSpec=0.,cast=False)
             m=s.W[wd];big=3<k<8;u=eo((q+.03)/.10,3);sq=.22*math.exp(-q*13)*math.cos(q*42)
             if big:wi=1.05 if wd!='XL' else 1.30;h=1.18;Mt=tr(.50+(1-u)*2.5,-1.02+h*(1-sq)/2,-.75)
-            else:wi={3:.92,4:1.06,5:1.14,6:1.24}[len(wd)];h=.215;Mt=tr(0,-0.672+h*(1-sq)/2-(1-u)*.8,.50)
+            else:wi={3:.92,4:1.06,5:1.14,6:1.24}[len(wd)];lo=t>=3.-1e-6;h=.18 if lo else .215;wi*=.90 if lo else 1.;Mt=tr(0,-0.672+(.058 if lo else 0.)+h*(1-sq)/2-(1-u)*.8,.50)
             E.draw(m,'paint',tr(0,0,0)@ry(a*(.62 if not big else .3))@Mt@sc(wi/m.w*(1+sq*.3),h*(1-sq),.9 if big else .40),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.38)+(0,),uRough=.6,uSpec=.6)
         if wd=='WEAR':
             from ppl import put;E.u.update(uRim=(0,0,0));put(E,'dealer_0',ry(a)@tr(0,yc+.075+.02*kick,.0)@ry(.5*math.exp(-q*30))@sc(1.36*(1+.04*kick)),wrap=bg,sw=-.4,fl=.4*math.exp(-q*30),wr=.25);return tuple(np.array(bg)*.9)
