@@ -6,6 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
+  # The link downloader is plain Python, so it can be tried on real websites from any machine.
+  downloader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          Transformer/scripts/get-downloader.sh packages
+      - run: python3 -W ignore test_grab.py
+        working-directory: Transformer/Downloader/tests
+        env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages', ONLINE: '1', FFPROBE: '1' }
+      - run: python3 -W ignore real_sites.py 2>/dev/null
+        working-directory: Transformer/Downloader/tests
+        env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages' }
+
   # GitHub is often short of Apple-silicon Macs and drops jobs after 15 minutes of waiting. Building the
   # app is pure cross-compiling, so an Intel Mac does it just as well: first one to finish wins.
   ipa:

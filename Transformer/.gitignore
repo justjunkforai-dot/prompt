@@ -3,3 +3,4 @@ build/
 .DS_Store
 Tests/Fixtures/disk.dmg
 Tests/Fixtures/installer.pkg
+__pycache__/
