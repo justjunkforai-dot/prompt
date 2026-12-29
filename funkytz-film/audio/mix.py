@@ -126,9 +126,9 @@ mus=lo(mus,SR)
 room=Pedalboard([HighpassFilter(180),Reverb(room_size=.82,damping=.45,wet_level=1.,dry_level=0.,width=1.)])(wet,SR)
 fx=Pedalboard([HighpassFilter(24),Compressor(-10,3,2,80)])(dry+room*1.1,SR)
 # --- voice
-v,_=sf.read('vo/v1.wav');v=v.astype('f4');VO=np.zeros((N,2),'f4');vd=np.zeros(N,'f4')
-v=Pedalboard([HighpassFilter(65),LowShelfFilter(150,2.5),PeakFilter(420,-2.,1.),PeakFilter(3200,2.5,.8),HighShelfFilter(9000,2.),Compressor(-24,3.5,4,90)])(v[None],SR)[0]
-for a_,b_,on,t_,g_ in((.12,3.12,.18,.60,-1.),(4.15,5.55,4.22,42.05,0.),(6.10,7.42,6.17,46.61,1.),(7.83,9.25,7.90,50.72,0.),(9.70,10.80,9.77,53.11,1.),(11.40,13.12,11.48,64.80,0.)):
+v,_=sf.read('vo/w2.wav');v=v.astype('f4');VO=np.zeros((N,2),'f4');vd=np.zeros(N,'f4')
+v=Pedalboard([HighpassFilter(95),LowShelfFilter(230,2.),PeakFilter(480,-1.5,1.),PeakFilter(3000,2.,.8),PeakFilter(7200,-2.,2.),HighShelfFilter(10500,2.),Compressor(-24,3.5,4,90)])(v[None],SR)[0]
+for a_,b_,on,t_,g_ in((.12,2.80,.19,.60,-1.),(3.68,5.00,3.75,42.05,0.),(5.66,6.92,5.74,46.58,1.),(7.37,8.75,7.45,50.72,0.),(9.18,10.45,9.26,53.08,1.),(11.05,12.46,11.13,64.80,0.)):
     y_=v[int(a_*SR):int(b_*SR)].copy();y_=y_/np.sqrt((y_[np.abs(y_)>.02]**2).mean())*.145*10**(g_/20);y_[:240]*=np.linspace(0,1,240);y_[-2400:]*=np.linspace(1,0,2400);j=int((t_-(on-a_))*SR);VO[j:j+len(y_)]+=y_[:,None];k0=np.arange(N)/SR;vd=np.maximum(vd,np.clip(np.minimum((k0-(t_-.12))/.12,(t_+b_-on+.22-k0)/.30),0,1).astype('f4'))
 vr=Pedalboard([HighpassFilter(250),Reverb(room_size=.62,damping=.55,wet_level=1.,dry_level=0.,width=1.)])(VO,SR);VO=VO+vr*.13
 mus=mus*10**(-6.5*vd/20)[:,None];fx=fx*10**(-3.5*vd/20)[:,None]
