@@ -10,6 +10,7 @@ a page yt-dlp can find a player on, and finally any page with pictures or files 
 import html
 import html.parser
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -85,8 +86,9 @@ def explain(e):
         return {'error': 'Nothing is there any more. The link may be wrong, or it was deleted.', 'browser': True}
     if has('timed out', 'timeout', 'resolve', 'unreachable', 'connection', 'network', 'nodename'):
         return {'error': 'The site didn’t answer. Check your internet connection and try again.', 'browser': False}
-    print(''.join(traceback.format_exception(e)), file=sys.stderr)
-    return {'error': 'This link didn’t work: %s' % (text[:300] or type(e).__name__), 'browser': True}
+    if isinstance(e, BaseException):
+        print(''.join(traceback.format_exception(e)), file=sys.stderr)
+    return {'error': 'This link didn’t work: %s' % (text[:300] or 'unknown reason'), 'browser': True}
 
 
 # MARK: Looking
@@ -178,8 +180,8 @@ def from_sites(arg, plan, page):
                 errors.append(e)
     check()
     host.progress(0, 'Searching the page…')
-    result = from_page(arg, plan, page)
-    if result and not (known and errors):
+    result = None if known and errors else from_page(arg, plan, page)
+    if result and not errors:
         return result
     # A failed sign-in is the more useful message, whichever library ran into it.
     errors.sort(key=lambda e: not (e.browser if isinstance(e, Problem) else explain(e)['browser']))
@@ -519,16 +521,49 @@ def walk(found, visit):
     walker = Walker(found)
     walker.stopped = False
     walker.status = 0
+    del _log.lines[:]
     status = walker.run()
     return 0 if walker.stopped else status or walker.status
 
 
-SIGN_IN = ('This site only shows it to signed-in people, or it was deleted. Open it in the browser here, sign in, then tap Download.')
+class _Log(logging.Handler):
+    """gallery-dl reports problems to its log rather than raising them."""
+
+    lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+_log = _Log(logging.WARNING)
+logging.getLogger().addHandler(_log)
+SIGN_IN = 'This site only shows it to signed-in people. Open it in the browser here, sign in, then tap Download.'
+
+
+def gallery_problem():
+    text = next((line for line in reversed(_log.lines) if 'Error' in line or 'login' in line.lower()), _log.lines[-1] if _log.lines else '')
+    if 'NotFound' in text or '404' in text:
+        return Problem('Nothing is there any more. The link may be wrong, or it was deleted.', True)
+    if not text or any(w in text.lower() for w in ('login', 'auth', 'cookies', 'private', '401', '403', '429', 'redirect', 'challenge', 'denied')):
+        return Problem(SIGN_IN + ('\n\n(%s)' % text[:200] if text else ''), True)
+    result = explain(text)
+    return Problem(result['error'], result['browser'])
 
 
 def words(info):
     """The text that goes with a post."""
     return next((str(info[k]).strip() for k in ('description', 'content', 'caption', 'title', 'text') if isinstance(info.get(k), str) and info[k].strip()), '')
+
+
+def who_of(info):
+    """Whose post it is, for file names."""
+    for k in ('username', 'author', 'user', 'uploader', 'owner'):
+        v = info.get(k)
+        if isinstance(v, dict):
+            v = v.get('name') or v.get('username') or v.get('handle') or v.get('unique_id') or v.get('uniqueId')
+        if isinstance(v, str) and v.strip():
+            return safe(v)[:40]
+    return ''
 
 
 def file_label(info, n):
@@ -553,13 +588,13 @@ def from_gallery(arg, plan):
     status = walk(found, visit)
     if not items:
         if status:
-            raise Problem(SIGN_IN, True)
+            raise gallery_problem()
         return None
     choices, title = [], ''
     for i, (url, info, ex) in enumerate(items):
         key, name = 'g%d' % i, file_label(info, i + 1)
         title = title or next((str(info[k]) for k in ('title', 'gallery_title', 'album', 'content', 'description') if isinstance(info.get(k), str) and info[k].strip()), '')
-        plan[key] = ('gallery', url, info, ex, arg['url'])
+        plan[key] = ('gallery', url, info, ex, arg['url'], safe('%s %s' % (who_of(info), name)))
         kind = 'video' if url.startswith('ytdl:') else kind_of(name)
         thumb = url if kind == 'picture' else info.get('display_url') or info.get('thumbnail') or info.get('preview')
         choices.append({'id': key, 'label': name, 'kind': kind, 'detail': '%s × %s' % (info['width'], info['height']) if info.get('width') and info.get('height') else '',
@@ -601,10 +636,11 @@ def profile(arg, plan):
         config.set(('extractor',), 'include', 'all')
         parts = [(message[2]['_extractor'].subcategory, message[1]) for message in found]
         config.unset(('extractor',), 'include')
-        rows = [(name, ('gallery-all', link)) for name, link in parts if name in SECTIONS]
+        rows = [(name, link) for name, link in parts if name in SECTIONS]
         rows.sort(key=lambda row: list(SECTIONS).index(row[0]))
         who = next((g for g in found.groups if g), '') if getattr(found, 'groups', None) else ''
         who = who or urllib.parse.urlsplit(url).path.strip('/').split('/')[-1]
+        rows = [(name, ('gallery-all', link, safe(who.lstrip('@')))) for name, link in rows]
     choices = []
     for name, how in rows:
         plan[name] = how
@@ -700,7 +736,7 @@ def fetch_all(source, how, arg):
 
             status = walk(found, visit)
             if status and not tally['saved'] and not tally['skipped']:
-                raise Problem(tally['reason'] or SIGN_IN, True)
+                raise Problem(tally['reason'], True) if tally['reason'] else gallery_problem()
         else:
             with ytdl(source, playlistend=count or None) as y:
                 listing = y.sanitize_info(y.extract_info(how[1], download=False))
@@ -759,7 +795,8 @@ class _Page(html.parser.HTMLParser):
         elif tag == 'meta':
             name = (a.get('property') or a.get('name') or '').lower()
             if name in ('og:video', 'og:video:url', 'og:video:secure_url', 'og:audio', 'twitter:player:stream'):
-                self.add(a.get('content'), '', 5)
+                if re.search(r'\.(%s)$' % '|'.join([*MEDIA, 'm3u8', 'mpd']), urllib.parse.urlsplit(a.get('content', '')).path, re.I):  # often just another web page
+                    self.add(a['content'], '', 5)
             elif name in ('og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image'):
                 self.add(a.get('content'), '', 4)
             elif name == 'og:title' and a.get('content'):
@@ -925,15 +962,17 @@ def get(source, how, folder, meter):
         items = []
         status = walk(gallery(source).find(how[1]), lambda *item: items.append(item) or False)
         if not items:
-            raise Problem(SIGN_IN if status else 'There’s nothing here.', bool(status))
-        how, kind = ('gallery', *items[0], how[1]), 'gallery'
+            raise gallery_problem() if status else Problem('There’s nothing here.')
+        url, info, extractor = items[0]
+        name = safe('%s %s.%s' % (how[2] if len(how) > 2 else who_of(info), SECTIONS.get(extractor.subcategory, '').lower(), info.get('extension') or 'jpg'))
+        how, kind = ('gallery', url, info, extractor, how[1], name), 'gallery'
     if kind == 'gallery':
-        _, url, info, extractor, page = how
+        _, url, info, extractor, page, *given = how
         if url.startswith('ytdl:'):
             return get(source, ('ytdl-link', url[5:], None), folder, meter)
         headers = dict(info.get('_http_headers') or {})
         headers.setdefault('Referer', page)
-        name, error = file_label(info, 1), None
+        name, error = given[0] if given else file_label(info, 1), None
         for link in [url, *(info.get('_fallback') or ())]:
             try:
                 return [get_file(extractor.session, link, headers, name, folder, meter)]

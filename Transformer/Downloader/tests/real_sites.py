@@ -15,6 +15,9 @@ os.environ.update(TRANSFORMER_CACHE=WORK, TRANSFORMER_DATA=WORK)
 fakehost.install(os.environ['PACKAGES'])
 import grab  # noqa: E402
 
+explain, reasons = grab.explain, []
+grab.explain = lambda e: (reasons.append(str(e)), explain(e))[1]
+
 LINKS = sys.argv[1:] or '''
 https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf
 https://archive.org/details/BigBuckBunny_124
@@ -65,5 +68,8 @@ for link in LINKS:
                 good += bool(files)
     except Exception as e:
         line = 'CRASHED %r' % e
+    for reason in dict.fromkeys(reasons):
+        line += '\n      because: ' + reason.replace('\n', ' ')[:300]
+    reasons.clear()
     print('SITE %s [%.0fs]\n      %s' % (link, time.time() - started, line), flush=True)
 print('SITES %d of %d worked from here' % (good, len(LINKS)))
