@@ -10,7 +10,7 @@ def hanger(E):
     a=np.linspace(0,1,14);hook=[(.028*math.sin(q),.115+.028*math.cos(q)+.0,0) for q in np.linspace(-2.2,math.pi,16)];p=hook+[(0,.06,0),(0,.045,0),(.02,.035,0),(.16,-.022,0),(.19,-.036,0),(.185,-.050,0),(0,-.050,0),(-.185,-.050,0),(-.19,-.036,0),(-.16,-.022,0),(-.02,.035,0),(0,.045,0)]
     P,N,U=tube(p,.0042,7);return Mesh(E,P,N,tubeidx(len(p),7),U)
 class Shot:
-    DUR=8.;N=22;ENV='studio';SHUT=.55
+    DUR=8.;N=22;ENV='studio';SHUT=.55;SHJ=0.;CLEAN=0.
     DZ=.36;NT=6;R=1.33;NEAR=float(os.environ.get('NEARD','4.8'))
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.lod=Sew(E);s.lod.pose(22);s.tee=garment(E,'tee-m');s.hg=hanger(E);dragonprint(E)
@@ -47,8 +47,8 @@ class Shot:
             E.draw(m,'tee',M@tr(0,-.045,0),deform=TWIST,tex=tn,**u)
             if d<5:E.draw(s.hg,'chrome',M,uBase=(.9,.9,.92),uMetal=1.,uRough=.2,uP0=(0,0,0,0),cast=False)
         for w,a,b in WD:
-            if a-.12<t<b+.10:
-                q=t-a;u=eo((q+.12)/.2,3);o=ei(pr(b-.10,b+.10,t),2);m=s.tx[w];wi=.98 if len(w)>2 else .62;zz=z0-1.62-mix(7.,0,u)+o*1.7;E.draw(m,'paint',tr(e[0]*.6,e[1]*.6,zz)@rz(-ro+.10*(1-u))@sc(.72*wi/m.w*(1+.10*math.exp(-max(0,q)*12)),(.185 if len(w)>2 else .33),.25),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.36)+(0,),uRough=.5,cast=False,uFog=0.)
+            if a-.07<t<b+.03:
+                q=t-a;u=eo((q+.07)/.17,3);o=ei(pr(b-.13,b+.03,t),2);m=s.tx[w];wi=.98 if len(w)>2 else .62;zz=z0-1.62-mix(7.,0,u)+o*1.7;E.draw(m,'paint',tr(e[0]*.6,e[1]*.6,zz)@rz(-ro+.10*(1-u))@sc(.72*wi/m.w*(1+.10*math.exp(-max(0,q)*12)),(.185 if len(w)>2 else .33),.25),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.36)+(0,),uRough=.5,cast=False,uFog=0.)
         return bg
     # ---------- make it yours
     NAME='YOUR NAME'
@@ -101,7 +101,7 @@ class Shot:
                 if 0<=t-c<.4:w=(t-c)/.4;pc=keys(c,[(a_,(x,y)) for a_,x,y in P0],lambda u:eio(u,2.6));E.draw(s.card,'ring',PMm@tr(*(s.pt(*pc)+[0,0,.006]))@sc(.05+.30*eo(w,3)),blend=True,cast=False,uSpec=0.,uP0=(1-w,0,0,0),uEmit=tuple(np.array(ORANGE)*1.) if k!=1 else tuple(np.array(BLACK)))
         E.draw(s.card,'ink3',PMm@tr(L[0]+.034*sc_/.105,L[1]-.044*sc_/.105,z)@sc(sc_),blend=True,cast=False,tex='cur',uSpec=0.)
         return tuple(np.array(bg))
-    def __call__(s,E,t):return s.railshot(E,t) if t<4. else s.yours(E,t-4.)
+    def __call__(s,E,t):s.CLEAN=float(t>=4.);s.SHJ=.014*s.CLEAN;return s.railshot(E,t) if t<4. else s.yours(E,t-4.)
 MATS['flood']='void mat_(inout Mat m){float d=length((P.xy-uP0.xy)*vec2(1.,1.))+.05*vn(P.xy*6.);float k=smoothstep(uP0.z+.006,uP0.z-.006,d);m.base=mix(uP1.rgb,uBase,k);m.sheen=0.;}'
 MATS['panelm']='void mat_(inout Mat m){vec4 t=texture(uTex,U);m.base=t.rgb*.62;m.sheen=0.;m.rough=.8;}'
 MATS['ring']='void mat_(inout Mat m){float d=length(U-.5)*2.;float w=.05+.22*uP0.x;float a=smoothstep(1.,.97,d)*smoothstep(1.-w-.03,1.-w,d)*uP0.x;m.base=vec3(0);m.ao=0.;m.a=a;m.emit=uEmit;}'

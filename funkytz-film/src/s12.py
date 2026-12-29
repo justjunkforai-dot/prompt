@@ -44,7 +44,7 @@ def collar(E):
     h,w=P.shape[:2];i=np.arange(h*w).reshape(h,w);q=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[:-1,:-1],i[1:,1:],i[1:,:-1]],-1).reshape(-1,3);pp=P.reshape(-1,3);c=np.cross(pp[q[0,1]]-pp[q[0,0]],pp[q[0,2]]-pp[q[0,0]]);nn=n.reshape(-1,3)
     q=np.vstack([q,q[:,::-1]]) if False else (q if c@nn[q[0,0]]>0 else q[:,::-1]);return Mesh(E,pp,nn,q.reshape(-1),pp[:,:2].copy(),k=np.ones(len(pp)))
 class Shot:
-    DUR=8.;N=24;ENV='studio';SHUT=.55
+    DUR=8.;N=24;ENV='studio';SHUT=.55;SHJ=0.;CLEAN=1.
     def __init__(s,E):
         bake() if not os.path.exists(T+'/rose.png') else 0
         E.env('studio');E.env('dark');E.weave('canvas');E.weave('knit');s.hd=garment(E,'hoodie-m');s.tee=garment(E,'tee-m');s.pt=garment(E,'pants-m');s.col=collar(E);s.card=quad(E);s.bg=S8.__new__(S8)
@@ -57,8 +57,8 @@ class Shot:
         prof=np.array(prof);xs=np.linspace(-16,16,3);P=np.array([[xx,y,zz] for y,zz in prof for xx in xs]);g=np.gradient(prof,axis=0);n=np.stack([0*g[:,0],-g[:,1],g[:,0]],1);n/=np.linalg.norm(n,axis=1,keepdims=True);n=np.repeat(n,3,0);i=np.arange(180).reshape(60,3);ix=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[:-1,:-1],i[1:,1:],i[1:,:-1]],-1).reshape(-1);s.sweep=Mesh(E,P,n,ix,P[:,:2]*1.)
         s.L={w:sticker_word(E,w,c) for _,_,w,c in BG1};s.CH={w:chenille(E,w,c,FELT[w]) for _,_,w,c in BG2};s.im={};X,Y,q=grid(26,26,1,1);s.cq=Mesh(E,np.stack([X,Y,0*X],-1).reshape(-1,3),np.tile([0,0,1.],(X.size,1)),q,np.stack([X+.5,.5-Y],-1).reshape(-1,2))
         for k in STK:a=sticker(k);E.tex('st_'+k,a,wrap=False);s.im[k]=skia.Image.fromarray(a.copy(),colorType=skia.kRGBA_8888_ColorType,copy=True) if False else skia.Image.fromarray(np.ascontiguousarray(np.dstack([(a[...,:3]*(a[...,3:]/255.)).astype('u1'),a[...,3]])),skia.kRGBA_8888_ColorType)
-        s.sf=sk.Surf(PXR,PXR);s.wl=sk.Surf(1920,1080);rg=np.random.default_rng(12);s.bomb=[(STK[rg.integers(8)],rg.uniform(-.02,1.02),rg.uniform(-.02,1.02),rg.uniform(.19,.30),rg.uniform(-40,40),2.0+.125*(i//6)) for i in range(72)]
-        gp=[(i,j) for i in range(15) for j in range(9)];rg.shuffle(gp);s.wall=[(STK[rg.integers(8)],(i+.5+rg.uniform(-.25,.25)+.5*(j%2))/15,(j+.5+rg.uniform(-.25,.25))/9,rg.uniform(.16,.22),rg.uniform(-35,35),2.0+.125*(n*12//len(gp))) for n,(i,j) in enumerate(gp)]
+        s.sf=sk.Surf(PXR,PXR);s.wl=sk.Surf(2592,1458);rg=np.random.default_rng(12);s.bomb=[(STK[rg.integers(8)],rg.uniform(-.02,1.02),rg.uniform(-.02,1.02),rg.uniform(.19,.30),rg.uniform(-40,40),2.0+.125*(i//6)) for i in range(72)]
+        gp=[(i,j) for i in range(20) for j in range(12)];rg.shuffle(gp);s.wall=[(STK[rg.integers(8)],(i+.5+rg.uniform(-.25,.25)+.5*(j%2))/20,(j+.5+rg.uniform(-.25,.25))/12,rg.uniform(.16,.22),rg.uniform(-35,35),2.0+.125*(n*12//len(gp))) for n,(i,j) in enumerate(gp)];s.wall=[(a,x,min(y,.742-w*.40),w,r,h) for a,x,y,w,r,h in s.wall if y<.80]
         s.R=Rose(E);s.cap,_=satin(shape_path('dela','YOUR EMBROIDERY',400),4.3,.0125,over=.004);s.cap[:,[1,3]]-=2.62;s.ct=Thread(E,len(s.cap)+4,4,4);s.nd=needle.build(E);s.th=Tube(E,160,10);s.fl=Mesh(E,np.array([[-20,-13,0],[20,-13,0],[20,13,0],[-20,13,0.]])*4,np.tile([0,0,1.],(4,1)),[0,1,2,0,2,3],np.array([[-20,-13],[20,-13],[20,13],[-20,13.]])*4)
         r=cv2.cvtColor(cv2.imread(T+'/rose.png',-1),cv2.COLOR_BGRA2RGBA);E.tex('rose',r,wrap=False);s.ra=r.shape[0]/r.shape[1]
         # shirt front: placket, buttons, pocket rose
@@ -81,10 +81,10 @@ class Shot:
             if T0>=2.:
                 c=s.wl.c;c.clear(0)
                 for n,x,y,w,r,h in s.wall:
-                    if T0>=h:s.blit(c,n,x*1920,y*1080,w*1080*(1+.4*math.exp(-(T0-h)*22)),r)
+                    if T0>=h:s.blit(c,n,x*2592,y*1458,w*1080*(1+.4*math.exp(-(T0-h)*22)),r)
                 E.tex('wal',sk.straight(s.wl.np()),wrap=False)
         E.draw(s.sweep,'plain',uBase=tuple(np.array(bg)*.66),uRough=.95,uSpec=0.,cast=False)
-        if t>=2.:E.draw(s.card,'ink3',tr(0,-.02,-1.9)@sc(5.3*(1+.015*bk),2.98*(1+.015*bk),1),blend=True,cast=False,tex='wal',uSpec=0.)
+        if t>=2.:E.draw(s.card,'ink3',tr(0,-.02,-1.9)@sc(7.155*(1+.015*bk),4.025*(1+.015*bk),1),blend=True,cast=False,tex='wal',uSpec=0.)
         jolt=.10*hk*math.sin(t*60)*.4;yaw=a*.4+.14*math.sin(t*2.)+(2*math.pi*eio(pr(1.74,2.02,t),2.2) if t<2.1 else 0)+(2*math.pi*eio(pr(2.75,3.05,t),2.2) if t>2.5 else 0);M=tr(0,.015*math.sin(t*3)+.01,0)@rx(-.06*hk)@ry(yaw)@sc(.99+.012*bk);cu=s.hd.curve(t*1.2)
         E.draw(s.hd,'tee',M,deform=TWIST,tex='stk',uMode=tuple(c*.8 for c in cu),uBend=(jolt,0,0,0),uBase=BK if True else 0,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=RG,uP0=(1,.9,0,0))
         # stickers in flight: they peel off the lens and slap down
@@ -120,16 +120,17 @@ class Shot:
         def T_(M,cl_=(.50,.487,.46)):E.draw(s.tee,'tee',M,deform=TWIST,tex='rose',uMode=tuple(c*.8 for c in s.tee.curve(t*1.2)),uBase=cl_,uPrint=(0,-.325,.25,.25*s.ra),uP0=(1,.5,0,0),**B)
         def S_(M,cl_=(.27,.006,.022)):
             E.draw(s.tee,'tee',M,deform=TWIST,tex='shirtp',uMode=tuple(c*.5 for c in s.tee.curve(t*1.2)),uBase=cl_,uPrint=(0,-.385,.62,.6613),uP0=(1,.5,0,0),**B);E.draw(s.col,'tee',M,uBase=cl_,uP0=(0,0,0,0),**B)
-        def P_(M,cl_=(.007,.20,.235)):E.draw(s.pt,'tee',M,deform='',tex='rose',uMode=tuple(c*.8 for c in s.pt.curve(t*1.2)),uBase=cl_,uPrint=(.105,-.80,.10,.10*s.ra),uP0=(1,.5,0,0),**dict(B,uSide=0.))
+        def P_(M,cl_=(.007,.20,.235)):E.draw(s.pt,'tee',M,deform='',tex='rose',uMode=tuple(c*.8 for c in s.pt.curve(t*1.2)),uBase=cl_,uPrint=(.105,-.80,.17,.17*s.ra),uP0=(1,.5,0,0),**B)
         y=.085+.02*math.sin(t*4);S0=1.04*(1+.03*kick);C=lambda x,ang=0.,z=0.:tr(x,y,z)@tr(0,-.33,0)@ry(ang)@sc(S0)@tr(0,.33,0)
         if not wide:[H_,T_,S_][k]((tr(0,-.128,0)@C(0,sp+a*.4+.10)@tr(0,-.33,0)@sc(.87)@tr(0,.33,0)) if k==0 else C(0,sp+a*.4+.10))
         else:
             for i,(f,x) in enumerate(((H_,-1.06),(T_,-.34),(S_,.38),(P_,1.02))):
-                w=spring(pr(i*.03,.6,q)*.6,2.2,9);M=tr(x*w,(1-w)*.3+(.30 if f is P_ else -.115 if f is H_ else .02),0)@C(0,(1-w)*3+.15*math.sin(t*3+i))@sc(.75 if f is H_ else .86 if f is not P_ else .74);f(M)
+                w=spring(pr(i*.035,.6+i*.02,q)*.6,2.2,9);M=tr(x,(1-w)*1.55+(.30 if f is P_ else -.115 if f is H_ else .02),0)@C(0,(1-w)*3+.15*math.sin(t*3+i))@sc(.75 if f is H_ else .86 if f is not P_ else .74);f(M)
         n,asp=s.CH[wd];u=eo((q+.03)/.11,3);sq=.16*math.exp(-q*13)*math.cos(q*42);z=.46 if not wide else .55;W0=min(1.10,asp*.198) if not wide else 1.72;yb=(-.655 if k==0 else -.640 if k==1 else -.612) if not wide else -.885;fe=np.array(FELT[wd]);Mt=ry(a*.75)@tr(0,yb-(1-u)*.7,z)@rz(.035*(1 if k%2 else -1)+(1-u)*.4)@rx(-.10-.5*(1-u))
         for i in range(6):E.draw(s.card,'patchc',Mt@tr(0,0,.0045*i)@sc(W0*(1+sq*.4),W0/asp*1.12*(1-sq),1),tex=n,cut=.5,uBase=tuple(fe*.55),uP0=(1. if i==5 else 0.,0,0,0),uSpec=0.,cast=i in(0,5))
         return tuple(np.array(bg)*.9)
     def __call__(s,E,t):
+        s.SHJ=.014 if t<4 or t>=6 else 0.
         if t<4:return s.stick(E,t)
         return s.emb(E,t-4.) if t<6 else s.many(E,t)
 MATS['cloth2']=MATS['weave'].replace('*X.r','').replace('mix(1.,w.z,.85)','mix(1.,w.z,.75)')

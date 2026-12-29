@@ -15,7 +15,7 @@ void mat_(inout Mat m){
  if(K>7.5){float ph=U.x*4.+U.y*190.,q=U.x*4.-U.y*190.;float b=abs(fract(ph)-.5)+abs(fract(q)-.5);if(K>8.5){m.base=vec3(.78,.76,.72);m.metal=1.;m.rough=.24;m.sheen=0.;}else{m.base=uCord*mix(.62,1.12,smoothstep(.2,.75,b));m.rough=.85;m.sheen=.15;m.ao=mix(.6,1.,b);}return;}
  vec4 w=texture(uWeave,U*uWeaveS*2.9);float wl=smoothstep(2.2,.5,fwidth(U.x*uWeaveS*2.9)*40.);vec2 nx=(w.xy*2.-1.)*uWeaveN*.85;m.ao=X.r*mix(1.,w.z,.22);m.base*=mix(.85,1.08,w.z);
  float ds=length(uCam-P);vec2 V=vec2(abs(U.x),U.y);bool slv=abs(U.x)>.33&&K<1.5;float s=slv?dot(V,uSlv):U.x;vec2 sd=slv?vec2(sign(U.x)*uSlv.x,uSlv.y):vec2(1.,0.);bool lip=K>2.5&&K<3.5;
- m.base*=.93+.14*vn(U*vec2(70.,260.))+.05*(vn(U*900.)-.5);vec2 cr=vec2(vn(U*34.+3.)-.5,vn(U*34.+40.)-.5)+.6*vec2(vn(U*75.+7.)-.5,vn(U*75.+90.)-.5);nx+=cr*.16;
+ float wh=uClean*smoothstep(.12,.40,dot(uBase,vec3(.33)));m.base*=mix(.93+.14*vn(U*vec2(70.,260.))+.05*(vn(U*900.)-.5),.985+.03*vn(U*vec2(70.,260.)),wh);vec2 cr=vec2(vn(U*34.+3.)-.5,vn(U*34.+40.)-.5)+.6*vec2(vn(U*75.+7.)-.5,vn(U*75.+90.)-.5);nx+=cr*mix(.16,.055,wh);
  float st=0.,dt=0.,rb=0.;vec2 rd=sd;
  if(!lip&&K<1.5){
   if(uRib>.5){float z=smoothstep(.80,.77,X.g);rb=z;st+=ln(X.g,.835,.012)*dash(s,300.);dt+=ln(X.g,.785,.022);
@@ -28,7 +28,7 @@ void mat_(inout Mat m){
  if(rb>0.){float p=s*300.,f=fwidth(p),k=clamp(1.25-f*2.,0.,1.);nx+=rd*cos(p*6.2832)*.75*rb*k;m.base*=1.-rb*(.10+.22*(.5-.5*sin(p*6.2832))*k);m.ao*=1.-.12*rb;}
  m.base*=1.-.42*clamp(dt,0.,1.);m.ao*=1.-.35*clamp(dt,0.,1.);
  vec3 nn=normalize(vec3(nx,1.));
- bool front=K<.5;bool side=front==(uSide>.5)&&K<1.5;vec2 q=(U-uPrint.xy)/uPrint.zw;if(uSide<.5)q.x=-q.x;q+=.5;q.y=1.-q.y;
+ bool leg=uRib<-.5&&K>1.5&&K<2.5&&O.x>0.;bool front=K<.5||leg;bool side=front==(uSide>.5)&&(K<1.5||leg);vec2 q=(U-uPrint.xy)/uPrint.zw;if(uSide<.5)q.x=-q.x;q+=.5;q.y=1.-q.y;
  if(uP1.x>0.&&K<1.5){vec2 r=(U-uQ.xy)/uQ.z;vec3 z=stripes(r,uT,uAmp,.004);m.base=mix(m.base,z*mix(.85,1.05,w.z),uP1.x);m.sheen*=.5;}
  float pa=0.;if(gl_FrontFacing&&side&&uP0.x>0.&&all(greaterThan(q,vec2(0)))&&all(lessThan(q,vec2(1)))){vec4 t=texture(uTex,q);float a=t.a*uP0.x;pa=a;m.base=mix(m.base,t.rgb*mix(.86,1.05,w.z),a);m.rough=mix(m.rough,.5,a*uP0.y);m.sheen*=1.-a*.85;m.emit+=t.rgb*a*uP0.z;nn=mix(nn,vec3(0,0,1),a*.5);if(uP1.z>0.){m.emit=mix(m.emit,t.rgb*mix(1.,mix(.8,1.06,w.z),uP1.w),a*uP1.z);m.base*=1.-a*uP1.z;m.sheen*=1.-a*uP1.z;}}
  st=clamp(st,0.,1.)*(1.-pa);

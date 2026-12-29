@@ -22,6 +22,8 @@ WT=tuple(np.array(WH)*.85);BT=(.021,.020,.0195)
 FLAT='''void deform(inout vec3 q,inout vec3 m){if(uBend.w>0.&&k<.5){vec2 c=u-vec2(0.,%.5f),o=max(abs(c)-vec2(%.5f,%.5f),0.);float g=uBend.w*exp(-dot(o,o)*170.);q=mix(q,vec3(c*%.5f+vec2(0.,%.5f),%.5f),g);m=normalize(mix(m,vec3(0.,0.,1.),g));}
 '''%(PY,PW/2+.012,PW*9/32+.012,FS,WY,CHZ)+TWIST.split('{',1)[1]
 relax=lambda t:1-ss(.10,1.15,t)
+def ball(E,n=180,m=90):
+    a=np.linspace(0,2*np.pi,n+1);b=np.linspace(-np.pi/2,np.pi/2,m+1);A_,B_=np.meshgrid(a,b);P=np.stack([np.cos(B_)*np.sin(A_),np.sin(B_),np.cos(B_)*np.cos(A_)],-1).reshape(-1,3);i=np.arange((n+1)*(m+1)).reshape(m+1,n+1);q=np.stack([i[:-1,:-1],i[:-1,1:],i[1:,1:],i[:-1,:-1],i[1:,1:],i[1:,:-1]],-1).reshape(-1);return Mesh(E,P,P,q,np.stack([A_/6.2832,B_/3.1416+.5],-1).reshape(-1,2))
 def lodtee(E,step=.0165):
     '''light tee for the crowd: a sparse, even subset of the draped points, re-triangulated in the flat pattern'''
     f=A+'/sim/s10lod.npz';src=A+'/sim/tee.mesh.npz'
@@ -51,7 +53,7 @@ def clip(n,t):
     '''frame of print n; uses the small copies made from the finished shots (recclips.py) when they are there'''
     c,a,b=CLIPS[n];L=b-a;u=(t*.9)%(2*L);x=a+(u if u<L else 2*L-u);d='clips/'+c;return fr(d if os.path.isdir(FD+d) else c,int(x*15),480,270)
 class Shot:
-    DUR=8.;N=22;ENV='studio';SHUT=.5
+    DUR=8.;N=22;ENV='studio';SHUT=.5;SHJ=.012;CLEAN=1.
     def n(s,t):return 34 if t>=6.2 else 30 if t<3.0 else 20
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.tee=garment(E,'tee-m');s.lod=lodtee(E);s.card=quad(E);s.nd=None;s.E=E
@@ -60,7 +62,7 @@ class Shot:
             ph=j*20/57.2958;n=max(3,int(round(2*math.pi*Rr*math.cos(ph)/.70)));w=2*math.pi*Rr*math.cos(ph)/n
             for i in range(n):x=(i-n//2)*w+(w*.5 if j%2 else 0);rows.append((x,j*20/57.2958*Rr,j,i))
         s.g=rows;rng=np.random.default_rng(4);s.til=[int((abs(i)*5+(j+4)*7)%16) for _,_,j,i in rows];s.dk=[(i+j)%2==0 for _,_,j,i in rows];s.buf=E.ctx.buffer(reserve=64*len(rows),dynamic=True);s.at=np.zeros((1080,1920,4),'u1');s.at[...,3]=255
-        s.ring=Tube(E,2600,6);a=np.linspace(0,1,2600);an=a*2*math.pi*13;r=3.55+.95*a+.05*np.sin(an*3.1);s.ring.set(np.stack([np.cos(an)*r,.05*np.sin(an*2.3+a*40),np.sin(an)*r],-1),.021);rg=np.random.default_rng(7);s.stars=[(nz(rg.normal(size=3))*rg.uniform(18,30),rg.uniform(.02,.05),rg.uniform(.3,1)) for _ in range(150)]
+        s.ring=Tube(E,2600,6);a=np.linspace(0,1,2600);an=a*2*math.pi*13;r=3.55+.95*a+.05*np.sin(an*3.1);s.ring.set(np.stack([np.cos(an)*r,.05*np.sin(an*2.3+a*40),np.sin(an)*r],-1),.021);rb=r+.0365;s.ring2=Tube(E,2600,6);s.ring2.set(np.stack([np.cos(an)*rb,.05*np.sin(an*2.3+a*40)-.018,np.sin(an)*rb],-1),.025);s.core=ball(E);rg=np.random.default_rng(7);s.stars=[(nz(rg.normal(size=3))*rg.uniform(18,30),rg.uniform(.02,.05),rg.uniform(.3,1)) for _ in range(150)]
     def up(s,E,name,a):
         b=np.empty(a.shape[:2]+(4,),'u1');b[...,:3]=a;b[...,3]=255;E.tex(name,b,wrap=False)
     def level(s,E,t,feed,bg,cl_,seed):
@@ -79,7 +81,7 @@ class Shot:
         if E.si==0:
             for n in range(16):y,x=divmod(n,4);s.at[y*270:(y+1)*270,x*480:(x+1)*480,:3]=clip(n,t)
             E.tex('atl',s.at,wrap=False)
-            if t<2.3:s.up(E,'lv',fr('fb',int(round(t*60)),1920,1080))
+            if t<2.3 or 'lv' not in E.texs:s.up(E,'lv',fr('fb',int(round(t*60)),1920,1080))
         m=np.zeros((len(s.g),16),'f4');Ry=ry(sp)[:3,:3];C0=np.array([0,0,-1/kap]);cen=None
         for n,(x,y,j,i) in enumerate(s.g):
             ph=y*kap;la=x*kap/max(.2,math.cos(y/s.R*cu));cp,sp_,cl2,sl=math.cos(ph),math.sin(ph),math.cos(la),math.sin(la);nn=np.array([sl*cp,sp_,cl2*cp]);uu=np.array([-sl*sp_,cp,-cl2*sp_]);rr=np.array([cl2,0,-sl]);P=nn/kap+C0
@@ -92,10 +94,13 @@ class Shot:
         e=np.array([math.sin(az)*math.cos(el)*dd,math.sin(el)*dd*.9,math.cos(az)*math.cos(el)*dd]);E.cam(e,tg,fov=FOV,focus=max(.2,np.linalg.norm(e-tg)-(s.R*.8)*v),ap=.007*w,near=.04,far=90,roll=.20*v*math.sin(t*1.1))
         E.u.update(uKeyPos=(-9,7,10),uKeyCol=(2.0,1.95,1.85),uAmb=mix(.72,.34,cu),uSky=.5,uRim=tuple(np.array([.9,.30,.08])*1.6*cu),uRimDir=(.7,-.2,-.6));E.keyc=(0,0,-s.R*cu);E.keyr=max(1.8,min(5.4,d*.9+1));E.keysize=1.2;E.skyr=E.keyr
         E.under=sky(E,'space','vec3 sky(vec3 d,vec2 v){vec2 p=v-.5;float r=length(p*vec2(1.78,1.));vec3 a=mix(vec3(.02,.018,.017),mix(vec3(.10,.006,.022),vec3(.004,.002,.004),smoothstep(.1,1.05,r)),uA.x);return a+vec3(.5,.10,.015)*uA.x*exp(-r*5.)*.35;}',t,A=(cu,0,0,0))
+        if cu>.02:   # the ground of the planet: hides the far side
+            rr_=1/kap-.24;E.draw(s.core,'plain',tr(0,0,-1/kap)@sc(rr_),uBase=(.060*cu,.0045*cu,.016*cu),uEmit=tuple(np.array([.02,.018,.017])*(1-cu)),uRough=.9,uSpec=.2,uRim=tuple(np.array([.5,.10,.03])*cu),cast=False)
         E.draw(s.lod,'teeA',inst=s.buf,ninst=len(s.g),tex='atl',uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.3,uPrint=(0,PY,PW,PW*9/16),uP1=(0,0,0,w))
         # the middle tee is the full one: it opens flat to the lens like the others
         E.draw(s.tee,'teeR',M0,deform=FLAT,tex='lv',uBend=(0,0,0,relax(t)),uBase=WT,uRough=.88,uSheen=.12,uWeaveS=9.,uWeaveN=.45,uSide=1.,uPrint=(0,PY,PW,PW*9/16),uP0=(1,0,0,0),uP1=(0,0,1.-.62*w,w),uSpec=.002+w)
         if cu>.02:
+            E.draw(s.ring2,'thread',tr(0,0,-s.R)@rz(.42)@rx(.16)@ry(t*1.5)@sc(1+3.*(1-eo(cu,2))),uBase=tuple(np.array(ORANGE)*.42),uRough=.8,uSheen=.2,uP0=(3,9.,200,0),cast=False)
             E.draw(s.ring,'thread',tr(0,0,-s.R)@rz(.42)@rx(.16)@ry(t*1.5)@sc(1+3.*(1-eo(cu,2))),uBase=ORANGE,uRough=.7,uSheen=.4,uP0=(3,9.,200,0),cast=cu>.8)
             f=nz(tg-e);r=nz(np.cross(f,(0,1,0)));u=np.cross(r,f);B=np.eye(4);B[:3,0]=r;B[:3,1]=u;B[:3,2]=-f
             for p,z,b in s.stars:

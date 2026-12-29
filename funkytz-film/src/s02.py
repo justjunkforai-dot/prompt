@@ -8,7 +8,7 @@ def phase(t):  # cycles travelled; integer+.5 = pierce down, integer = burst up
 def path(s):s=np.asarray(s,'f8');return np.stack([s,AMP*np.sin(2*np.pi*s/LAM)*np.where(np.sin(2*np.pi*s/LAM)>0,1.,.62),1.6*np.sin(s*.045)+.5*np.sin(s*.13)],-1)
 def groundz(x):return 1.6*np.sin(x*.045)+.5*np.sin(x*.13)
 class Shot:
-    DUR=6.;N=30;ENV='dark';SHUT=.55
+    DUR=6.;N=30;ENV='dark';SHUT=.24
     def __init__(s,E):
         s.nd=needle.build(E);E.env('studio');E.env('dark');E.weave('canvas');s.nx,s.ny=360,230;X,Y,s.q=grid(s.nx,s.ny,1,1,True);s.gu=X;s.gv=Y
         z=np.zeros((s.nx*s.ny,3));s.g=Mesh(E,z,z,s.q,dyn=True);s.th=Tube(E,420,12);s.card=quad(E);s.key=None

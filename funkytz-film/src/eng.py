@@ -107,7 +107,8 @@ in vec3 N,P,O;in vec2 U;in vec4 X;flat in float K;out vec4 o;
 in vec4 IC;
 #endif
 uniform vec3 uCam,uBase,uKeyDir,uKeyPos,uKeyCol,uSkyDir,uFogCol,uEmit,uRim,uRimDir;uniform float uRough,uMetal,uSheen,uAmb,uSky,uFog,uFog0,uTime,uGloss,uWeaveS,uWeaveN,uAlpha,uSpec,uSpot,uAOp;
-uniform mat4 uLVP,uSVP;uniform sampler2DShadow uShK,uShS;uniform sampler2D uTex,uTexB,uWeave;uniform vec4 uPrint;uniform float uSide;uniform vec4 uP0,uP1;
+uniform mat4 uLVP,uSVP;uniform sampler2DShadow uShK,uShS;uniform sampler2D uTex,uTexB,uWeave;uniform vec4 uPrint;uniform float uSide,uShJ,uClean;uniform vec4 uP0,uP1;
+float shj(sampler2DShadow s,mat4 m,vec3 p,float b,float r){vec4 q=m*vec4(p,1);vec3 c=q.xyz/q.w*.5+.5;vec2 g=gl_FragCoord.xy+fract(uKeyPos.xy*91.7)*733.;float h=fract(sin(dot(g,vec2(12.9898,78.233)))*43758.5453),k=fract(sin(dot(g,vec2(39.346,11.135)))*24634.6345);c.xy+=sqrt(h)*r*vec2(cos(k*6.2832),sin(k*6.2832));if(any(lessThan(c.xy,vec2(.002)))||any(greaterThan(c.xy,vec2(.998)))||c.z>1.)return 1.;return texture(s,vec3(c.xy,c.z-b));}
 float sh(sampler2DShadow s,mat4 m,vec3 p,float b){vec4 q=m*vec4(p,1);vec3 c=q.xyz/q.w*.5+.5;if(any(lessThan(c.xy,vec2(.002)))||any(greaterThan(c.xy,vec2(.998)))||c.z>1.)return 1.;return texture(s,vec3(c.xy,c.z-b));}
 vec3 bump(vec3 n,vec3 p,vec2 uv,vec3 t){vec3 dp=dFdx(p),dq=dFdy(p);vec2 du=dFdx(uv),dv=dFdy(uv);vec3 a=cross(dq,n),b=cross(n,dp);vec3 T=a*du.x+b*dv.x,B=a*du.y+b*dv.y;float s=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-20));return normalize(T*s*t.x+B*s*t.y+n*t.z);}
 struct Mat{vec3 base;float rough;float metal;float sheen;vec3 n;float ao;vec3 emit;float a;};
@@ -119,7 +120,7 @@ m.base*=IC.rgb;
 mat_(m);if(m.a<.004)discard;
 vec3 v=normalize(uCam-P),n=m.n;float nv=max(dot(n,v),.001);
 vec3 kd=normalize(uKeyPos-P);float att=1.;if(uSpot<.5)kd=uKeyDir;
-float nl=max(dot(n,kd),0.),b=.0012+.004*(1.-nl);float ks=sh(uShK,uLVP,P+normalize(N)*0.,b*.6);
+float nl=max(dot(n,kd),0.),b=.0012+.004*(1.-nl);float ks=uShJ>0.?shj(uShK,uLVP,P,b*.6,uShJ):sh(uShK,uLVP,P+normalize(N)*0.,b*.6);
 vec3 F0=mix(vec3(.04*uSpec),m.base,m.metal),dif=m.base*(1.-m.metal);
 float a=max(m.rough*m.rough,.002);vec3 h=normalize(v+kd);float nh=max(dot(n,h),0.);float d=nh*nh*(a*a-1.)+1.;float D=a*a/(PI*d*d),k2=a*.5;float G=1./((nl*(1.-k2)+k2)*(nv*(1.-k2)+k2)*4.+1e-4);vec3 F=F0+(1.-F0)*pow(1.-max(dot(h,v),0.),5.);
 vec3 c=(dif+F*min(D*G,60.)*(1.-.9*m.sheen))*uKeyCol*nl*ks;
@@ -239,7 +240,7 @@ class Eng:
         for mesh,mat,M,inst,ni,df,cast,blend,tex,texb,add,cut,u in s.dl:
             if dep and (blend or (only_cast and not cast)):continue
             p=s.prog(mat,mesh.modes,inst is not None,df)[1 if dep else 0]
-            d=dict(uBase=(1,1,1),uRough=.8,uMetal=0.,uSheen=0.,uEmit=(0,0,0),uAlpha=1.,uSpec=1.,uWeaveS=30.,uWeaveN=.6,uPrint=(0,-.3,.4,.5),uSide=1.,uP0=(0,0,0,0),uP1=(0,0,0,0),uMode=(0,0,0,0),uMMax=mesh.mmax,uBend=(0,0,0,0),uCut=cut,uRib=0.,uSlv=(1.,0.),uCord=(.60,.55,.44),uTabP=(9.,9.));d.update(s.u);d.update(getattr(mesh,'uni',None) or {});d.update(g);d.update(u);d['uM']=M;d['uVP']=VP
+            d=dict(uBase=(1,1,1),uRough=.8,uMetal=0.,uSheen=0.,uEmit=(0,0,0),uAlpha=1.,uSpec=1.,uWeaveS=30.,uWeaveN=.6,uPrint=(0,-.3,.4,.5),uSide=1.,uP0=(0,0,0,0),uP1=(0,0,0,0),uMode=(0,0,0,0),uMMax=mesh.mmax,uBend=(0,0,0,0),uCut=cut,uRib=0.,uSlv=(1.,0.),uCord=(.60,.55,.44),uTabP=(9.,9.),uShJ=0. if (cast or dep) else s.shj,uClean=s.cln);d.update(s.u);d.update(getattr(mesh,'uni',None) or {});d.update(g);d.update(u);d['uM']=M;d['uVP']=VP
             s.setu(p,d)
             tx=s.texs.get(tex,s.white) if tex else s.white;tx.use(0);(s.texs.get(texb or getattr(mesh,'tb',None),s.white) if (texb or getattr(mesh,'tb',None)) else s.white).use(1);s.wv.use(2);ev=s.envs[u['ENV']] if 'ENV' in u else s.ev;ev[0].use(3);ev[1].use(4);s.sk.use(5);s.ss.use(6)
             if not dep:
@@ -252,7 +253,7 @@ class Eng:
         """scene(E,tt) fills draw list and camera; returns optional bg"""
         c=s.ctx;s.ft=t;s.fba.use();s.fba.clear();c.enable(moderngl.DEPTH_TEST)
         for i in range(N):
-            tt=max(1e-6,t+((i+r2(i)[0])/N-.5)*shutter/fps);s.dl=[];s.under=None;s.over=None;s.si=i;b=scene(s,tt);b=bg if b is None else b
+            tt=max(1e-6,t+((i+r2(i)[0])/N-.5)*shutter/fps);s.dl=[];s.under=None;s.over=None;s.si=i;b=scene(s,tt);b=bg if b is None else b;s.shj=getattr(scene,'SHJ',0.);s.cln=getattr(scene,'CLEAN',0.)
             l1,l2=disc(*r2(i,3));kd=nz(np.subtract(s.u['uKeyPos'],s.keyc));r=nz(np.cross(kd,(0.01,1,.02)));up=np.cross(r,kd)
             kp=np.asarray(s.u['uKeyPos'],'f8')+(r*l1+up*l2)*s.keysize;kd=nz(kp-s.keyc);D=np.linalg.norm(kp-np.asarray(s.keyc))
             if s.u['uSpot']>.5:LVP=persp(2*math.degrees(math.atan(s.keyr/D))+2,1,max(.1,D-s.keyr*3),D+s.keyr*4)@look(kp,s.keyc,up)

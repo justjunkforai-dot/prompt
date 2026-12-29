@@ -1,6 +1,6 @@
 """the WhatsApp beat: a chat bubble sewn as a patch, shirt buttons as the typing dots, the number stitched in, ticks that turn blue"""
 from stitch import *;import sk,skia,needle
-T0=5.25;X=4.;BC=np.array([0,-2.80]);BW,BH=6.3,1.46;PXU=330;NUM='+91 62849 61679';GR=(.0035,.105,.030);GC=(.020,.46,.12);ZB=.088
+T0=5.25;X=6.;BC=np.array([0,-2.80]);BW,BH=6.3,1.46;PXU=330;NUM='+91 62849 61679';GR=(.0035,.105,.030);GC=(.020,.46,.12);ZB=.088
 CALL='M20.01 15.38c-1.23 0-2.42-.2-3.53-.56-.35-.12-.74-.03-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z'
 def svg(d):
     import re;p=skia.Path();tk=re.findall(r'[a-zA-Z]|-?(?:\d+\.\d+|\.\d+|\d+)',d);i=0;x=y=0.;c='M';n={'M':2,'m':2,'c':6,'l':2,'H':1,'v':1,'h':1,'V':1,'C':6,'z':0}
@@ -35,15 +35,15 @@ class WA:
         it=skia.PathMeasure(shape(.10),False);L=it.getLength();o=np.array([[(q:=it.getPosTan(L*i/600)[0]).x()/PXU+BC[0],-q.y()/PXU+BC[1]] for i in range(601)])[:-1];i0=int(np.argmin(np.hypot(o[:,0]-(BC[0]+BW/2-.25),o[:,1]-(BC[1]+BH/2+.1))));o=np.roll(o,-i0,0)
         if o[12,0]>o[0,0]:o=np.concatenate([o[:1],o[:0:-1]])
         s.out=np.concatenate([o,o[:1]])
-        f=T+'/wa1.npz'
+        f=T+'/wa2.npz'
         if os.path.exists(f):z=np.load(f);s.nu,s.hd,s.ic,s.tk,s.ub=[z[k] for k in 'abcde']
         else:
-            s.nu,_=satin(sk.text_path('dela',NUM,500,0,0,track=10),4.55,.0135,over=.004,R=2600,smooth=6.);s.hd,_=satin(sk.text_path('dela','WHATSAPP US',300,0,0,track=26),1.72,.0105,over=.003,R=1700,smooth=5.)
+            s.nu,_=satin(sk.text_path('dela',NUM,500,0,0,track=10),4.55,.0135,over=.004,R=2600,smooth=6.);s.hd,_=satin(sk.text_path('dela','WHATSAPP US',300,0,0,track=20),2.62,.0118,over=.003,R=2000,smooth=5.)
             s.ic=tatami(svg(CALL),.52,.0105,.35)
             t=skia.Path()
             for x in(0,34):t.moveTo(x,30);t.lineTo(x+20,50);t.lineTo(x+62,4)
             q=skia.Paint(Style=skia.Paint.kStroke_Style,StrokeWidth=12,StrokeCap=skia.Paint.kRound_Cap,StrokeJoin=R);z=skia.Path();q.getFillPath(t,z);s.tk=tatami(skia.Simplify(z) or z,.44,.0095,.35);s.ub=tatami(sk.text_path('dela',NUM,500,0,0,track=10),4.55,.0125,.5);np.savez(f,a=s.nu,b=s.hd,c=s.ic,d=s.tk,e=s.ub)
-        s.X0=.50;s.nu=s.nu+np.array([s.X0,-.03]*2)+np.tile(BC,2);s.ub=s.ub+np.array([s.X0,-.03]*2)+np.tile(BC,2);h=s.hd;s.hd=h+np.array([-1.77-h[:,[0,2]].min(),.44]*2)+np.tile(BC,2);s.ic=s.ic+np.array([-2.38,0]*2)+np.tile(BC,2);s.tk=s.tk+np.array([2.52,-.46]*2)+np.tile(BC,2)
+        s.X0=.50;s.nu=s.nu+np.array([s.X0,-.03]*2)+np.tile(BC,2);s.ub=s.ub+np.array([s.X0,-.03]*2)+np.tile(BC,2);h=s.hd;s.hd=h+np.array([-1.77-h[:,[0,2]].min(),.455]*2)+np.tile(BC,2);s.ic=s.ic+np.array([-2.38,0]*2)+np.tile(BC,2);s.tk=s.tk+np.array([2.52,-.46]*2)+np.tile(BC,2)
         px_=s.nu[:,[0,2]].min();fn=sk.font('dela',500);w=np.array(fn.getWidths(fn.textToGlyphs(NUM)))+10;e=np.concatenate([[0],np.cumsum(w)]);x0,x1=s.nu[:,[0,2]].min(),s.nu[:,[0,2]].max();k_=(x1-x0)/(e[-1]-50);ed=x0+(e-25)*k_
         # the plus is sewn as two clean bars instead of a skeleton walk
         m_=lambda a:(a[:,0]+a[:,2])/2>ed[1];s.nu=s.nu[m_(s.nu)];s.ub=s.ub[m_(s.ub)];pc=np.array([(ed[0]+ed[1])/2-.035,BC[1]-.03]);v=np.arange(-.105,.106,.0125);bw=.034;s.nu=np.concatenate([np.stack([pc[0]+v,0*v+pc[1]-bw,pc[0]+v+.004,0*v+pc[1]+bw],1),np.stack([0*v+pc[0]-bw,pc[1]+v,0*v+pc[0]+bw,pc[1]+v+.004],1),s.nu])
@@ -68,7 +68,7 @@ class WA:
         """c,g is the old lock-up; go down to the bubble, then settle on a wider lock-up that holds everything"""
         if t<5.45:return c,g
         k1=eio(pr(5.50,6.02,t),2.3);k2=eio(pr(7.80,8.80,t),2.2);q=max(0,t-6.);sw=.5*math.sin((t-5.5)*.9);g1=np.array([.06*sw,BC[1]+.05,0]);D=6.75-.22*min(q,1.9)-.30*math.exp(-q*8)*(q>0);c1=g1+nz(np.array([.34*sw,-.42+.05*q,1.]))*D
-        w=c-g;g2=np.array([0,-1.30,0]);c2=g2+w/np.linalg.norm(w)*np.array([1,1,1.])*(np.linalg.norm(w)*1.47);g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
+        w=c-g;g2=np.array([0,-1.30,0]);c2=g2+w/np.linalg.norm(w)*np.array([1,1,1.])*(np.linalg.norm(w)*1.47*(1-.075*eio(pr(8.6,12.2,t),1.6)));g_=mix(mix(g,g1,k1),g2,k2);c_=mix(mix(c,c1,k1),c2,k2);b=s.buzz(t);kk=math.exp(-q*7) if q>0 else 0;return c_+np.array([math.sin(t*88),math.cos(t*79),0])*(.022*kk+.006*b),g_
     def pose(s,ctr,dr,t):
         """needle: buzzes, leaps, sews the digits, comes home. rest pose in, (tip,eye) out"""
         b=s.buzz(t);ctr=ctr+np.array([.012*math.sin(t*151),.026*math.sin(t*173),.02*abs(math.sin(t*120))])*b;dr=nz(dr+np.array([0,.045*math.sin(t*163),0])*b);tp=ctr-dr*.95
@@ -82,12 +82,12 @@ class WA:
             P=np.concatenate([l1,np.concatenate([o,np.full((len(o),1),.03)],1)]);d=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]);L=d[-1];h=max(p*L,.02);q=np.linspace(0,h,460);Q=np.stack([np.interp(q,d,P[:,i]) for i in range(3)],1);v=(q-h);lf=np.exp(v*1.5)*(1-p**6);Q[:,2]+=.85*lf;Q[:,0]+=.16*lf*np.sin(q*9-t*40);Q[:,1]+=.16*lf*np.cos(q*9-t*40);s.cord.set(Q,.030);E.draw(s.cord,'thread',uBase=GC,uRough=.7,uSheen=.4,uP0=(3,11.,340.,0))
         if t>5.87:
             u=pr(5.87,6.,t);z=mix(3.6,.02,ei(u,2.4));q=t-6.;sq=.06*math.exp(-q*9)*math.cos(q*38) if q>0 else 0;M=tr(*BC,z)@rz(mix(-.35,0,eo(u,2)))@rx(mix(.75,0,u))
-            for i in range(7):E.draw(s.card,'patch',M@tr(0,0,.010*i)@sc(s.tw*(1+sq),s.thh*(1+sq),1),tex='bub',cut=.5,uP0=(1. if i==6 else 0.,0,0,0),uP1=(mix(-.5,1.9,pr(8.45,9.2,t)),.7 if 8.45<t<9.2 else 0.,0,0),uSpec=.5,uRough=.6,cast=i in(0,6))
+            for i in range(7):E.draw(s.card,'patch',M@tr(0,0,.010*i)@sc(s.tw*(1+sq),s.thh*(1+sq),1),tex='bub',cut=.5,uP0=(1. if i==6 else 0.,0,0,0),uP1=(mix(-.5,1.9,pr(8.45,9.2,t) if t<9.6 else pr(10.15,10.95,t)),.7 if 8.45<t<9.2 or 10.15<t<10.95 else 0.,0,0),uSpec=.5,uRough=.6,cast=i in(0,6))
         if t>=6.:
             if E.si==0:
                 r=E.ft;wh=np.array((.80,.75,.64))
                 def S_(T_,st,g,col,w):T_.set(st,np.tile(np.asarray(col,'f8'),(len(st),1)) if np.ndim(col)==1 else col,w,np.clip(g,0,1),np.full(len(st),ZB))
-                n=len(s.ic);S_(s.C,s.ic,(pr(6.02,6.30,r)*n*1.1-np.arange(n))/6,wh,.0165);n=len(s.hd);o=np.argsort(np.argsort(s.hd[:,0]));S_(s.B,s.hd,(pr(6.15,6.60,r)*n*1.1-o)/6,(.42,.72,.44),.0140);S_(s.A,s.nu,(r-s.t0)/.045,wh,.0180);s.F.set(s.ub,np.tile(wh*.86,(len(s.ub),1)),.0170,np.clip((r-s.tb)/.03,0,1),np.full(len(s.ub),ZB-.006))
+                n=len(s.ic);S_(s.C,s.ic,(pr(6.02,6.30,r)*n*1.1-np.arange(n))/6,wh,.0165);n=len(s.hd);o=np.argsort(np.argsort(s.hd[:,0]));S_(s.B,s.hd,(pr(6.15,6.60,r)*n*1.1-o)/6,(.60,.88,.58),.0170);S_(s.A,s.nu,(r-s.t0)/.045,wh,.0180);s.F.set(s.ub,np.tile(wh*.86,(len(s.ub),1)),.0170,np.clip((r-s.tb)/.03,0,1),np.full(len(s.ub),ZB-.006))
                 n=len(s.tk);x=(s.tk[:,0]+s.tk[:,2])/2;f=(x-x.min())/(np.ptp(x)+1e-9);b=np.clip((r-8.5-f*.10)/.06,0,1)[:,None];S_(s.D,s.tk,(r-8.-f*.16)/.04,np.array((.34,.46,.36))*(1-b)+np.array((.045,.42,.95))*b,.0135)
             for T_ in(s.F,s.A,s.B,s.C,s.D):
                 if T_.n:E.draw(T_.mesh,'silk',inst=T_.buf,ninst=T_.n,uSpec=.3,uP0=(1.,0,0,0))

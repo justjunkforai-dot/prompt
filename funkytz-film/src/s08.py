@@ -22,7 +22,7 @@ def dragonprint(E):
             t,(tx,ty,w,hh)=h[n];q=cv2.resize(t.astype('f4'),(int(w*k*.93),int(hh*k*.93)),interpolation=cv2.INTER_AREA);C=(int(.46*W),int(.40*k));o=(-14,-10) if n=='claw' else (14,10);x0=int(C[0]+o[0]-tx*k*.93);y0=int(C[1]+o[1]-ty*k*.93);ys,xs=max(0,-y0),max(0,-x0);q=q[ys:,xs:];y0,x0=max(0,y0),max(0,x0);hq=min(q.shape[0],k-y0);wq=min(q.shape[1],W-x0);q=q[:hq,:wq];a=q[...,3:]/255.;d=im[y0:y0+hq,x0:x0+wq];d[...,:3]=d[...,:3]*(1-a)+q[...,:3]*a;d[...,3:]=np.maximum(d[...,3:],q[...,3:])
         cv2.imwrite(f,cv2.cvtColor(im.astype('u1'),cv2.COLOR_RGBA2BGRA))
 class Shot:
-    DUR=4.;N=24;ENV='studio';SHUT=.55
+    DUR=4.;N=24;ENV='studio';SHUT=.55;SHJ=.012;CLEAN=1.
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('knit');s.sew=Sew(E);s.tee=garment(E,'tee-m');X,Y,q=grid(60,60,1,1,True);z=(Y+.5)*0;s.W={}
         for _,w,_,_ in BEAT:s.W[w]=text3d(E,'dela' if w not in('240',) else 'dela',w,1.,.22,.016,track=-.01)
@@ -50,7 +50,7 @@ class Shot:
             E.draw(s.bg,'plain',uBase=tuple(np.array(bg)*.69),uRough=.95,uSpec=0.,cast=False)
             m=s.W[wd];big=3<k<8;u=eo((q+.03)/.10,3);sq=.22*math.exp(-q*13)*math.cos(q*42)
             if big:wi=1.05 if wd!='XL' else 1.30;h=1.18;Mt=tr(.50+(1-u)*2.5,-1.02+h*(1-sq)/2,-.75)
-            else:wi={3:1.30,4:1.38,5:1.46,6:1.50}[len(wd)];h=.36;Mt=tr(0,-0.690+h*(1-sq)/2-(1-u)*.8,.50)
+            else:wi={3:1.30,4:1.38,5:1.36,6:1.44}[len(wd)];h=.325;Mt=tr(0,-0.612+h*(1-sq)/2-(1-u)*.8,.50)
             E.draw(m,'paint',tr(0,0,0)@ry(a*(.62 if not big else .3))@Mt@sc(wi/m.w*(1+sq*.3),h*(1-sq),.9 if big else .40),uBase=tuple(np.array(fc)*.72),uP0=tuple(np.array(fc)*.38)+(0,),uRough=.6,uSpec=.6)
         # garment
         f=keys(t,[(0,0),(.36,0.),(.5,3.,lambda u:u*u),(.85,6),(1.,10,lambda u:u*u),(1.35,13),(1.5,17,lambda u:u*u),(1.95,22)])

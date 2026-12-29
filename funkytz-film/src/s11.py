@@ -1,9 +1,12 @@
 from type3d import *
 from stitch import *;import needle,wa;from wa import rm,T0,X
 LINE='funkytz.com';OR=tuple(np.array(ORANGE)*np.array([.62,.60,.60]))
+def dot(a):
+    """the full stop reads as a full stop: a solid round satin dot instead of a tiny star"""
+    c=(a[:,:2]+a[:,2:])/2;m=(c[:,0]>.48)&(c[:,0]<.715)&(c[:,1]<-.45);r=.088;cx,cy=.600,-.587+r;v=np.arange(-r+.008,r-.004,.0125);h=np.sqrt(r*r-v*v);n=np.stack([cx+v,cy-h,cx+v+.004,cy+h],1);return np.concatenate([a[~m],n])
 class Shot:
     """Finale: the needle lands, stitches the address, the badge drops, thread is cut"""
-    DUR=12.;N=30;ENV='studio';SHUT=.5
+    DUR=14.;N=30;ENV='studio';SHUT=.5
     def __init__(s,E):
         E.env('studio');E.env('dark');E.weave('canvas')
         f=T+'/fin2.npz'
@@ -12,7 +15,7 @@ class Shot:
             p=sk.text_path('dela',LINE,500,0,0,track=6);s.st,_=satin(p,4.6,.0165,over=.006);s.un=tatami(p,4.6,.022,.5);q=sk.text_path('dela','WEAR YOUR FUNK',300,0,0,track=26);s.tg,_=satin(q,3.25,.0115,over=.003,R=1800,smooth=6.);np.savez(f,a=s.st,b=s.un,c=s.tg)
         s.wa=wa.WA(E);s.rt=0.;s.st=s.st+np.array([0,-.42,0,-.42]);s.un=s.un+np.array([0,-.42,0,-.42]);s.tg=s.tg+np.array([0,-1.20,0,-1.20]);o=np.argsort((s.tg[:,0]+s.tg[:,2])*.5);s.tg=s.tg[o];c=(s.st[:,:2]+s.st[:,2:])/2
         # the satin walker may hop between letters; order whole letters left to right
-        n=len(s.st);from scipy.ndimage import gaussian_filter1d as gf;from scipy.spatial import cKDTree
+        s.st=dot(s.st);c=(s.st[:,:2]+s.st[:,2:])/2;n=len(s.st);from scipy.ndimage import gaussian_filter1d as gf;from scipy.spatial import cKDTree
         k=np.argsort(c[:,0]+.10*np.sin(np.arange(n)));s.st=s.st[k];c=c[k];s.c0=gf(c,7,axis=0,mode='nearest');s.c1=gf(c,55,axis=0,mode='nearest');_,i=cKDTree(c).query((s.un[:,:2]+s.un[:,2:])/2);s.uo=i
         s.A=Thread(E,n+4);s.B=Thread(E,len(s.un)+4,3,3);s.C=Thread(E,len(s.tg)+4,4,4);s.nd=needle.build(E);s.th=Tube(E,240,10)
         nx,ny=170,110;X,Y,q=grid(nx,ny,2,2);s.X=np.sign(X)*np.abs(X)**1.5*20;s.Y=np.sign(Y)*np.abs(Y)**1.5*10;s.nx,s.ny=nx,ny;z=np.zeros((nx*ny,3));s.g=Mesh(E,z,z,q,dyn=True);s.uv=np.stack([s.X,s.Y],-1).reshape(-1,2)
@@ -49,7 +52,7 @@ class Shot:
         rt=t;t=rm(rt);s.rt=E.ft;tn=rt if rt<T0+X else max(t,5.7)
         E.defaults();ft=rm(E.ft);h=s.head(t);n=len(s.st)
         if E.si==0:
-            s.ground(ft);f=s.head(ft);hz=lambda q:s.hgt((q[:,0]+q[:,2])/2,(q[:,1]+q[:,3])/2,ft)+.012;s.A.set(s.st,np.tile(np.array((.70,.625,.48)),(n,1)),.0215,np.clip(f-np.arange(n),0,1),hz(s.st)+.008);s.B.set(s.un,np.tile(np.array((.62,.55,.42)),(len(s.un),1)),.024,(s.uo<f)*1.,hz(s.un)-.006);m=len(s.tg);s.C.set(s.tg,np.tile(np.array((.0125,.0105,.010)),(m,1)),.0165,np.clip((pr(2.5,3.35,ft)*m*1.03-np.arange(m))/4.,0,1),hz(s.tg)-.004)
+            s.ground(ft);f=s.head(ft);hz=lambda q:s.hgt((q[:,0]+q[:,2])/2,(q[:,1]+q[:,3])/2,ft)+.012;s.A.set(s.st,np.tile(np.array((.70,.625,.48)),(n,1)),.0215,np.clip(f-np.arange(n),0,1),hz(s.st)+.008);s.B.set(s.un,np.tile(np.array((.62,.55,.42)),(len(s.un),1)),.024,(s.uo<f)*1.,hz(s.un)-.006);m=len(s.tg);s.C.set(s.tg,np.tile(np.array((.70,.625,.48)),(m,1)),.0185,np.clip((pr(2.5,3.35,ft)*m*1.03-np.arange(m))/4.,0,1),hz(s.tg)-.004)
         at=lambda C:np.array([np.interp(h,np.arange(n),C[:,0]),np.interp(h,np.arange(n),C[:,1]),0.]);foc=mix(at(s.c0),at(s.c1),.85);v=eio(pr(1.05,2.0,t),2.3)
         kk=(math.exp(-(t-2.)*8) if t>2. else 0)+(math.exp(-t*7)*1.2 if t<1 else 0);H=5.95+.55*math.exp(-max(0,t-2.)*.9)-.05*max(0,t-2)-.16*kk*(t>1);an=mix(-.30,.0,eo(pr(1.2,4.5,t),2))+.05*math.sin(max(0,t-2)*.5)
         c1=foc+np.array([-.95+.35*t,-1.15,.62+.22*t]);g1=foc+np.array([.12,.10,.10]);c2=np.array([math.sin(an)*H,-.22-H*.20+.0,H*.96]);c=mix(c1,c2,v);g=mix(g1,np.array([0,-.20,0]),v);d=np.linalg.norm(c-g);sh_=.02*kk;c=c+np.array([math.sin(t*88),math.cos(t*79),0])*sh_;c,g=s.wa.cam(c,g,rt);d=np.linalg.norm(c-g);wb=eio(pr(5.5,6.0,rt),2);wl=eio(pr(7.8,8.8,rt),2);KC=np.array([0,mix(mix(-.2,-2.8,wb),-1.3,wl),0]);KR=mix(mix(4.3,3.7,wb),5.5,wl)

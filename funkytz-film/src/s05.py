@@ -9,7 +9,7 @@ SET=[(0.,None,(.02,.018,.017),BLACK,ORANGE,'FUNK ',0,0),
  (3.5,'cute',(.55,.535,.515),PINK,BLACK,'TOO CUTE ',.305,-.290)]
 B=[s[0] for s in SET[1:]]
 class Shot:
-    DUR=4.;N=24;ENV='studio';SHUT=.6
+    DUR=4.;N=24;ENV='studio';SHUT=.6;SHJ=.012;CLEAN=1.
     def __init__(s,E):
         s.t=garment(E,'tee-m');E.env('studio');E.weave('knit');E.tex('sdf',sdf(),mip=False,wrap=False);s.w=quad(E)
         for q in SET:

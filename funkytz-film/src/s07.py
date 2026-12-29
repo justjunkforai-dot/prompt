@@ -5,7 +5,7 @@ WC=(.150,.0042,.0165);GOLDT=(.86,.43,.05);IV=(.66,.585,.43)
 def ease_w(u):return u*u*(3-2*u)
 class Shot:
     """7: Punjab. 0-4 embroidery + phulkari, 4-8 Saragarhi"""
-    DUR=8.;N=28;ENV='studio';SHUT=.5
+    DUR=8.;N=28;ENV='studio';SHUT=.5;SHJ=0.;CLEAN=0.
     def __init__(s,E):
         E.env('studio');E.env('hot');E.env('dark');E.weave('canvas')
         p=shape_path('baloo','ਪੰਜਾਬ',1000);s.st,s.h=satin(p,4.4,.0185);s.un=tatami(p,4.4,.022,.55);o=np.argsort(s.un[:,0]);s.un=s.un[o]
@@ -82,8 +82,8 @@ class Shot:
         L('sky',-1.3,1.12,1.35*fl+.35*kk);L('fl1',-.92,1.03,.95,WAVE,uBend=(.60,.38,.10,1.));wi=min(2,int(t/.5)) if t<1.62 else 3
         L('fort',-.75,1.05,.95)
         if wi<3 or t<2:
-            i=min(wi,2);b=i*.5;u=eo((t-b+.06)/.16,3);m=s.words[i];sw=1.72/m.w;sq=sum(math.exp(-(t-b)*14) for b in(b,) if t>=b)
-            E.draw(m,'chrome',tr(0,Y(585),mix(1.1,-.42,u)-.05*(t-b))@ry(mix(.5,-.12+.16*(t-b),u)*(1 if i%2 else -1))@sc(sw*(1+.05*sq),.70*(1-.03*sq)*(1 if i!=2 else .86),sw),uBase=(1.,.56,.14),uMetal=1.,uRough=.24,uP0=(.06,0,0,0),uEmit=(.05,.016,.002),cast=False)
+            i=min(wi,2);b=i*.5;rx_=.150 if i==2 else 0.;ry_=.075 if i==2 else 0.;u=eo((t-b+.06)/.16,3);m=s.words[i];sw=(1.72 if i!=2 else 1.40)/m.w;sq=sum(math.exp(-(t-b)*14) for b in(b,) if t>=b)
+            E.draw(m,'chrome',tr(rx_,Y(585)+ry_,mix(1.1,-.42,u)-.05*(t-b))@ry(mix(.5,-.12+.16*(t-b),u)*(1 if i%2 else -1))@sc(sw*(1+.05*sq),.70*(1-.03*sq)*(1 if i!=2 else .86),sw),uBase=(1.,.56,.14),uMetal=1.,uRough=.24,uP0=(.06,0,0,0),uEmit=(.05,.016,.002),cast=False)
         L('row',-.16,1.,1.05);L('fl2',-.10,1.,1.,WAVE,uBend=(.80,.62,.08,1.));L('front',.16,1.,1.1)
         E.u.update(uKeyPos=(-1.5,2.2,2.6),uKeyCol=(4.4,2.6,1.1),uAmb=1.25);s.embers(E,t+3,(0,0,0),.0035,1.3,1.0,1.1,2.2)
         return (.010,.004,.001)
