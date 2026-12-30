@@ -14,8 +14,8 @@ done
 if [ -n "$NAMES" ] && [ ${#ONLY[@]} -eq 0 ]; then echo "None of the named tests are in this part."; exit 0; fi
 if [ -z "$NAMES" ] && [ -n "$ALL" ]; then ONLY=("-only-testing:$ALL"); fi
 
-# Intel Macs couldn't start the iOS 26 simulator, so they test on iOS 18 with their default Xcode.
-if [ "$(uname -m)" = arm64 ]; then . scripts/newest-xcode.sh; else xcodebuild -version; fi
+# Intel Macs with macOS 15 couldn't start the iOS 26 simulator, so they test on iOS 18 with their default Xcode.
+if [ "$(uname -m)" = arm64 ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then . scripts/newest-xcode.sh; else xcodebuild -version; fi
 mkdir -p /tmp/results build
 
 # Samples only a Mac can make.

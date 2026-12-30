@@ -83,6 +83,8 @@ jobs:
           name: Transformer-ipa-${{ matrix.runner }}
           path: Transformer/build/Transformer.ipa
 
+  # iOS 26 is tested on both kinds of Macs for the same reason, iOS 18 on the older Intel ones.
+  # "[iOS 26]" in a commit message leaves iOS 18 out.
   test:
     if: "!contains(github.event.head_commit.message, '[no mac]')"
     runs-on: ${{ matrix.runner }}
@@ -90,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15-intel]
+        runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 26]') && '["macos-26", "macos-26-intel"]' || '["macos-26", "macos-26-intel", "macos-15-intel"]') }}
         part: [engine, screens]
     steps:
       - uses: actions/checkout@v4
