@@ -42,37 +42,89 @@ jobs:
           path: |
             TransformerAndroid/app/src/main/jniLibs
             TransformerAndroid/build/linux
-  # Tests on a computer (with pictures of the screens), then the app itself.
+  # Tests on a computer, with pictures of the screens.
+  tests:
+    needs: engines
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+      - &python
+        uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - &java
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - &gradle
+        uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - &engines
+        uses: actions/download-artifact@v4
+        with: { pattern: native-*, merge-multiple: true, path: TransformerAndroid }
+      - &prepare
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+          TransformerAndroid/scripts/prepare-python.sh
+      - run: cd TransformerAndroid && ./gradlew --console=plain :app:testDebugUnitTest
+      - if: always()
+        run: grep -rhoE "(CHECKED|SHOT) .*" TransformerAndroid/app/build/test-results --include=*.xml | sort -u | head -300 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: TransformerAndroid/build/shots, if-no-files-found: ignore }
+  # The app itself, and the same with samples for the walk.
   app:
     needs: engines
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.13' }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { cache-read-only: false }
-      - uses: actions/download-artifact@v4
-        with: { pattern: native-*, merge-multiple: true, path: TransformerAndroid }
-      - run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
-          Transformer/scripts/get-downloader.sh
-          TransformerAndroid/scripts/prepare-python.sh
+      - *checkout
+      - *python
+      - *java
+      - *gradle
+      - *engines
+      - *prepare
       # The key that makes a new version install over the old one. It's a secret of the repository; without it the app gets a throwaway key.
       - name: The key
         env: { KEY: '${{ secrets.ANDROID_KEY }}', PASSWORD: '${{ secrets.ANDROID_KEY_PASSWORD }}' }
         run: if [ -n "$KEY" ]; then cd TransformerAndroid; base64 -d <<< "$KEY" > own.keystore; echo "password=$PASSWORD" > signing.properties; fi
-      - run: cd TransformerAndroid && ./gradlew --console=plain :app:testDebugUnitTest :app:assembleRelease
+      - run: |
+          cd TransformerAndroid && ./gradlew --console=plain :app:assembleRelease :app:assembleWalk :walk:assembleWalk
+          mkdir out && cp app/build/outputs/apk/release/app-release.apk out/Transformer.apk
+          mkdir walkers && cp app/build/outputs/apk/walk/app-walk.apk walk/build/outputs/apk/walk/walk-walk.apk walkers/ && ls -l out walkers
+      - uses: actions/upload-artifact@v4
+        with: { name: Transformer-android, path: TransformerAndroid/out/Transformer.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: walkers, path: TransformerAndroid/walkers, retention-days: 3 }
+  # A robot uses the app like a person, on the oldest Android it's made for and on new ones.
+  walk:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 33, 36]
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v4
+        with: { name: walkers, path: walkers }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          pip install -q pillow
+      - run: TransformerAndroid/scripts/walk.sh ${{ matrix.api }} walkers/app-walk.apk walkers/walk-walk.apk out
+      # Small copies in the log, for whoever can't download files from here.
       - if: always()
         run: |
-          grep -rhoE "(CHECKED|SHOT) .*" TransformerAndroid/app/build/test-results --include=*.xml | sort -u | head -200 || true
-          ls -lh TransformerAndroid/app/build/outputs/apk/*/ || true
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for file in sorted(pathlib.Path('out').rglob('*.png')):
+              picture = Image.open(file).convert('RGB'); picture.thumbnail((900, 900))
+              small = io.BytesIO(); picture.save(small, 'JPEG', quality=72)
+              print('SCREEN', file.stem, base64.b64encode(small.getvalue()).decode())
+          PY
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: pictures, path: TransformerAndroid/build/shots, if-no-files-found: ignore }
-      - run: cp TransformerAndroid/app/build/outputs/apk/release/app-release.apk Transformer.apk
-      - uses: actions/upload-artifact@v4
-        with: { name: Transformer-android, path: Transformer.apk }
+        with: { name: 'walk-${{ matrix.api }}', path: out }
