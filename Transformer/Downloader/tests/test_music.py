@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -307,6 +308,11 @@ class Finding(unittest.TestCase):
             first, nothing, new = call('arrivals', items=[artist(), artist(known=['MPREnew', 'MPRElast']), artist(known=['MPRElast'])])['lists']
         self.assertEqual((first['known'], len(first['songs'])), (['MPREnew', 'MPRElast'], 1))
         self.assertEqual(nothing, {'known': ['MPREnew', 'MPRElast'], 'songs': []})
+        # In January last year's songs are still fresh, in autumn they aren't.
+        for month, songs in ((1, 1), (10, 0)):
+            with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(get_artist=lambda key: {'name': key, 'albums': page(key)['albums']}, get_album=record)), \
+                    mock.patch.object(music.time, 'gmtime', lambda *a: time.struct_time((year, month, 2, 0, 0, 0, 0, 0, 0))):
+                self.assertEqual(len(call('arrivals', items=[artist()])['lists'][0]['songs']), songs)
         self.assertEqual([(s['id'], s['kind'], s['artist'], s['album']) for s in new['songs']], [('MPREnew%d' % n, 'song', 'A', 'MPREnew') for n in range(3)])
         with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(get_artist=mock.Mock(side_effect=ValueError))):
             self.assertEqual(call('arrivals', items=[artist(known=[])])['lists'], [{'songs': []}])

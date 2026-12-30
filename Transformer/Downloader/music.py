@@ -803,7 +803,7 @@ def arrivals(arg):
     """arg: items (artists), each with the ids of the releases that are 'known', or without when nobody looked before.
     Gives for each artist the ids of all recent releases, and the songs of those that weren't known. An artist who's
     new here gives the latest release, so that there's something to start with."""
-    yt, year = catalogue(arg), time.gmtime().tm_year
+    yt, (year, month) = catalogue(arg), time.gmtime()[:2]
     yt.base_headers
 
     def one(item):
@@ -814,7 +814,7 @@ def arrivals(arg):
                     key = next(i['id'] for i in things(yt.search(item['title'], filter='artists')) if close(i['title'], item['title']) > 0.6)
                 page = yt.get_artist(key)
                 recent = [i for part in ('singles', 'albums') for i in things((page.get(part) or {}).get('results')) if re.search(r'\b(%d|%d)\b' % (year, year - 1), i.get('detail', ''))]
-                new = [i for i in recent if i['id'] not in known][:4] if known is not None else [i for i in recent if str(year) in i['detail']][:1]
+                new = [i for i in recent if i['id'] not in known][:4] if known is not None else sorted((i for i in recent if str(year) in i['detail'] or month < 7), key=lambda i: str(year) not in i['detail'])[:1]
                 songs = []
                 for release in new:
                     songs += [{**s, 'detail': None} for s in album(yt, release['id'])['shelves'][0]['items'][:40 if known is not None else 1]]
