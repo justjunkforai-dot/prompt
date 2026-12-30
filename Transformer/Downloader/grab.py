@@ -114,7 +114,7 @@ def explain(e):
     has = lambda *words: any(w in low for w in words)
     if has('drm'):
         return {'error': 'This is copy-protected (DRM), so it can’t be downloaded.', 'browser': False}
-    if has('sign in', 'log in', 'login', 'logged', 'cookies', 'private', 'members', 'subscri', 'not a bot', 'age', 'forbidden', '403', '401', 'authoriz', 'captcha', 'cloudflare'):
+    if has('sign in', 'log in', 'login', 'logged', 'cookies', 'private', 'members', 'subscri', 'not a bot', 'impersonat', 'your age', 'age-restricted', 'age restricted', 'age verif', 'forbidden', '403', '401', 'authoriz', 'captcha', 'cloudflare'):
         return {'error': 'This site only shows it to signed-in people, or wants to check you’re human. Open it in the browser here, sign in, then tap Download.\n\n(%s)' % text[:200], 'browser': True}
     if has('not available in your country', 'geo'):
         return {'error': 'This isn’t available in your country.', 'browser': False}

@@ -1,0 +1,181 @@
+import Foundation
+
+/// Anything in the music part: something to play, or something to open.
+struct Tune: Codable, Hashable, Identifiable {
+    var kind: String  // song, video, station, artist, album, playlist, mood, releases
+    var source: String  // youtube, soundcloud, radio, link, match (known by name only), file (the user's own)
+    var key: String
+    var title: String
+    var artist: String?
+    var artistId: String?
+    var album: String?
+    var albumId: String?
+    var art: String?
+    var duration: Double?
+    var detail: String?
+    var url: String?
+    var explicit: Bool?
+    var number: Int?
+    /// The music video of a song, or the song of a music video.
+    var twin: String?
+    var params: String?
+    /// Which one it is, on a page with several.
+    var part: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, source, key = "id", title, artist, artistId, album, albumId, art, duration, detail, url, explicit, number, twin, params, part
+    }
+
+    var id: String { source + ":" + key }
+    var plays: Bool { ["song", "video", "station"].contains(kind) }
+    var isLive: Bool { kind == "station" }
+
+    var line: String {
+        let parts = plays ? [artist, album] : [detail ?? artist]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// A page to share.
+    var page: URL? {
+        guard source == "youtube" else { return url.flatMap { URL(string: $0) } }
+        switch kind {
+        case "song", "video": return URL(string: "https://music.youtube.com/watch?v=" + key)
+        case "album": return URL(string: "https://music.youtube.com/browse/" + key)
+        case "artist": return URL(string: "https://music.youtube.com/channel/" + key)
+        case "playlist": return URL(string: "https://music.youtube.com/playlist?list=" + key)
+        default: return nil
+        }
+    }
+
+    /// The cover, in about the size it will be shown at.
+    func cover(_ points: Double) -> URL? {
+        guard var art else { return nil }
+        let pixels = Int(points * 3)
+        if let size = art.range(of: #"=w\d+-h\d+"#, options: .regularExpression) { art.replaceSubrange(size, with: "=w\(pixels)-h\(pixels)") }
+        if art.contains("sndcdn.com"), points > 60 { art = art.replacingOccurrences(of: "-large.", with: "-t500x500.") }
+        return URL(string: art)
+    }
+
+    var artistPage: Tune? { artistId.map { Tune(kind: "artist", source: "youtube", key: $0, title: artist ?? "") } }
+    var albumPage: Tune? { albumId.map { Tune(kind: "album", source: "youtube", key: $0, title: album ?? "", art: art) } }
+
+    static func file(_ url: URL) -> Tune {
+        let path = url.standardizedFileURL.path, home = Paths.documents.standardizedFileURL.path + "/"
+        return Tune(kind: "song", source: "file", key: path.hasPrefix(home) ? String(path.dropFirst(home.count)) : path, title: Paths.stem(url.lastPathComponent))
+    }
+
+    /// Where one of the user's own files is. The app's folder moves with every update, so only the end of the path is remembered.
+    var fileURL: URL? {
+        guard source == "file" else { return nil }
+        return key.hasPrefix("/") ? URL(fileURLWithPath: key) : Paths.documents.appendingPathComponent(key)
+    }
+}
+
+struct Shelf: Decodable, Identifiable {
+    var title: String
+    var items: [Tune]
+    var more: Tune?
+    var id: String { title + (items.first?.id ?? "") }
+}
+
+struct MusicPage: Decodable {
+    var title: String?
+    var artist: String?
+    var artistId: String?
+    var detail: String?
+    var art: String?
+    var about: String?
+    var radio: String?
+    var shelves: [Shelf]
+    var songs: [Tune] { shelves.first?.items.filter(\.plays) ?? [] }
+}
+
+struct Lyrics: Decodable {
+    struct Line: Decodable { var time: Double?; var text: String }
+    var lines: [Line]
+    var timed: Bool
+    var from: String?
+}
+
+enum SoundQuality: String, CaseIterable, Identifiable {
+    case original, quick, small
+    var id: String { rawValue }
+    var name: String { self == .original ? "Original" : self == .quick ? "Fast start" : "Data saver" }
+    var about: String {
+        switch self {
+        case .original: return "The best version the site has, exactly as it is. The first song can take a few seconds."
+        case .quick: return "The best version that can start right away. Usually AAC, a little below the original."
+        case .small: return "A small version for slow or expensive connections."
+        }
+    }
+    static var chosen: SoundQuality { UserDefaults.standard.string(forKey: "sound-quality").flatMap(SoundQuality.init) ?? .original }
+}
+
+/// The Swift end of Downloader/music.py.
+enum Music {
+    /// A song that can be played now.
+    struct Ready: Codable {
+        var item: Tune
+        var url: String?
+        /// The sound, when it comes apart from the picture.
+        var sound: String?
+        var headers: [String: String]?
+        var file: String?
+        var format: String?
+        var length: Double?
+        var live: Bool?
+    }
+
+    static func words(_ text: String) async throws -> [String] {
+        struct Result: Decodable { var words: [String] }
+        return try await ask(Result.self, "suggest", ["text": text], slot: 6).words
+    }
+    static func search(_ text: String, _ filter: String) async throws -> MusicPage { try await ask(MusicPage.self, "search", ["text": text, "filter": filter], slot: 2) }
+    static func home() async throws -> MusicPage { try await ask(MusicPage.self, "home", [:], slot: 2) }
+    static func open(_ tune: Tune) async throws -> MusicPage { try await ask(MusicPage.self, "open", ["item": try plain(tune)], slot: 2) }
+    static func link(_ url: String) async throws -> MusicPage { try await ask(MusicPage.self, "link", ["url": url], slot: 2) }
+    static func lyrics(_ tune: Tune) async throws -> Lyrics { try await ask(Lyrics.self, "lyrics", ["item": try plain(tune)], slot: 5) }
+
+    static func next(_ tune: Tune) async throws -> [Tune] {
+        struct Result: Decodable { var items: [Tune] }
+        return try await ask(Result.self, "next", ["item": try plain(tune)], slot: 5).items
+    }
+
+    /// `ahead`: for the song after the one that plays. `whole`: fetch it all first, for sites that cut streams off.
+    static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false) async throws -> Ready {
+        let slot = ahead ? 7 : 3
+        var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole]
+        argument.merge(try await Downloader.signIns(slot: slot)) { $1 }
+        return try await ask(Ready.self, ahead ? "ahead" : "prepare", argument, slot: slot)
+    }
+
+    static func watch(_ tune: Tune, small: Bool) async throws -> Ready {
+        var argument: [String: Any] = ["item": try plain(tune), "small": small]
+        argument.merge(try await Downloader.signIns(slot: 3)) { $1 }
+        return try await ask(Ready.self, "watch", argument, slot: 3)
+    }
+
+    static func local(_ file: URL, codec: String, into folder: URL) async throws -> URL {
+        struct Result: Decodable { var file: String }
+        return URL(fileURLWithPath: try await ask(Result.self, "local", ["path": file.path, "codec": codec, "folder": folder.path], slot: 3).file)
+    }
+
+    struct Kept: Decodable { var file: String; var format: String?; var item: Tune }
+    /// `format`: original, mp3, m4a or mp4. `height` is for mp4: 0 is the best that plays everywhere, -1 the largest there is.
+    static func keep(_ tune: Tune, format: String, height: Int, numbered: Bool, into folder: URL) async throws -> Kept {
+        var argument: [String: Any] = ["item": try plain(tune), "format": format, "height": height, "numbered": numbered, "folder": folder.path]
+        argument.merge(try await Downloader.signIns(slot: 4)) { $1 }
+        return try await ask(Kept.self, "keep", argument, slot: 4)
+    }
+
+    private static func plain(_ tune: Tune) throws -> Any { try JSONSerialization.jsonObject(with: JSONEncoder().encode(tune)) }
+
+    private static func ask<T: Decodable>(_ type: T.Type, _ name: String, _ argument: [String: Any], slot: Int) async throws -> T {
+        var argument = argument
+        argument["country"] = Locale.current.region?.identifier ?? ""
+        let data = try await Downloader.call("music-" + name, argument, slot: slot)
+        try Downloader.check(data)
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(type, from: data)
+    }
+}

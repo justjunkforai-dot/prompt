@@ -17,7 +17,7 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           Transformer/scripts/get-downloader.sh packages
-      - run: python3 -W ignore test_grab.py
+      - run: python3 -W ignore test_music.py && python3 -W ignore test_grab.py
         working-directory: Transformer/Downloader/tests
         env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages', ONLINE: '1', FFPROBE: '1' }
       - run: python3 -W ignore real_music.py 2>&1 | grep -v "^MUSICLOG" | cut -c1-900

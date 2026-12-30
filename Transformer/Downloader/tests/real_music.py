@@ -7,7 +7,6 @@ import os
 import subprocess
 import tempfile
 import time
-import traceback
 
 import fakehost
 
@@ -17,15 +16,6 @@ fakehost.install(os.environ['PACKAGES'])
 import grab  # noqa: E402
 import music  # noqa: E402
 
-explain = grab.explain
-
-
-def loud(e):
-    print('      because:', ''.join(traceback.format_exception(e))[-700:].replace('\n', '\n      '))
-    return explain(e)
-
-
-grab.explain = loud
 good = tried = 0
 
 
@@ -77,6 +67,7 @@ for what in ('songs', 'videos', 'albums', 'artists', 'playlists'):
         if more:
             show(ask('open', item=more), 2)
 one = next((i for i in everything if i['kind'] == 'song'), None)
+print('      a song to try:', one)
 if one:
     show({'shelves': [music.shelf('next', ask('next', item=one).get('items') or [])]})
     words = ask('lyrics', item=one)
@@ -99,7 +90,7 @@ show(ask('link', url='https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa'))
 if listed:
     print('      matched:', brief(music.find_match({}, listed[0])) if listed else '')
 for url in ('https://music.youtube.com/watch?v=5NV6Rdv1a3I', 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI', 'https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy',
-            'https://amandapalmer.bandcamp.com/album/theatre-is-evil', 'https://archive.org/details/gd1977-05-08.shure57.stevenson.29303.flac16'):
+            'https://soundcloud.com/ethmusic', 'https://amandapalmer.bandcamp.com/album/theatre-is-evil', 'https://archive.org/details/gd1977-05-08.shure57.stevenson.29303.flac16'):
     found = show(ask('link', url=url))
     if found and 'youtu' not in url:
         play('prepare', found[0])

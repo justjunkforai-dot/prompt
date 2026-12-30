@@ -1,0 +1,237 @@
+"""PACKAGES=folder with yt_dlp, ytmusicapi… python3 test_music.py"""
+import functools
+import http.server
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import fakehost
+
+WORK = tempfile.mkdtemp()
+os.environ.update(TRANSFORMER_CACHE=WORK + '/cache', TRANSFORMER_DATA=WORK)
+os.makedirs(WORK + '/cache')
+os.makedirs(WORK + '/site')
+fakehost.install(os.environ['PACKAGES'])
+import grab  # noqa: E402
+import music  # noqa: E402
+
+SITE = WORK + '/site/'
+
+
+def make(name, *codec):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=440:duration=3:sample_rate=48000', '-ac', '2', *codec, SITE + name], check=True)
+
+
+def setUpModule():
+    make('song.webm', '-c:a', 'libopus', '-b:a', '128k')
+    make('song.m4a', '-c:a', 'aac', '-b:a', '128k', '-movflags', 'frag_keyframe+empty_moov+default_base_moof')
+    make('song.mp3', '-c:a', 'libmp3lame', '-b:a', '128k')
+    make('song.wav', '-c:a', 'pcm_s16le')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=300x300', '-frames:v', '1', SITE + 'cover.jpg'], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:duration=2', '-f', 'lavfi', '-i', 'sine=duration=2', '-c:v', 'libx264', '-c:a', 'aac', SITE + 'clip.mp4'], check=True)
+    global server, base
+    quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None, 'copyfile': lambda self, a, b: self.wfile.write(a.read())})
+    http.server.ThreadingHTTPServer.handle_error = lambda *a: None
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=SITE))
+    base = 'http://127.0.0.1:%d/' % server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def tearDownModule():
+    server.shutdown()
+
+
+def call(name, **arg):
+    return json.loads(grab.call('music-' + name, json.dumps(arg)))
+
+
+def folder():
+    return tempfile.mkdtemp(dir=WORK)
+
+
+def streams(path):
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def packets(path):
+    """A fingerprint of the compressed sound itself: the same before and after means nothing was re-encoded."""
+    return subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-map', '0:a:0', '-c', 'copy', '-f', 'streamhash', '-'], capture_output=True, text=True, check=True).stdout
+
+
+def item(name, **more):
+    return {'kind': 'song', 'source': 'link', 'id': base + name, 'url': base + name, 'title': 'Song / One', 'artist': 'Some Body', 'album': 'The Album', 'art': base + 'cover.jpg', **more}
+
+
+class Playing(unittest.TestCase):
+    def test_opus_is_rewrapped_untouched(self):
+        got = call('prepare', item=item('song.webm'), quality='original', folder=folder())
+        self.assertTrue(got['file'].endswith('.caf'), got)
+        self.assertEqual(packets(got['file']), packets(SITE + 'song.webm'))
+        self.assertIn('Opus', got['format'])
+
+    def test_playable_sound_streams(self):
+        for name in ('song.mp3', 'song.m4a'):
+            got = call('prepare', item=item(name), quality='original', folder=folder())
+            self.assertEqual(got.get('url'), base + name, got)
+        got = call('prepare', item=item('song.m4a'), quality='original', folder=folder(), whole=True)
+        self.assertEqual(packets(got['file']), packets(SITE + 'song.m4a'))
+
+    def test_radio(self):
+        got = call('prepare', item={'kind': 'station', 'source': 'radio', 'id': 'x', 'url': 'http://radio/x', 'title': 'R', 'detail': 'Here · MP3 128 kbps'}, folder=folder())
+        self.assertEqual((got['url'], got['live'], got['format']), ('http://radio/x', True, 'MP3 128 kbps'))
+
+    def test_video(self):
+        got = call('watch', item=item('clip.mp4', kind='video'))
+        self.assertEqual(got.get('url'), base + 'clip.mp4', got)
+
+    def test_own_files(self):
+        got = call('local', path=SITE + 'song.webm', codec='opus', folder=folder())
+        self.assertEqual(packets(got['file']), packets(SITE + 'song.webm'))
+
+    def test_trouble_is_told(self):
+        got = call('prepare', item=item('missing.mp3'), folder=folder())
+        self.assertIn('error', got)
+
+    def test_choice(self):
+        yt = {'formats': [
+            {'format_id': '139', 'ext': 'm4a', 'acodec': 'mp4a.40.5', 'vcodec': 'none', 'abr': 48, 'protocol': 'https', 'url': 'a'},
+            {'format_id': '249', 'ext': 'webm', 'acodec': 'opus', 'vcodec': 'none', 'abr': 50, 'protocol': 'https', 'url': 'b'},
+            {'format_id': '140', 'ext': 'm4a', 'acodec': 'mp4a.40.2', 'vcodec': 'none', 'abr': 129.5, 'protocol': 'https', 'url': 'c'},
+            {'format_id': '251-drc', 'ext': 'webm', 'acodec': 'opus', 'vcodec': 'none', 'abr': 131, 'protocol': 'https', 'url': 'd', 'language_preference': -1},
+            {'format_id': '251', 'ext': 'webm', 'acodec': 'opus', 'vcodec': 'none', 'abr': 131, 'protocol': 'https', 'url': 'e', 'language_preference': 10},
+            {'format_id': '140-0', 'ext': 'm4a', 'acodec': 'mp4a.40.2', 'vcodec': 'none', 'abr': 129.5, 'protocol': 'https', 'url': 'f', 'language_preference': 10}]}
+        yt['formats'][-1], yt['formats'][-2] = yt['formats'][-2], yt['formats'][-1]
+        pick = lambda q: music.choose(yt, q)['format_id']
+        self.assertEqual((pick('original'), pick('quick'), pick('aac')), ('251', '140-0', '140-0'))
+        self.assertEqual(music.label(yt['formats'][-1]), 'Opus · 131 kbps')
+        with self.assertRaises(grab.Problem):
+            music.choose({'formats': [{'format_id': 'x', 'acodec': 'mp4a', 'vcodec': 'none', 'has_drm': True, 'url': 'x'}]}, 'original')
+
+
+class Keeping(unittest.TestCase):
+    def keep(self, name, how, **more):
+        got = call('keep', item=item(name, **more), format=how, folder=folder())
+        self.assertNotIn('error', got)
+        found = streams(got['file'])
+        tags = {k.lower(): v for s in [found['format'], *found['streams']] for k, v in (s.get('tags') or {}).items()}
+        return got, found, tags
+
+    def test_original(self):
+        for name, ext in (('song.webm', 'opus'), ('song.m4a', 'm4a'), ('song.mp3', 'mp3')):
+            got, found, tags = self.keep(name, 'original')
+            self.assertTrue(got['file'].endswith('Some Body - Song - One.' + ext) or got['file'].endswith('.' + ext), got)
+            self.assertEqual(packets(got['file']), packets(SITE + name), name)
+            self.assertEqual((tags['title'], tags['artist'], tags['album']), ('Song / One', 'Some Body', 'The Album'))
+            self.assertTrue(any(s['codec_type'] == 'video' for s in found['streams']), name + ' has no cover')
+
+    def test_wav_stays_wav(self):
+        got, found, _ = self.keep('song.wav', 'original')
+        self.assertEqual(open(got['file'], 'rb').read(), open(SITE + 'song.wav', 'rb').read())
+
+    def test_mp3(self):
+        got, found, tags = self.keep('song.webm', 'mp3')
+        self.assertTrue(got['file'].endswith('.mp3'))
+        sound = next(s for s in found['streams'] if s['codec_type'] == 'audio')
+        self.assertEqual((sound['codec_name'], int(sound['bit_rate'])), ('mp3', 320000))
+        self.assertEqual(got['format'], 'MP3 · 320 kbps')
+        self.assertEqual(packets(self.keep('song.mp3', 'mp3')[0]['file']), packets(SITE + 'song.mp3'))
+
+    def test_m4a(self):
+        self.assertTrue(self.keep('song.webm', 'm4a')[0]['file'].endswith('.m4a'))
+
+    def test_mp4(self):
+        got, found, _ = self.keep('clip.mp4', 'mp4', kind='video')
+        self.assertEqual(sorted(s['codec_type'] for s in found['streams'])[:2], ['audio', 'video'])
+        self.assertIn('error', call('keep', item=item('song.mp3'), format='mp4', folder=folder()))
+
+    def test_without_cover(self):
+        got, found, tags = self.keep('song.m4a', 'original', art=base + 'nothing.jpg')
+        self.assertEqual(tags['title'], 'Song / One')
+
+    def test_numbered(self):
+        got = call('keep', item=item('song.mp3', number=3), format='original', numbered=True, folder=folder())
+        self.assertTrue(os.path.basename(got['file']).startswith('03 Song'), got)
+
+
+class Reply:
+    def __init__(self, data=None, text=''):
+        self.data, self.text, self.ok, self.content, self.url = data, text, True, b'', ''
+
+    def json(self):
+        return self.data
+
+    def raise_for_status(self):
+        pass
+
+
+class Finding(unittest.TestCase):
+    def test_items(self):
+        t = {'resultType': 'song', 'videoId': 'abc', 'title': 'T', 'artists': [{'name': 'A', 'id': 'UC1'}, {'name': 'B', 'id': None}], 'album': {'name': 'L', 'id': 'MPRE1'},
+             'duration': '3:05', 'thumbnails': [{'url': 'small', 'width': 60}, {'url': 'big', 'width': 120}]}
+        self.assertEqual(music.thing(t), {'kind': 'song', 'source': 'youtube', 'id': 'abc', 'title': 'T', 'artist': 'A, B', 'artistId': 'UC1', 'album': 'L', 'albumId': 'MPRE1', 'art': 'big', 'duration': 185})
+        self.assertEqual(music.thing({'title': 'Al', 'browseId': 'MPRE2', 'year': '2020', 'type': 'Single'})['detail'], 'Single · 2020')
+        self.assertEqual(music.thing({'title': 'Who', 'browseId': 'UCx', 'subscribers': '3M'})['kind'], 'artist')
+        self.assertEqual(music.thing({'title': 'P', 'playlistId': 'VLPL1'})['id'], 'PL1')
+        self.assertIsNone(music.thing({'resultType': 'podcast', 'title': 'x', 'browseId': 'MPSP'}))
+
+    def test_search_shows_songs_first(self):
+        class YT:
+            def search(self, text, filter=None, limit=20):
+                rows = [{'resultType': 'song', 'videoId': 's%d' % n, 'title': 'S'} for n in range(3)]
+                return rows if filter else [{'category': 'Top result', 'resultType': 'artist', 'browseId': 'UC1', 'artist': 'A'}, {'category': 'Videos', 'resultType': 'video', 'videoId': 'v', 'title': 'V'}]
+        with mock.patch.object(music, 'catalogue', lambda arg: YT()):
+            self.assertEqual([s['title'] for s in call('search', text='x')['shelves']], ['Top result', 'Songs', 'Videos'])
+
+    def test_search_falls_back(self):
+        class YT:
+            def search(self, *a, **k):
+                raise KeyError('changed')
+        rows = [{'url': 'https://www.youtube.com/watch?v=abcdefghijk', 'id': 'abcdefghijk', 'title': 'T', 'channel': 'C', 'duration': 12.0}]
+        with mock.patch.object(music, 'catalogue', lambda arg: YT()), mock.patch.object(music, 'listed', lambda *a: ({}, rows)):
+            found = call('search', text='x')['shelves'][0]['items'][0]
+            self.assertEqual((found['source'], found['id'], found['artist']), ('youtube', 'abcdefghijk', 'C'))
+
+    def test_spotify(self):
+        entity = {'name': 'Mine', 'coverArt': {'sources': [{'url': 'art'}]}, 'trackList': [{'uri': 'spotify:track:1', 'title': 'T', 'subtitle': 'A,\xa0B', 'duration': 61000}]}
+        page = '<script id="__NEXT_DATA__" type="application/json">%s</script>' % json.dumps({'props': {'pageProps': {'state': {'data': {'entity': entity}}}}})
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: Reply(text=page))):
+            got = call('link', url='https://open.spotify.com/playlist/abc?si=1')
+        self.assertEqual(got['shelves'][0]['items'], [{'kind': 'song', 'source': 'match', 'id': 'spotify:track:1', 'title': 'T', 'artist': 'A, B', 'duration': 61}])
+
+    def test_match(self):
+        rows = [{'resultType': 'song', 'videoId': '1', 'title': 'Hello (Live)', 'artists': [{'name': 'Adele'}], 'duration_seconds': 400},
+                {'resultType': 'song', 'videoId': '2', 'title': 'Hello', 'artists': [{'name': 'Adele'}], 'duration_seconds': 296},
+                {'resultType': 'song', 'videoId': '3', 'title': 'Hello', 'artists': [{'name': 'Karaoke'}], 'duration_seconds': 296}]
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(search=lambda *a, **k: rows)):
+            self.assertEqual(music.find_match({}, {'title': 'Hello', 'artist': 'Adele', 'duration': 295})['id'], '2')
+
+    def test_lyrics(self):
+        rows = [{'syncedLyrics': None, 'plainLyrics': 'x', 'duration': 200}, {'syncedLyrics': '[00:01.50] One\n[01:02.00]Two', 'duration': 201}, {'syncedLyrics': '[00:09.00] Wrong', 'duration': 90}]
+        asked = []
+
+        def get(url, params=None, **k):
+            asked.append(params)
+            return Reply(rows if url.endswith('search') else None)
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(headers={}, get=get)):
+            got = call('lyrics', item={'kind': 'video', 'source': 'link', 'id': '1', 'title': 'Band - Tune (Official Video)', 'artist': 'BandVEVO', 'duration': 200})
+        self.assertEqual(got['lines'], [{'time': 1.5, 'text': 'One'}, {'time': 62.0, 'text': 'Two'}])
+        self.assertEqual(asked[-1], {'track_name': 'Tune', 'artist_name': 'Band'})
+
+    def test_a_page_with_several_parts(self):
+        parts = {'title': 'Show', 'entries': [{'id': 'a', 'title': 'A', 'formats': [{}]}, {'id': 'b', 'title': 'B', 'formats': [{}]}]}
+        with mock.patch.object(music, 'listed', lambda *a: (parts, parts['entries'])):
+            items = call('link', url='https://archive.org/details/show')['shelves'][0]['items']
+        self.assertEqual([(i['id'], i['url'], i['part']) for i in items], [('https://archive.org/details/show#a', 'https://archive.org/details/show', 'a'), ('https://archive.org/details/show#b', 'https://archive.org/details/show', 'b')])
+
+    def test_cleaning_titles(self):
+        self.assertEqual(music.plain('Get Lucky (Official Audio) [4K] feat. Pharrell'), 'Get Lucky')
+        self.assertEqual(music.plain('(Official Video)'), '(Official Video)')
+
+
+if __name__ == '__main__':
+    unittest.main()

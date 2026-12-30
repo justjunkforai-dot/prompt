@@ -57,7 +57,7 @@ enum Downloader {
 
     // MARK: Starting
 
-    /// Called with (slot, fraction or -1, text). Slot 0 is looking, slot 1 fetching.
+    /// Called with (slot, fraction or -1, text). Slot 0 is looking, slot 1 fetching, slot 4 saving music.
     static let progress = Listeners()
     private static let bundle = Bundle.main.bundleURL.appendingPathComponent("python", isDirectory: true)
     /// Newer yt-dlp and gallery-dl than the app came with. Loaded first.
@@ -91,10 +91,10 @@ enum Downloader {
 
     // MARK: Calling
 
-    private static let queues = [DispatchQueue(label: "look"), DispatchQueue(label: "fetch")]
+    /// Calls in one slot wait for each other; different slots run side by side. The numbers are the ones in grab.py and music.py.
+    private static let queues = (0..<8).map { DispatchQueue(label: "downloader-\($0)") }
 
-    private static func call(_ name: String, _ argument: [String: Any]) async throws -> Data {
-        let slot = name == "look" ? 0 : 1
+    static func call(_ name: String, _ argument: [String: Any], slot: Int) async throws -> Data {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: argument), as: UTF8.self)
         let cancelled = Flag()
         return try await withTaskCancellationHandler {
@@ -129,31 +129,34 @@ enum Downloader {
 
     private struct Trouble: Decodable { var error: String?; var browser: Bool?; var cancelled: Bool? }
 
-    private static func check(_ data: Data) throws {
+    static func check(_ data: Data) throws {
         guard let trouble = try? JSONDecoder().decode(Trouble.self, from: data) else { return }
         if let error = trouble.error { throw Problem(message: error, browser: trouble.browser ?? false) }
     }
 
     /// `media` and `title` come from the built-in browser, when the page was opened there.
     static func look(_ link: String, media: [String] = [], title: String? = nil) async throws -> Found {
-        let folder = try Paths.temporary()
-        defer { try? FileManager.default.removeItem(at: folder) }
         var argument: [String: Any] = ["url": link]
         if !media.isEmpty { argument["media"] = media }
         if let title { argument["title"] = title }
-        if let cookies = try await Browser.exportCookies(to: folder) {
-            // Kept outside the temporary folder: fetching needs them later.
-            let kept = support.appendingPathComponent("cookies.txt")
-            try? FileManager.default.removeItem(at: kept)
-            try FileManager.default.moveItem(at: cookies, to: kept)
-            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: kept.path)
-            argument["cookies"] = kept.path
-            argument["agent"] = Browser.agent
-        }
-        let data = try await call("look", argument)
+        argument.merge(try await signIns(slot: 0)) { $1 }
+        let data = try await call("look", argument, slot: 0)
         try check(data)
         try Task.checkCancellation()
         return try JSONDecoder().decode(Found.self, from: data)
+    }
+
+    /// Who the user is signed in as in the built-in browser, for the engine. Every slot has a file of its own.
+    static func signIns(slot: Int) async throws -> [String: Any] {
+        let folder = try Paths.temporary()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let cookies = try await Browser.exportCookies(to: folder) else { return [:] }
+        // Kept outside the temporary folder: fetching needs them later.
+        let kept = support.appendingPathComponent(slot == 0 ? "cookies.txt" : "cookies-\(slot).txt")
+        try? FileManager.default.removeItem(at: kept)
+        try FileManager.default.moveItem(at: cookies, to: kept)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: kept.path)
+        return ["cookies": kept.path, "agent": Browser.agent]
     }
 
     /// Picks from what was found. Single things land in `folder`; an `extent` saves a whole part straight into it.
@@ -164,7 +167,7 @@ enum Downloader {
             argument["onlyNew"] = extent.onlyNew
             argument["captions"] = extent.captions
         } else { argument["single"] = true }
-        let data = try await call("fetch", argument)
+        let data = try await call("fetch", argument, slot: 1)
         try check(data)
 
         struct Result: Decodable {
@@ -196,7 +199,7 @@ enum Downloader {
         let fresh = support.appendingPathComponent("downloader-new", isDirectory: true)
         try? FileManager.default.removeItem(at: fresh)
         try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: true)
-        let data = try await call("update", ["folder": fresh.path])
+        let data = try await call("update", ["folder": fresh.path], slot: 1)
         try check(data)
         struct Result: Decodable { let updated: Bool; let versions: [String: String] }
         let result = try JSONDecoder().decode(Result.self, from: data)
@@ -216,7 +219,7 @@ enum Downloader {
     static var hasUpdates: Bool { FileManager.default.fileExists(atPath: updates.path) }
 
     static func selfTest() async throws -> [String: Any] {
-        let data = try await call("selftest", ["cipher": "a1721b078bfe98ebe9157fdc49bdd765"])
+        let data = try await call("selftest", ["cipher": "a1721b078bfe98ebe9157fdc49bdd765"], slot: 1)
         try check(data)
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
@@ -265,6 +268,6 @@ enum Browser {
     @MainActor static func signOutEverywhere() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.removeItem(at: support.appendingPathComponent("cookies.txt"))
+        for name in ["cookies.txt"] + (1..<8).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
     }
 }
