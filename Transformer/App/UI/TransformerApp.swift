@@ -16,6 +16,7 @@ struct TransformerApp: App {
             RootView()
                 .environmentObject(library)
                 .tint(.white)
+                .toggleStyle(SilverSwitch())
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     // transformer:https://… lets a Shortcut or another app hand over a link
@@ -31,25 +32,16 @@ struct RootView: View {
     @ObservedObject private var player = Player.shared
     @State private var password = ""
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil || player.isOpen }
+    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil }
 
     var body: some View {
-        TabView(selection: $library.tab) {
-            NavigationStack(path: $library.path) {
-                FolderView(folder: Paths.documents)
-                    .navigationDestination(for: URL.self) { url in
-                        if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
-                    }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bars }
-            .tabItem { Label("Files", systemImage: "folder.fill") }.tag(Library.Tab.files)
-            MusicView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
-                .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
+        ZStack {
+            // Behind the big player nothing can be reached.
+            tabs.accessibilityHidden(player.isOpen)
+            PlayerCard()
         }
         .onAppear { Offline.shared.library = library; Offline.shared.sync() }
-        .sheet(isPresented: $player.isOpen) { NowPlayingView().environmentObject(library).preferredColorScheme(.dark) }
-        .modifier(PlayerSheets(active: !player.isOpen))
+        .modifier(PlayerSheets(active: true))
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
         .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
         .sheet(item: $library.linking) { LinkView(address: $0.address) }
@@ -64,6 +56,22 @@ struct RootView: View {
             Button("Open") { [request = library.passwordRequest] in request?.retry(password); password = "" }
             Button("Cancel", role: .cancel) { password = "" }
         } message: { Text(library.passwordRequest.map { ($0.wasWrong ? "That password didn't work. " : "") + "“\($0.name)” is locked." } ?? "") }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $library.tab) {
+            NavigationStack(path: $library.path) {
+                FolderView(folder: Paths.documents)
+                    .navigationDestination(for: URL.self) { url in
+                        if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
+                    }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+            .tabItem { Label("Files", systemImage: "folder.fill") }.tag(Library.Tab.files)
+            MusicView()
+                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+                .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
+        }
     }
 }
 

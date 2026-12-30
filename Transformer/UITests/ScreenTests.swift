@@ -212,7 +212,7 @@ extension ScreenTests {
         app.alerts.textFields.firstMatch.typeText("Evening")
         app.alerts.buttons["Create"].tap()
         sleep(2)
-        app.swipeDown(velocity: .fast)
+        app.buttons["now-close"].tap()
         XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let list = app.buttons["playlist-Evening"]
@@ -287,6 +287,77 @@ extension ScreenTests {
 }
 
 extension ScreenTests {
+    /// Asks the script around the tests to film the screen, until it's asked to stop.
+    private func film(_ name: String?) {
+        guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
+        let wish = URL(fileURLWithPath: folder).appendingPathComponent("film")
+        if let name { try? Data(name.utf8).write(to: wish) } else { try? FileManager.default.removeItem(at: wish) }
+        usleep(1_800_000)
+    }
+
+    /// Everything that moves, one after the other.
+    func testMotion() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-samples"]
+        app.launch()
+        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Music"].tap()
+        XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        film("motion")
+        app.buttons["tune-Harbour"].tap()
+        let mini = app.buttons["mini-player"]
+        XCTAssert(mini.waitForExistence(timeout: 20))
+        sleep(1)
+        snap("70-mini")
+        mini.tap()
+        XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("71-player")
+        app.buttons["now-toggle"].tap()
+        sleep(1)
+        snap("72-paused")
+        app.buttons["now-toggle"].tap()
+        sleep(1)
+        app.buttons["Next song"].firstMatch.tap()
+        sleep(3)
+        snap("73-next-song")
+        app.buttons["Previous song"].firstMatch.tap()
+        sleep(1)
+        app.buttons["now-lyrics"].tap()
+        sleep(3)
+        snap("74-lyrics")
+        sleep(5)
+        snap("75-lyrics-alone")
+        XCTAssert(app.buttons["now-wake"].waitForExistence(timeout: 10), "the controls should step aside")
+        app.buttons["now-wake"].tap()
+        XCTAssert(app.buttons["now-queue"].waitForExistence(timeout: 5))
+        app.buttons["now-queue"].tap()
+        sleep(2)
+        snap("76-queue")
+        app.buttons["now-queue"].tap()
+        sleep(1)
+        // Pulled down slowly, held, and let go.
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+        top.press(forDuration: 0.05, thenDragTo: low, withVelocity: 500, thenHoldForDuration: 0.6)
+        XCTAssert(app.tabBars.buttons["Files"].waitForExistence(timeout: 10), "pulling should close the player")
+        sleep(1)
+        snap("77-closed")
+        film(nil)
+        // Pulled only a little, it springs back.
+        mini.tap()
+        XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
+        sleep(1)
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)), withVelocity: 200, thenHoldForDuration: 0.4)
+        sleep(1)
+        XCTAssert(app.buttons["now-toggle"].isHittable, "a small pull shouldn't close it")
+        app.buttons["now-close"].tap()
+        XCTAssert(app.tabBars.buttons["Files"].waitForExistence(timeout: 10))
+    }
+
     func testOffline() throws {
         continueAfterFailure = false
         app.launchArguments = ["-samples", "-offline-mode", "YES"]

@@ -36,6 +36,8 @@ targets:
         UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
         UIBackgroundModes: [audio]
+        # Animations at 120 frames a second on iPhones that can show them.
+        CADisableMinimumFrameDurationOnPhone: true
         # The downloader follows links to any site, including old ones without encryption.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
         CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]

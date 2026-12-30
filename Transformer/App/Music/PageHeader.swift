@@ -1,0 +1,138 @@
+import SwiftUI
+
+/// The background of an album, artist or playlist: its own colours, darker towards the songs.
+struct PageGlow: View {
+    let tune: Tune?
+    var body: some View {
+        ZStack {
+            Theme.ink
+            CoverGlow(tune: tune, strength: 0.92)
+            LinearGradient(stops: [.init(color: .black.opacity(0.12), location: 0), .init(color: .black.opacity(0.58), location: 0.5), .init(color: .black.opacity(0.78), location: 1)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea().accessibilityHidden(true)
+    }
+}
+
+/// A cover that grows when the page is pulled down, and steps back when it's scrolled away.
+struct LivelyCover<Cover: View>: View {
+    let side: CGFloat
+    /// How far below the top it rests. Nil in lists, where nobody knows: there it stays as it is.
+    var rest: CGFloat? = 8
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        GeometryReader { box in
+            // How far the page is from where it rests.
+            let away = rest.map { box.frame(in: .named("page")).minY - $0 } ?? 0, pulled = max(0, away), gone = min(1, max(0, -away) / side)
+            cover()
+                .frame(width: side, height: side)
+                .shadow(color: .black.opacity(0.5 * (1 - gone)), radius: 28, y: 16)
+                .scaleEffect(1 + pulled / side * 0.55 - gone * 0.18, anchor: .bottom)
+                .opacity(1 - Double(max(0, gone - 0.45)) * 1.6)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(height: side)
+    }
+}
+
+/// An artist's picture from edge to edge, with the name on it. It stretches when it's pulled.
+struct ArtistHero: View {
+    let artist: Tune
+    let detail: String?
+    let songs: [Tune]
+    let height: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            GeometryReader { box in
+                let away = box.frame(in: .named("page")).minY, pulled = max(0, away)
+                SongCover(tune: artist, radius: 0)
+                    .frame(width: box.size.width, height: height + pulled)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    // Scrolled away, the picture lags behind a little.
+                    .offset(y: away > 0 ? -pulled : -away * 0.35)
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom).allowsHitTesting(false)
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(artist.title).font(.system(size: 38, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6).shadow(color: .black.opacity(0.4), radius: 8)
+                    if let detail { Text(detail).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.72)) }
+                }
+                Spacer(minLength: 0)
+                Button { Feel.tap(); Player.shared.play(songs, shuffled: true) } label: { Image(systemName: "shuffle").font(.body.weight(.semibold)).frame(width: 48, height: 48).glass(24, interactive: true) }
+                    .buttonStyle(PressedCard()).accessibilityLabel("Shuffle").accessibilityIdentifier("shuffle-all")
+                Button { Feel.tap(); Player.shared.play(songs) } label: { Image(systemName: "play.fill").font(.title2).foregroundStyle(.black).frame(width: 56, height: 56).background(Theme.silver, in: Circle()) }
+                    .buttonStyle(PressedCard()).accessibilityLabel("Play").accessibilityIdentifier("play-all")
+            }
+            .disabled(songs.isEmpty)
+            .padding(.horizontal, 20).padding(.bottom, 14)
+        }
+        .frame(height: height)
+    }
+}
+
+private struct HeaderEnd: PreferenceKey {
+    static var defaultValue: CGFloat { -1000 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension View {
+    /// Put on the part of a page that shows its name.
+    func showsName() -> some View { background { GeometryReader { box in Color.clear.preference(key: HeaderEnd.self, value: box.frame(in: .named("page")).maxY) } } }
+
+    /// Put on the scroll view: once the name has left the screen, it's shown in the bar.
+    func namedPage(_ name: String, _ isGone: Binding<Bool>) -> some View {
+        coordinateSpace(name: "page")
+            .onPreferenceChange(HeaderEnd.self) { end in
+                let gone = end < 60
+                if gone != isGone.wrappedValue { withAnimation(.easeOut(duration: 0.22)) { isGone.wrappedValue = gone } }
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(name).font(.headline).lineLimit(1).opacity(isGone.wrappedValue ? 1 : 0).offset(y: isGone.wrappedValue ? 0 : 9).accessibilityHidden(!isGone.wrappedValue)
+                }
+            }
+            .toolbarBackground(isGone.wrappedValue ? .automatic : .hidden, for: .navigationBar)
+    }
+}
+
+/// Pictures of a mix, fanned out over their own colours.
+struct MixCover: View {
+    let mix: Mix
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous), front = pictures
+        GeometryReader { box in
+            let side = box.size.width, small = side * 0.46
+            ZStack(alignment: .bottomLeading) {
+                CoverGlow(tune: front.first ?? mix.tunes.first, strength: 1.5)
+                ZStack {
+                    ForEach(Array(front.enumerated().reversed()), id: \.element.id) { n, tune in
+                        CoverView(tune: tune, size: small, radius: side * 0.045)
+                            .shadow(color: .black.opacity(0.4), radius: 7, y: 4)
+                            .rotationEffect(.degrees([-5.0, 7, 16][n])).offset(x: side * [-0.07, 0.10, 0.24][n], y: side * [0.02, -0.03, 0.0][n])
+                    }
+                }
+                .frame(width: side, height: side * 0.68).frame(maxHeight: .infinity, alignment: .top)
+                LinearGradient(colors: [.clear, .black.opacity(0.62)], startPoint: .center, endPoint: .bottom)
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Text(mix.title).font(.system(size: side * 0.115, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    Image(systemName: symbol).font(.system(size: side * 0.08, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                }
+                .padding(side * 0.075)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit).background(Color(white: 0.12)).clipShape(shape).overlay(shape.strokeBorder(Theme.edge, lineWidth: 0.7))
+    }
+
+    /// Every mix starts somewhere else, so that two mixes with the same songs don't look the same.
+    private var pictures: [Tune] {
+        var seen = Set<String>()
+        let all = mix.tunes.prefix(24).filter { $0.art != nil && seen.insert($0.art ?? "").inserted }
+        guard all.count > 3 else { return Array(all.prefix(3)) }
+        let start = mix.id.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } & 0xffff
+        return (0..<3).map { all[(start + $0) % all.count] }
+    }
+    private var symbol: String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
+}

@@ -281,8 +281,9 @@ struct ForYouView: View {
                         }
                         .padding(.horizontal, 20)
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 14) { ForEach(cards) { MixCard(mix: $0) } }.padding(.horizontal, 20)
+                            LazyHStack(alignment: .top, spacing: 14) { ForEach(cards) { MixCard(mix: $0).recedes() } }.snapTargets().padding(.horizontal, 20)
                         }
+                        .snaps()
                     }
                 } else if mine.isWorking {
                     HStack(spacing: 12) { ProgressView(); Text("Making your mixes…").foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(28).pane(20).padding(.horizontal, 20)
@@ -313,14 +314,15 @@ struct ForYouView: View {
 struct MixCard: View {
     let mix: Mix
     @EnvironmentObject private var library: Library
+    @State private var spot = UUID().uuidString
 
     var body: some View {
-        Button { library.music.append(.mix(mix.id)) } label: {
+        Button { Zoom.sources[.mix(mix.id)] = spot; library.music.append(.mix(mix.id)) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                MixCover(mix: mix).frame(width: 176, height: 176)
+                MixCover(mix: mix).frame(width: 208, height: 208).zoomSource(spot)
                 Text(mix.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             }
-            .frame(width: 176).contentShape(Rectangle())
+            .frame(width: 208).contentShape(Rectangle())
         }
         .buttonStyle(PressedCard()).accessibilityIdentifier("mix-" + mix.id).accessibilityLabel(mix.title + ". " + mix.detail)
         .contextMenu {
@@ -332,35 +334,17 @@ struct MixCard: View {
     }
 }
 
-/// A cover from the mix, darkened, with the name on it.
-struct MixCover: View {
-    let mix: Mix
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        ZStack(alignment: .bottomLeading) {
-            if let first = mix.tunes.first(where: { $0.art != nil }) { CoverView(tune: first, radius: 18) } else { shape.fill(.white.opacity(0.08)) }
-            LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
-                Text(mix.title).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.8)
-            }
-            .padding(14)
-        }
-        .aspectRatio(1, contentMode: .fit).clipShape(shape).overlay(shape.strokeBorder(Theme.edge, lineWidth: 0.7))
-    }
-    private var symbol: String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
-}
-
 struct MixView: View {
     let id: String
     @ObservedObject private var mine = ForYou.shared
     @ObservedObject private var store = MusicStore.shared
+    @State private var isGone = false
 
     var body: some View {
         if let mix = mine.mix(id) {
             ScrollView {
                 VStack(spacing: 16) {
-                    MixCover(mix: mix).frame(width: 224, height: 224).shadow(color: .black.opacity(0.55), radius: 28, y: 14)
+                    LivelyCover(side: 256) { MixCover(mix: mix) }.showsName()
                     Text(mix.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     if !mix.isReleases {
                         PlayButtons(tunes: mix.tunes).frame(maxWidth: 420)
@@ -378,7 +362,8 @@ struct MixView: View {
                     LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes) } }.padding(.horizontal, 20).padding(.vertical, 16)
                 }
             }
-            .navigationTitle(mix.title).navigationBarTitleDisplayMode(.inline)
+            .namedPage(mix.title, $isGone).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
+            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         } else { Text("This mix was replaced by a newer one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
     }
 }

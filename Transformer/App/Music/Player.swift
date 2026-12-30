@@ -187,6 +187,9 @@ final class Player: NSObject, ObservableObject {
         } else { load(index - 1) }
     }
 
+    /// Really the song before, wherever this one is.
+    func stepBack() { failures = 0; if index > 0 { load(index - 1) } else { seek(to: 0) } }
+
     func jump(to entry: Entry) { if let i = queue.firstIndex(where: { $0.id == entry.id }) { failures = 0; load(i) } }
 
     func seek(to time: Double) {
@@ -914,6 +917,11 @@ final class Player: NSObject, ObservableObject {
         tellSystem()
     }
 
+    /// To the split second, for lyrics.
+    var now: Double {
+        let time = engine.currentTime().seconds
+        return item == nil || isLoading || seeking || !time.isFinite ? clock.time : time
+    }
     /// Waiting for more data to arrive.
     var isBuffering: Bool { isLoading || isPlaying && engine.timeControlStatus == .waitingToPlayAtSpecifiedRate }
 

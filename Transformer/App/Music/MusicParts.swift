@@ -10,8 +10,12 @@ enum MusicRoute: Hashable {
 @MainActor
 enum Go {
     /// What a tap does: songs play, everything else opens.
-    static func tap(_ tune: Tune, among tunes: [Tune] = [], _ library: Library) {
-        guard tune.plays else { return library.music.append(.page(tune)) }
+    static func tap(_ tune: Tune, among tunes: [Tune] = [], from spot: String? = nil, _ library: Library) {
+        guard tune.plays else {
+            Zoom.sources[.page(tune)] = spot
+            return library.music.append(.page(tune))
+        }
+        Feel.tap()
         guard Offline.shared.canPlay(tune) else { return Player.shared.say("“\(tune.title)” isn't on this iPhone, and you're offline.") }
         if tunes.count > 1, let place = tunes.firstIndex(of: tune) { Player.shared.play(tunes, at: place) } else { Player.shared.play([tune]) }
     }
@@ -19,6 +23,7 @@ enum Go {
     static func open(_ tune: Tune, _ library: Library) {
         Player.shared.isOpen = false
         library.tab = .music
+        Zoom.sources[.page(tune)] = nil
         if library.music.last != .page(tune) { library.music.append(.page(tune)) }
     }
 }
@@ -91,25 +96,6 @@ struct KeepButtons: View {
     }
 }
 
-/// The moving bars next to the song that plays.
-struct PlayingBars: View {
-    var moving: Bool
-    @State private var up = false
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<3, id: \.self) { n in
-                Capsule().fill(.white).frame(width: 3, height: moving && !still ? (up ? [14, 7, 12][n] : [5, 13, 6][n]) : 5)
-                    .animation(moving && !still ? .easeInOut(duration: [0.42, 0.36, 0.5][n]).repeatForever(autoreverses: true) : .default, value: up)
-            }
-        }
-        .frame(width: 15, height: 15, alignment: .bottom)
-        .onAppear { up = true }
-        .accessibilityLabel(moving ? "Playing" : "Paused")
-    }
-}
-
 /// One line in a list.
 struct TuneRow: View {
     let tune: Tune
@@ -120,18 +106,20 @@ struct TuneRow: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = Player.shared
     @ObservedObject private var offline = Offline.shared
+    @State private var spot = UUID().uuidString
 
     private var isCurrent: Bool { player.tune?.id == tune.id && tune.plays }
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { if isCurrent { player.isOpen = true } else { Go.tap(tune, among: among, library) } } label: {
+            Button { if isCurrent { player.isOpen = true } else { Go.tap(tune, among: among, from: spot, library) } } label: {
                 HStack(spacing: 12) {
                     if numbered, let number = tune.number {
                         ZStack { if isCurrent { PlayingBars(moving: player.isPlaying) } else { Text("\(number)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) } }.frame(width: 28, height: 44)
                     } else {
                         CoverView(tune: tune, size: 48, radius: 8)
-                            .overlay { if isCurrent { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.55)); PlayingBars(moving: player.isPlaying) } }
+                            .overlay { if isCurrent { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.55)).overlay { PlayingBars(moving: player.isPlaying) }.transition(.opacity) } }
+                            .zoomSource(spot)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
@@ -150,13 +138,14 @@ struct TuneRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressedRow())
             .accessibilityIdentifier("tune-" + tune.title)
             Menu { TuneMenu(tune: tune) } label: { Image(systemName: "ellipsis").frame(width: 30, height: 44).contentShape(Rectangle()) }
                 .foregroundStyle(.secondary).accessibilityLabel("More about \(tune.title)")
         }
         .frame(minHeight: 56)
         .opacity(tune.plays && !offline.canPlay(tune) ? 0.38 : 1)
+        .animation(Motion.fade, value: isCurrent)
         .contextMenu { TuneMenu(tune: tune) }
     }
 
@@ -173,11 +162,12 @@ struct TuneCard: View {
     let tune: Tune
     var width: CGFloat = 148
     @EnvironmentObject private var library: Library
+    @State private var spot = UUID().uuidString
 
     var body: some View {
-        Button { Go.tap(tune, library) } label: {
+        Button { Go.tap(tune, from: spot, library) } label: {
             VStack(alignment: tune.kind == "artist" ? .center : .leading, spacing: 7) {
-                CoverView(tune: tune, size: width, radius: 14)
+                CoverView(tune: tune, size: width, radius: 12).shadow(color: .black.opacity(0.3), radius: 8, y: 5).zoomSource(spot)
                 VStack(alignment: tune.kind == "artist" ? .center : .leading, spacing: 2) {
                     Text(tune.title).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text(tune.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -194,7 +184,17 @@ struct TuneCard: View {
 
 struct PressedCard: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).opacity(configuration.isPressed ? 0.8 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        configuration.label.scaleEffect(configuration.isPressed ? 0.945 : 1).opacity(configuration.isPressed ? 0.78 : 1)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.14) : .spring(response: 0.38, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+struct PressedRow: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(configuration.isPressed ? 0.09 : 0)).padding(.horizontal, -7).padding(.vertical, -5) }
+            .scaleEffect(configuration.isPressed ? 0.982 : 1)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.1) : .spring(response: 0.36, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -215,7 +215,7 @@ struct ShelfView: View {
         VStack(alignment: .leading, spacing: 12) {
             if !shelf.title.isEmpty {
                 HStack {
-                    Text(shelf.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(shelf.title).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if hasMore {
                         Button("See all") { library.music.append(shelf.more.map { .page($0) } ?? .shelf(shelf.title, shelf.items)) }.font(.subheadline).foregroundStyle(.secondary)
@@ -239,14 +239,16 @@ struct ShelfView: View {
             LazyHGrid(rows: Array(repeating: GridItem(.fixed(56), spacing: 2), count: min(4, shelf.items.count)), spacing: 18) {
                 ForEach(shelf.items.prefix(24)) { TuneRow(tune: $0, among: shelf.items).frame(width: 310) }
             }
-            .padding(.horizontal, 20)
+            .snapTargets().padding(.horizontal, 20)
         }
+        .snaps()
     }
 
     private var cards: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 14) { ForEach(shelf.items.prefix(24)) { TuneCard(tune: $0) } }.padding(.horizontal, 20)
+            LazyHStack(alignment: .top, spacing: 14) { ForEach(shelf.items.prefix(24)) { TuneCard(tune: $0).recedes() } }.snapTargets().padding(.horizontal, 20).padding(.bottom, 8)
         }
+        .snaps()
     }
 
     private var moods: some View {
@@ -265,10 +267,14 @@ struct ShelfView: View {
 /// Shown while something is fetched, and when it doesn't come.
 struct Waiting: View {
     var problem: Downloader.Problem?
+    /// What it will look like. Nil shows a wheel.
+    var shape: Skeleton.Kind?
     var retry: () -> Void
     @State private var signingIn = false
 
-    var body: some View {
+    var body: some View { if problem == nil, let shape { Skeleton(kind: shape) } else { message } }
+
+    private var message: some View {
         VStack(spacing: 14) {
             if let problem {
                 Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(Theme.silver)

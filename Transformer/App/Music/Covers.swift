@@ -68,7 +68,7 @@ struct CoverView: View {
         shape.fill(.white.opacity(0.08))
             .overlay {
                 if let picture = image ?? Covers.ready(tune, wanted) {
-                    Image(uiImage: picture).resizable().scaledToFill()
+                    Image(uiImage: picture).resizable().scaledToFill().transition(.opacity)
                 } else {
                     Image(systemName: symbol).font(.system(size: max(14, (size ?? 220) * 0.34), weight: .light)).foregroundStyle(Theme.silver)
                 }
@@ -78,6 +78,10 @@ struct CoverView: View {
             .overlay(shape.strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-            .task(id: tune.art ?? tune.id) { image = Covers.ready(tune, wanted); image = await Covers.load(tune, wanted) }
+            .task(id: tune.art ?? tune.id) {
+                image = Covers.ready(tune, wanted)
+                guard image == nil, let found = await Covers.load(tune, wanted), !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.26)) { image = found }
+            }
     }
 }

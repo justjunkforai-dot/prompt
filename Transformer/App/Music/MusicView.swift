@@ -33,6 +33,7 @@ struct MusicView: View {
     @EnvironmentObject private var library: Library
     @AppStorage("music-part") private var part = "discover"
     @State private var settings = false
+    @Namespace private var space
 
     var body: some View {
         NavigationStack(path: $library.music) {
@@ -49,9 +50,10 @@ struct MusicView: View {
                     .buttonStyle(TileButton()).padding(.horizontal, 20).accessibilityIdentifier("music-search")
                     Picker("Show", selection: $part) { Text("Discover").tag("discover"); Text("Library").tag("library") }
                         .pickerStyle(.segmented).padding(.horizontal, 20)
-                    if part == "discover" { DiscoverView() } else { MusicLibraryView() }
+                    if part == "discover" { DiscoverView().transition(.opacity) } else { MusicLibraryView().transition(.opacity) }
                 }
                 .padding(.vertical, 8)
+                .animation(Motion.fade, value: part)
             }
             .refreshable { if part == "discover" { async let mixes: Void = ForYou.shared.refresh(); await MusicFront.shared.load(again: true); await mixes } }
             .background(Backdrop())
@@ -80,8 +82,10 @@ struct MusicView: View {
                     }
                 }
                 .background(Backdrop())
+                .zoomsFrom(route)
             }
         }
+        .environment(\.zoomSpace, space)
         .sheet(isPresented: $settings) { MusicSettings() }
     }
 }
@@ -98,9 +102,9 @@ struct DiscoverView: View {
             ForYouView()
             if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24)))) }
             if let page = front.page {
-                ForEach(page.shelves) { ShelfView(shelf: $0) }
+                ForEach(page.shelves) { ShelfView(shelf: $0).transition(.opacity) }
             } else {
-                Waiting(problem: front.problem) { Task { await front.load(again: true) } }
+                Waiting(problem: front.problem, shape: .shelves) { Task { await front.load(again: true) } }
             }
         }
         .task { await front.load() }
@@ -133,7 +137,7 @@ struct MusicLibraryView: View {
                     VStack(alignment: .leading, spacing: 2) { Text("Offline mode").font(.subheadline.weight(.medium)); Text("Only plays what's on this iPhone").font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .tint(Color(white: 0.55)).padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch")
+            .padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch")
             VStack(alignment: .leading, spacing: 10) {
                 Text("Playlists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
@@ -215,8 +219,8 @@ struct PlayButtons: View {
     let tunes: [Tune]
     var body: some View {
         HStack(spacing: 12) {
-            Button { Player.shared.play(tunes) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(SilverButton()).accessibilityIdentifier("play-all")
-            Button { Player.shared.play(tunes, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(GlassButton()).accessibilityIdentifier("shuffle-all")
+            Button { Feel.tap(); Player.shared.play(tunes) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(SilverButton()).accessibilityIdentifier("play-all")
+            Button { Feel.tap(); Player.shared.play(tunes, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(GlassButton()).accessibilityIdentifier("shuffle-all")
         }
         .disabled(tunes.isEmpty)
     }
@@ -361,13 +365,14 @@ struct PlaylistView: View {
     @State private var name = ""
     @State private var editing = EditMode.inactive
     @State private var order = Order.own
+    @State private var isGone = false
 
     var body: some View {
         if let list = store.playlist(id) {
             let shown = order.sort(list.tunes)
             List {
                 VStack(spacing: 16) {
-                    PlaylistCover(tunes: list.tunes).frame(width: 190, height: 190).shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                    LivelyCover(side: 220, rest: nil) { PlaylistCover(tunes: list.tunes) }.showsName()
                     VStack(spacing: 4) {
                         Text(list.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                         Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
@@ -390,7 +395,8 @@ struct PlaylistView: View {
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
             .environment(\.editMode, $editing)
-            .navigationBarTitleDisplayMode(.inline).navigationTitle(list.name)
+            .namedPage(list.name, $isGone).background(PageGlow(tune: list.tunes.first { $0.art != nil }))
+            .navigationBarTitleDisplayMode(.inline).navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     if editing.isEditing { Button("Done") { editing = .inactive }.fontWeight(.semibold) } else {
@@ -510,6 +516,7 @@ struct MusicPageView: View {
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
     @State private var reading = false
+    @State private var isGone = false
 
     private var isArtist: Bool { art?.kind == "artist" }
     private var isBare: Bool { art?.kind == "mood" || art?.kind == "releases" }
@@ -517,9 +524,20 @@ struct MusicPageView: View {
     private var cover: Tune { Tune(kind: art?.kind ?? "playlist", source: "page", key: art?.key ?? name, title: name, art: page?.art ?? art?.art) }
 
     var body: some View {
+        if isBare { list } else {
+            GeometryReader { room in
+                list.namedPage(name, $isGone)
+                    .ignoresSafeArea(edges: isArtist ? .top : [])
+                    .environment(\.heroHeight, min(460, room.size.width * 1.02 + room.safeAreaInsets.top * 0.4))
+            }
+            .background(PageGlow(tune: page == nil && art?.art == nil ? nil : cover))
+        }
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                if !isBare { header }
+                if isArtist { HeroSpace { ArtistHero(artist: cover, detail: page?.detail ?? art?.detail, songs: page?.songs ?? [], height: $0).showsName() } } else if !isBare { header }
                 if let page {
                     ForEach(Array(page.shelves.enumerated()), id: \.offset) { n, shelf in
                         if shelf.title.isEmpty, shelf.items.contains(where: \.plays) {
@@ -529,7 +547,7 @@ struct MusicPageView: View {
                         } else { ShelfView(shelf: shelf, stacked: isArtist && n == 0) }
                     }
                     if let about = page.about { aboutText(about) }
-                } else { Waiting(problem: problem) { attempt += 1 } }
+                } else { Waiting(problem: problem, shape: .rows) { attempt += 1 } }
             }
             .padding(.bottom, 24)
         }
@@ -547,7 +565,7 @@ struct MusicPageView: View {
         .task(id: attempt) {
             guard page == nil else { return }
             problem = nil
-            do { page = try await load() } catch { if !Task.isCancelled { problem = error.problem } }
+            do { let new = try await load(); withAnimation(Motion.fade) { page = new } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 
@@ -561,7 +579,7 @@ struct MusicPageView: View {
 
     private var header: some View {
         VStack(spacing: 16) {
-            CoverView(tune: cover, radius: 18).frame(width: isArtist ? 176 : 224, height: isArtist ? 176 : 224).shadow(color: .black.opacity(0.55), radius: 28, y: 14)
+            LivelyCover(side: 256) { CoverView(tune: cover, radius: 14) }.showsName()
             VStack(spacing: 5) {
                 Text(name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                 if let artist = page?.artist {
@@ -605,6 +623,15 @@ struct MusicPageView: View {
         }
         .padding(.horizontal, 20)
     }
+}
+
+private struct HeroHeight: EnvironmentKey { static let defaultValue: CGFloat = 400 }
+private extension EnvironmentValues { var heroHeight: CGFloat { get { self[HeroHeight.self] } set { self[HeroHeight.self] = newValue } } }
+/// Hands down how tall an artist's picture should be.
+private struct HeroSpace<Hero: View>: View {
+    @Environment(\.heroHeight) private var height
+    @ViewBuilder let hero: (CGFloat) -> Hero
+    var body: some View { hero(height) }
 }
 
 // MARK: Search
@@ -652,7 +679,7 @@ struct SearchView: View {
                 page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
                 return
             }
-            do { page = try await Music.search(asked, filter) } catch { if !Task.isCancelled { problem = error.problem } }
+            do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { page = new } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 
@@ -671,7 +698,7 @@ struct SearchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Self.filters, id: \.0) { key, name in
-                        Button { filter = key; if !text.isEmpty { ask(text) } } label: {
+                        Button { Feel.tick(); withAnimation(Motion.touch) { filter = key }; if !text.isEmpty { ask(text) } } label: {
                             Text(name).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 34)
                                 .foregroundStyle(filter == key ? .black : .white)
                                 .background { if filter == key { Capsule().fill(Theme.silver) } else { Capsule().fill(.white.opacity(0.08)) } }
@@ -724,7 +751,7 @@ struct SearchView: View {
                     LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: page.title == nil ? [] : shelf.items) } }.padding(.horizontal, 20)
                 } else { ShelfView(shelf: shelf, stacked: true, together: false) }
             }
-        } else { Waiting(problem: problem) { attempt += 1 } }
+        } else { Waiting(problem: problem, shape: .rows) { attempt += 1 } }
     }
 
     private func ask(_ word: String) {

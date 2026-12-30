@@ -70,9 +70,14 @@ struct SilverButton: ButtonStyle {
             .padding(.horizontal, 24).frame(minHeight: 50)
             .background(Theme.silver, in: Capsule())
             .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.75 : 1)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.12) : .spring(response: 0.36, dampingFraction: 0.6), value: configuration.isPressed)
     }
+}
+
+/// White on white can't be read: switches that are on get a grey track.
+struct SilverSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { Toggle(configuration).toggleStyle(.switch).tint(Color(white: 0.5)) }
 }
 
 struct GlassButton: ButtonStyle {
@@ -81,7 +86,8 @@ struct GlassButton: ButtonStyle {
             .font(.body.weight(.medium)).foregroundStyle(.white)
             .padding(.horizontal, 24).frame(minHeight: 50)
             .glass(25, interactive: true)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1).scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .animation(configuration.isPressed ? .easeOut(duration: 0.12) : .spring(response: 0.36, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 

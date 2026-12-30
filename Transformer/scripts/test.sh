@@ -43,6 +43,17 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 . scripts/get-xcodegen.sh
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
+# A test that wants to be filmed writes a name into this file, and removes it when it's done.
+rm -f /tmp/results/film
+( while sleep 0.3; do
+    [ -s /tmp/results/film ] || continue
+    name=$(cat /tmp/results/film)
+    xcrun simctl io "$DEVICE" recordVideo --codec h264 --force "/tmp/results/$name.mov" >/dev/null 2>&1 & camera=$!
+    while [ -f /tmp/results/film ]; do sleep 0.2; done
+    kill -INT $camera; wait $camera
+  done ) &
+FILMING=$!
+trap 'kill $SITE $FILMING 2>/dev/null' EXIT
 export TEST_RUNNER_RESULTS=/tmp/results
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
@@ -59,5 +70,12 @@ for shot in /tmp/results/screens/*.png; do
   [ -f "$shot" ] || continue
   sips -s format jpeg -s formatOptions 60 -Z 900 "$shot" --out "$STAGE/shot.jpg" >/dev/null 2>&1
   echo "SCREEN $(basename "$shot" .png) $(base64 -i "$STAGE/shot.jpg" | tr -d '\n')"
+done
+for film in /tmp/results/*.mov; do
+  [ -f "$film" ] || continue
+  small="$STAGE/$(basename "$film" .mov).mp4"
+  avconvert --source "$film" --output "$small" --preset Preset960x540 --replace >/dev/null 2>&1 || cp "$film" "$small"
+  echo "FILM-SIZE $(stat -f %z "$film") $(stat -f %z "$small")"
+  if [ "$(stat -f %z "$small")" -lt 14000000 ]; then base64 -i "$small" | tr -d '\n' | fold -w 60000 | sed "s/^/FILM $(basename "$film" .mov) /"; echo; fi
 done
 exit $status

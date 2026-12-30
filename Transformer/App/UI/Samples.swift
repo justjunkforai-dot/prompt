@@ -15,6 +15,41 @@ enum Samples {
         return data
     }
 
+    /// Words for a song that doesn't exist, with a break in the middle.
+    private static var lyrics: Lyrics {
+        let lines: [(Double, String)] = [(5.5, "Lights are coming home tonight"), (8.5, "Over water, soft and slow"), (11.5, "Every window holds a fire"), (14.5, "Every fire wants to know"), (17.5, ""),
+                                         (23, "Will you stay until the morning"), (26, "When the harbour turns to gold?"), (29, "I will keep the engine running"), (32, "I will keep you from the cold"), (36, "Lights are coming home")]
+        return Lyrics(lines: lines.map { .init(time: $0.0, text: $0.1) }, timed: true, from: "the samples")
+    }
+
+    /// Three covers, drawn here.
+    private static func cover(_ n: Int) -> UIImage {
+        let side = 900.0, looks: [[UIColor]] = [
+            [UIColor(red: 0.99, green: 0.55, blue: 0.30, alpha: 1), UIColor(red: 0.86, green: 0.22, blue: 0.42, alpha: 1), UIColor(red: 1, green: 0.86, blue: 0.55, alpha: 1)],
+            [UIColor(red: 0.05, green: 0.36, blue: 0.52, alpha: 1), UIColor(red: 0.02, green: 0.13, blue: 0.27, alpha: 1), UIColor(red: 0.30, green: 0.86, blue: 0.80, alpha: 1)],
+            [UIColor(red: 0.36, green: 0.13, blue: 0.60, alpha: 1), UIColor(red: 0.08, green: 0.04, blue: 0.20, alpha: 1), UIColor(red: 0.98, green: 0.36, blue: 0.66, alpha: 1)]]
+        let look = looks[n]
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { c in
+            let context = c.cgContext, colors = [look[0], look[1]].map(\.cgColor) as CFArray
+            context.drawLinearGradient(CGGradient(colorsSpace: nil, colors: colors, locations: nil)!, start: .zero, end: CGPoint(x: side * 0.4, y: side), options: [])
+            look[2].setFill()
+            switch n {
+            case 0: context.fillEllipse(in: CGRect(x: 250, y: 330, width: 400, height: 400))
+            case 1:
+                for row in 0..<7 {
+                    let y = 430 + Double(row) * 68, wave = UIBezierPath()
+                    wave.move(to: CGPoint(x: 0, y: y))
+                    for x in stride(from: 0.0, through: side, by: 10) { wave.addLine(to: CGPoint(x: x, y: y + sin(x / 90 + Double(row) * 0.9) * 26)) }
+                    wave.lineWidth = 14
+                    look[2].withAlphaComponent(1 - Double(row) * 0.12).setStroke()
+                    wave.stroke()
+                }
+            default:
+                for line in 0..<9 { UIBezierPath(roundedRect: CGRect(x: 60 + Double(line * line) * 5, y: 150 + Double(line) * 70, width: 900, height: 26), cornerRadius: 13).fill(with: .normal, alpha: 1 - Double(line) * 0.09) }
+            }
+        }
+    }
+
     static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
@@ -36,8 +71,14 @@ enum Samples {
         try? Data("Name,Amount\nTea,12\nCoffee,30\n".utf8).write(to: home.appendingPathComponent("Budget.csv"))
         try? Data("Shopping\n\nMilk, bread, lemons\n".utf8).write(to: home.appendingPathComponent("Notes.txt"))
         try? fm.createDirectory(at: home.appendingPathComponent("Songs"), withIntermediateDirectories: true)
-        for (name, pitch) in [("Morning Light", 262.0), ("Harbour", 330), ("Night Train", 392)] {
-            try? tone(seconds: 40, pitch: pitch).write(to: home.appendingPathComponent("Songs/\(name).wav"))
+        for (n, song) in [("Morning Light", 262.0, "Paper Boats"), ("Harbour", 330, "Mila Storm"), ("Night Train", 392, "The Long Way Home and Other Travellers")].enumerated() {
+            let file = home.appendingPathComponent("Songs/\(song.0).wav"), art = support.appendingPathComponent("sample-cover-\(n).png")
+            try? tone(seconds: 40, pitch: song.1).write(to: file)
+            try? cover(n).pngData()?.write(to: art)
+            var tune = Tune.file(file)
+            (tune.artist, tune.album, tune.art, tune.duration) = (song.2, "First Songs", art.absoluteString, 40)
+            LocalMusic.known[tune.id] = tune
+            if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }
         try? fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
         let jpg = photo.jpegData(compressionQuality: 0.7) ?? Data()
