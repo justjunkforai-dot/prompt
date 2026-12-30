@@ -101,6 +101,8 @@ struct LitText: View {
     let isNow: Bool
     /// How bright it is while others are sung.
     let light: Double
+    /// How blurred it is then.
+    var soft: CGFloat = 0
 
     private static var sweeps: Bool {
         if #available(iOS 18.0, *) { return !UIAccessibility.isReduceMotionEnabled }
@@ -110,11 +112,22 @@ struct LitText: View {
     var body: some View {
         // Two of them on top of each other: that way only the one with the light on it is ever drawn again.
         ZStack(alignment: .topLeading) {
-            words.opacity(isNow ? 0.42 : light)
+            rest.opacity(isNow ? 0.42 : light)
             if isNow { words.modifier(Sweep(text)).transition(.asymmetric(insertion: Self.sweeps ? .identity : .opacity, removal: .opacity)) }
         }
         .foregroundStyle(.white)
     }
+
+    /// A blur is worked out anew for every picture on the screen, for every line, even when nothing changes. So a soft line is
+    /// drawn once and then moved around as a picture. It gets sharper in one step: while it moves, nobody can tell.
+    @ViewBuilder private var rest: some View {
+        if soft > 0 {
+            words.blur(radius: soft).animation(nil, value: soft).padding(Self.edge).drawingGroup().padding(-Self.edge).transition(.opacity)
+        } else { words.transition(.opacity) }
+    }
+
+    /// Room for what a blur spills over.
+    private static let edge: CGFloat = 12
 
     private var words: some View {
         Text(text).font(font).lineSpacing(1).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)

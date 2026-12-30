@@ -167,20 +167,19 @@ private struct FlowingLyrics: View {
 
     @ViewBuilder private func row(_ line: LyricLine, _ place: Int, _ shift: CGFloat) -> some View {
         let isNow = line.id == now, distance = abs(line.id - place), reading = free != nil
-        // Softness costs time for every line. The last ones at the bottom are nearly gone anyway, so they do without.
+        // Every soft line is a picture in memory. The last ones at the bottom are nearly gone anyway, so they do without.
         let near = distance < 7
         let light: Double = reading ? 0.55 : near ? 0.42 - Double(distance) * 0.03 : distance < 11 ? 0.1 : 0
         let soft: CGFloat = isNow || reading || still || !near ? 0 : min(5, 0.9 + CGFloat(distance) * 0.75)
         Group {
             if line.isDots { BreathingDots(line: line, isNow: isNow) } else {
-                LitText(text: line.text, font: .system(size: letter, weight: .bold), isNow: isNow, light: light)
+                LitText(text: line.text, font: .system(size: letter, weight: .bold), isNow: isNow, light: light, soft: soft)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 11).padding(.horizontal, 12)
         .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(touched == line.id ? 0.13 : 0)) }
         .foregroundStyle(.white)
-        .blur(radius: soft)
         .scaleEffect(isNow ? 1 : 0.955, anchor: .leading)
         .contentShape(Rectangle())
         .onTapGesture {
