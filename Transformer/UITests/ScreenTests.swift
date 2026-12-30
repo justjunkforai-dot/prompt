@@ -501,6 +501,14 @@ extension ScreenTests {
         XCTAssert(app.sliders["haptics-strength"].waitForExistence(timeout: 5))
         sleep(1)
         snap("62-haptics-settings")
+        app.buttons["Done"].firstMatch.tap()
+        // A Shortcut can bring the user straight to the search.
+        if #available(iOS 16.4, *), let search = URL(string: "transformer:search") {
+            app.open(search)
+            XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "links should lead into the app")
+            sleep(1)
+            snap("63-door")
+        }
     }
 
     /// Choosing artists, the mixes made from them, and the queue that follows.

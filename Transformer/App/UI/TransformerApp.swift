@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct TransformerApp: App {
     @StateObject private var library = Library()
+    @UIApplicationDelegateAdaptor(Porter.self) private var porter
 
     init() {
         Paths.cleanTemporary()
@@ -20,7 +21,7 @@ struct TransformerApp: App {
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     // transformer:https://… lets a Shortcut or another app hand over a link
-                    if url.scheme == "transformer" { library.linking = .init(address: String(url.absoluteString.dropFirst("transformer:".count))) }
+                    if url.scheme == "transformer" { Doors.shared.open(String(url.absoluteString.dropFirst("transformer:".count))) }
                     else if Transfer.isExport(url) { library.tab = .music; library.music = [.transfer]; Transfer.shared.read(files: [url]) }
                     else { library.add([url], thenOpen: true) }
                 }
@@ -43,6 +44,7 @@ struct RootView: View {
             PlayerCard()
             SkyLayer().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         }
+        .onReceive(Doors.shared.$way) { way in if let way { DispatchQueue.main.async { Doors.shared.enter(way, library) } } }
         .background { FrameWatch() }
         .overlay(alignment: .top) { FrameMeter() }
         .onAppear { Offline.shared.library = library; Offline.shared.sync() }

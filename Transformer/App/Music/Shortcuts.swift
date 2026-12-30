@@ -79,6 +79,7 @@ struct TransformerShortcuts: AppShortcutsProvider {
         AppShortcut(intent: PlayMusicIntent(), phrases: ["Play \(\.$choice) in \(.applicationName)", "Play music in \(.applicationName)"], shortTitle: "Play my music", systemImageName: "play.fill")
         AppShortcut(intent: PlaySongIntent(), phrases: ["Play a song in \(.applicationName)", "Find a song in \(.applicationName)"], shortTitle: "Play a song", systemImageName: "magnifyingglass")
         AppShortcut(intent: NextSongIntent(), phrases: ["Next song in \(.applicationName)", "Skip in \(.applicationName)"], shortTitle: "Next song", systemImageName: "forward.fill")
+        AppShortcut(intent: LikeSongIntent(), phrases: ["Like this song in \(.applicationName)"], shortTitle: "Like this song", systemImageName: "heart.fill")
         AppShortcut(intent: HapticsIntent(), phrases: ["Music haptics in \(.applicationName)", "Feel the music in \(.applicationName)"], shortTitle: "Music Haptics", systemImageName: "hand.tap")
     }
 }

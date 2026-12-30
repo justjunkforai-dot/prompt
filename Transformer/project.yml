@@ -43,6 +43,11 @@ targets:
         MusicHapticsSupported: true
         # The downloader follows links to any site, including old ones without encryption.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        UIApplicationShortcutItems:
+          - { UIApplicationShortcutItemType: mix, UIApplicationShortcutItemTitle: Play my mix, UIApplicationShortcutItemIconSymbolName: play.fill }
+          - { UIApplicationShortcutItemType: liked, UIApplicationShortcutItemTitle: Liked songs, UIApplicationShortcutItemIconSymbolName: heart.fill }
+          - { UIApplicationShortcutItemType: search, UIApplicationShortcutItemTitle: Search music, UIApplicationShortcutItemIconSymbolName: magnifyingglass }
+          - { UIApplicationShortcutItemType: paste, UIApplicationShortcutItemTitle: Paste a link, UIApplicationShortcutItemIconSymbolName: link }
         CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]
         # Without this, choosing "Save Image" in the share sheet crashes the app.
         NSAppleMusicUsageDescription: Reads the names of the songs in your playlists, so that you can bring them into Transformer.
