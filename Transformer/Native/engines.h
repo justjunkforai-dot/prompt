@@ -19,6 +19,11 @@ int af_media_probe(const char *path, AFMediaInfo *info);
 int af_copy_sound(const char *input, const char *output);
 /// How loud a song is to people, in LUFS (ITU-R BS.1770). -100 when that can't be told.
 double af_loudness(const char *path);
+/// Pulses in a second, see below.
+#define AF_PULSE_RATE 50
+/// What people would dance to: five bytes for every pulse, which are bass, low middle, high middle, treble, and how loud it is.
+/// Writes at most `room` pulses and returns how many there are; 0 when the file can't be heard.
+int af_pulse(const char *path, unsigned char *out, int room);
 /// Runs an ffmpeg command line. Not re-entrant: callers must serialise.
 int af_ffmpeg_run(int argc, char **argv);
 void af_ffmpeg_cancel(void);

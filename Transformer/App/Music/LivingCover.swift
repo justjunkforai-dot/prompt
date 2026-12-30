@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The colours of a cover, as soft pools of light that drift slowly around each other.
@@ -8,9 +9,17 @@ struct LivingCover: UIViewRepresentable {
     var isPlain = false
     /// How dark it has to be for white text. 1 leaves the colours alone.
     var strength = 1.0
+    /// Where new colours come from, in parts of the view. Nil lets them fade in.
+    var source: UnitPoint?
+    /// The light moves with the music.
+    var dances = false
 
     func makeUIView(context: Context) -> LivingCoverView { LivingCoverView() }
-    func updateUIView(_ view: LivingCoverView, context: Context) { if image != nil || isPlain { view.show(image, strength) } }
+    func updateUIView(_ view: LivingCoverView, context: Context) {
+        view.source = source.map { CGPoint(x: $0.x, y: $0.y) }
+        view.dances = dances
+        if image != nil || isPlain { view.show(image, strength) }
+    }
 }
 
 final class LivingCoverView: UIView {
@@ -19,6 +28,9 @@ final class LivingCoverView: UIView {
     private var work: Task<Void, Never>?
     private var placed = CGSize.zero
     private static let plain = NSObject()
+    var source: CGPoint?
+    var dances = false { didSet { if dances != oldValue { listen() } } }
+    private var beat: AnyCancellable?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -60,6 +72,11 @@ final class LivingCoverView: UIView {
     }
     /// So that the colours are there at once when they're needed.
     static func prepare(_ image: UIImage?) async { _ = await pools(image, 1) }
+    /// The light around a cover, as wide as one and a half covers.
+    static func glow(_ image: UIImage?) async -> (light: CGImage?, tints: [UIColor]) {
+        guard image != nil, let pools = await pools(image, 1) else { return (nil, []) }
+        return (pools.glow, pools.tints)
+    }
 
     private func change(to pools: Pools) {
         let new = CALayer(), old = scene
@@ -79,15 +96,91 @@ final class LivingCoverView: UIView {
         scene = new
         placed = .zero
         place()
+        dance()
+        if let old, let source, window != nil, bounds.width > 0, !UIAccessibility.isReduceMotionEnabled { return bloom(new, over: old, from: source) }
         if old != nil || window != nil {
             let appear = CABasicAnimation(keyPath: "opacity")
             appear.fromValue = 0
             appear.toValue = 1
             appear.duration = old == nil ? 0.5 : 1.1
             appear.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            new.add(appear, forKey: "appear")
+            new.add(appear.smooth(), forKey: "appear")
         }
         if let old { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { old.removeFromSuperlayer() } }
+    }
+
+    /// The new colours spread from the cover over everything, like ink in water, with a soft edge of light in front.
+    private func bloom(_ new: CALayer, over old: CALayer, from source: CGPoint) {
+        let middle = CGPoint(x: new.bounds.midX + (source.x - 0.5) * bounds.width, y: new.bounds.midY + (source.y - 0.5) * bounds.height)
+        // Big enough to reach the furthest corner with the part that covers completely.
+        let far = hypot(max(source.x, 1 - source.x) * bounds.width, max(source.y, 1 - source.y) * bounds.height), size = far * 2 / Self.solid * 1.04
+        let hole = CALayer(), front = CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (part, picture) in [(hole, Self.disc), (front, Self.ring)] {
+            part.contents = picture
+            part.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+            part.position = middle
+        }
+        new.mask = hole
+        front.opacity = 0
+        new.addSublayer(front)
+        CATransaction.commit()
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        grow.fromValue = 0.04
+        grow.toValue = 1
+        grow.duration = 1.15
+        grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.02, 0.24, 1)
+        let glow = CAKeyframeAnimation(keyPath: "opacity")
+        glow.values = [0, 0.55, 0.3, 0]
+        glow.keyTimes = [0, 0.18, 0.55, 0.9]
+        glow.duration = grow.duration
+        hole.add(grow.smooth(), forKey: "grow")
+        front.add(grow, forKey: "grow")
+        front.add(glow.smooth(), forKey: "glow")
+        Frames.shared.move(1.3)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+            // Now it covers everything, so the edge isn't needed any more.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            new.mask = nil
+            front.removeFromSuperlayer()
+            old.removeFromSuperlayer()
+            CATransaction.commit()
+        }
+    }
+
+    /// How much of the disc covers completely, seen from its middle.
+    private static let solid = 0.72
+    private static let disc = round { r in r < solid ? 1 : 1 - smooth((r - solid) / (1 - solid)) }
+    private static let ring = round { r in let away = (r - 0.8) / 0.13; return 0.5 * exp(-away * away) * (1 - smooth((r - 0.9) / 0.1)) }
+    private static func smooth(_ x: Double) -> Double { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
+    /// White that's as strong at a distance from the middle as it's told.
+    private static func round(_ light: (Double) -> Double) -> CGImage? {
+        let n = 256, half = Double(n - 1) / 2
+        var bytes = [UInt8](repeating: 0, count: n * n * 4)
+        for y in 0..<n { for x in 0..<n {
+            let dx = (Double(x) - half) / half, dy = (Double(y) - half) / half
+            let value = UInt8(max(0, min(1, light((dx * dx + dy * dy).squareRoot()))) * 255)
+            for c in 0..<4 { bytes[(y * n + x) * 4 + c] = value }
+        } }
+        return bytes.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() }
+    }
+
+    // MARK: The music
+
+    private func listen() {
+        beat = dances ? Beat.shared.$turn.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.dance() } : nil
+        if !dances { dance() }
+    }
+
+    /// Every pool of light follows its own part of the sound.
+    private func dance() {
+        for (n, arm) in (scene?.sublayers ?? []).dropFirst().prefix(4).enumerated() {
+            arm.removeAnimation(forKey: "beat")
+            guard dances, !UIAccessibility.isReduceMotionEnabled, let beat = Beat.shared.dance("opacity", band: [0, 1, 0, 2][n], from: 0.62, to: 1) else { continue }
+            arm.add(beat, forKey: "beat")
+        }
     }
 
     override func layoutSubviews() {
@@ -105,7 +198,7 @@ final class LivingCoverView: UIView {
         let side = hypot(bounds.width, bounds.height)
         scene.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         center(scene)
-        for (n, part) in (scene.sublayers ?? []).enumerated() {
+        for (n, part) in (scene.sublayers ?? []).prefix(5).enumerated() {
             part.frame = scene.bounds
             guard n > 0, let light = part.sublayers?.first else { continue }
             let i = n - 1, size = side * [0.95, 0.8, 0.9, 0.7][i % 4], away = side * [0.24, 0.3, 0.2, 0.33][i % 4], angle = CGFloat(i) * .pi / 2 + 0.6
@@ -143,7 +236,7 @@ final class LivingCoverView: UIView {
     private func endless(_ animation: CABasicAnimation) -> CAAnimation {
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false  // goes on after the app was in the background
-        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 60, preferred: 30)  // slow things don't need more
+        animation.preferredFrameRateRange = Frames.endless
         return animation
     }
 }
@@ -152,6 +245,10 @@ final class LivingCoverView: UIView {
 private struct Pools {
     var base: CGImage
     var pools: [CGImage] = []
+    /// The light that the cover throws on what's behind it.
+    var glow: CGImage?
+    /// One lively colour from every quarter.
+    var tints: [UIColor] = []
     private static let side = 48
 
     init?(_ image: UIImage?, _ strength: Double) {
@@ -184,15 +281,26 @@ private struct Pools {
             for (c, v) in [r, g, b].enumerated() { pixels[i * 3 + c] = min(1, max(0, y + (v - y) * lively)) }
         }
         light /= Double(n * n)
+        if image != nil {
+            var bright = pixels
+            let lift = min(2.2, 0.62 / max(light, 0.05))
+            for i in bright.indices { bright[i] = min(1, bright[i] * max(1, lift)) }
+            for _ in 0..<2 { Self.soften(&bright, n, 4) }
+            glow = Self.picture(bright, n, x: 0, y: 0, side: n, edge: .square)
+            for (x, y) in [(12, 12), (36, 12), (36, 36), (12, 36)] {
+                let i = (y * n + x) * 3, most = max(bright[i], bright[i + 1], bright[i + 2], 0.05)
+                tints.append(UIColor(red: bright[i] / most, green: bright[i + 1] / most, blue: bright[i + 2] / most, alpha: 1))
+            }
+        }
         let limit = 0.36 * strength, factor = light > limit ? limit / light : image == nil ? 1 : min(1.25, limit / max(light, 0.01))
         for i in pixels.indices { pixels[i] = min(1, pixels[i] * factor) }
         for _ in 0..<3 { Self.soften(&pixels, n, 5) }
-        guard let whole = Self.picture(pixels, n, x: 0, y: 0, side: n, round: false) else { return nil }
+        guard let whole = Self.picture(pixels, n, x: 0, y: 0, side: n, edge: .none) else { return nil }
         base = whole
         // Each pool shows more than its quarter, so that neighbours share colours.
         let part = n * 5 / 8
         for (x, y) in [(0, 0), (n - part, 0), (n - part, n - part), (0, n - part)] {
-            if let pool = Self.picture(pixels, n, x: x, y: y, side: part, round: true) { pools.append(pool) }
+            if let pool = Self.picture(pixels, n, x: x, y: y, side: part, edge: .round) { pools.append(pool) }
         }
     }
 
@@ -211,17 +319,22 @@ private struct Pools {
         }
     }
 
+    private enum Edge { case none, round, square }
     /// Enlarged smoothly, and for pools with an edge that fades to nothing.
-    private static func picture(_ pixels: [Double], _ n: Int, x: Int, y: Int, side: Int, round: Bool) -> CGImage? {
+    private static func picture(_ pixels: [Double], _ n: Int, x: Int, y: Int, side: Int, edge: Edge) -> CGImage? {
         let size = 128
         var bytes = [UInt8](repeating: 255, count: size * size * 4)
         for j in 0..<size { for i in 0..<size {
             let u = Double(x) + Double(i) / Double(size - 1) * Double(side - 1), v = Double(y) + Double(j) / Double(size - 1) * Double(side - 1)
             let x0 = Int(u), y0 = Int(v), x1 = min(n - 1, x0 + 1), y1 = min(n - 1, y0 + 1), fx = u - Double(x0), fy = v - Double(y0)
             var alpha = 1.0
-            if round {
-                let dx = Double(i) / Double(size - 1) * 2 - 1, dy = Double(j) / Double(size - 1) * 2 - 1
+            let dx = Double(i) / Double(size - 1) * 2 - 1, dy = Double(j) / Double(size - 1) * 2 - 1
+            if edge == .round {
                 let t = max(0, min(1, 1 - (dx * dx + dy * dy).squareRoot()))
+                alpha = t * t * (3 - 2 * t)
+            } else if edge == .square {
+                // Full behind the cover, which is two thirds as wide, and gone at the edge.
+                let ax = max(0, abs(dx) - 0.56), ay = max(0, abs(dy) - 0.56), t = max(0, 1 - (ax * ax + ay * ay).squareRoot() / 0.44)
                 alpha = t * t * (3 - 2 * t)
             }
             // A little noise hides the steps between dark shades.
@@ -243,11 +356,13 @@ private struct Pools {
 struct CoverGlow: View {
     let tune: Tune?
     var strength = 1.0
+    var source: UnitPoint?
+    var dances = false
     @State private var image: UIImage?
     @State private var looked = false
 
     var body: some View {
-        LivingCover(image: image ?? tune.flatMap { Covers.ready($0, 48) }, isPlain: looked && image == nil, strength: strength)
+        LivingCover(image: image ?? tune.flatMap { Covers.ready($0, 48) }, isPlain: looked && image == nil, strength: strength, source: source, dances: dances)
             .accessibilityHidden(true)
             .task(id: tune?.art ?? tune?.id) {
                 guard let tune else { return }

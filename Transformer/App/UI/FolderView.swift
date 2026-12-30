@@ -140,7 +140,7 @@ struct FolderView: View {
         Button { library.converting = .init(urls: [item.url]) } label: { Label(item.kind == .folder ? "Compress…" : "Convert…", systemImage: "arrow.triangle.2.circlepath") }
         if item.kind == .audio {
             Button { Player.shared.play([.file(item.url)]) } label: { Label("Play in the background", systemImage: "play") }
-            Button { Player.shared.addToQueue([.file(item.url)]) } label: { Label("Add to queue", systemImage: "text.append") }
+            Button { Put.last([.file(item.url)]) } label: { Label("Add to queue", systemImage: "text.append") }
         }
         if item.kind != .folder { Button { library.extract(item.url) } label: { Label("Extract contents", systemImage: "arrow.up.bin") } }
         ShareLink(item: item.url)

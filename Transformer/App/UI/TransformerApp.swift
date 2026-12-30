@@ -39,9 +39,12 @@ struct RootView: View {
     var body: some View {
         ZStack {
             // Behind the big player nothing can be reached.
-            tabs.accessibilityHidden(player.isOpen)
+            tabs.accessibilityHidden(player.isOpen).modifier(HiddenBehindPlayer())
             PlayerCard()
+            SkyLayer().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         }
+        .background { FrameWatch() }
+        .overlay(alignment: .top) { FrameMeter() }
         .onAppear { Offline.shared.library = library; Offline.shared.sync() }
         // New songs, and what was added in other apps since, come in by themselves.
         .task { try? await Task.sleep(nanoseconds: 6_000_000_000); await catchUp() }

@@ -42,8 +42,8 @@ struct TuneMenu: View {
 
     var body: some View {
         if tune.plays {
-            Button { Player.shared.playNext([tune]) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            Button { Player.shared.addToQueue([tune]) } label: { Label("Add to queue", systemImage: "text.append") }
+            Button { Put.next([tune]) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button { Put.last([tune]) } label: { Label("Add to queue", systemImage: "text.append") }
             Button { store.toggleLike(tune) } label: { Label(store.likes(tune) ? "Remove from liked" : "Like", systemImage: store.likes(tune) ? "heart.slash" : "heart") }
             Button { library.filing = .init(tunes: [tune]) } label: { Label("Add to playlist…", systemImage: "music.note.list") }
             if !tune.isLive {
@@ -167,7 +167,10 @@ struct TuneCard: View {
     var body: some View {
         Button { Go.tap(tune, from: spot, library) } label: {
             VStack(alignment: tune.kind == "artist" ? .center : .leading, spacing: 7) {
-                CoverView(tune: tune, size: width, radius: 12).shadow(color: .black.opacity(0.3), radius: 8, y: 5).zoomSource(spot)
+                CoverView(tune: tune, size: width, radius: 12)
+                    // Drawn once, together with the shape. A real shadow would be worked out again for every picture while the row scrolls.
+                    .background { RoundedRectangle(cornerRadius: tune.kind == "artist" ? width / 2 : 12, style: .continuous).fill(Color(white: 0.09).shadow(.drop(color: .black.opacity(0.3), radius: 8, y: 5))) }
+                    .zoomSource(spot)
                 VStack(alignment: tune.kind == "artist" ? .center : .leading, spacing: 2) {
                     Text(tune.title).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text(tune.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -205,7 +208,10 @@ struct ShelfView: View {
     var stacked = false
     /// Whether the songs belong together and play one after the other.
     var together = true
+    /// How many rows come in before these.
+    var after = 0
     @EnvironmentObject private var library: Library
+    @Environment(\.arrived) private var arrived
 
     private var isMoods: Bool { shelf.items.first?.kind == "mood" }
     private var isSongs: Bool { shelf.items.filter(\.plays).count * 2 > shelf.items.count }
@@ -222,6 +228,7 @@ struct ShelfView: View {
                     }
                 }
                 .padding(.horizontal, 20)
+                .cascades(after, arrived)
             }
             if isMoods { moods } else if isSongs, stacked { stack } else if isSongs { columns } else { cards }
         }
@@ -229,7 +236,7 @@ struct ShelfView: View {
 
     private var stack: some View {
         LazyVStack(spacing: 2) {
-            ForEach(shelf.title.isEmpty ? shelf.items : Array(shelf.items.prefix(6))) { TuneRow(tune: $0, among: together ? shelf.items : []) }
+            ForEach(shelf.title.isEmpty ? shelf.items : Array(shelf.items.prefix(6))) { TuneRow(tune: $0, among: together ? shelf.items : []).cascades($0, in: shelf.items, arrived, after: after + 1) }
         }
         .padding(.horizontal, 20)
     }
@@ -237,7 +244,7 @@ struct ShelfView: View {
     private var columns: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHGrid(rows: Array(repeating: GridItem(.fixed(56), spacing: 2), count: min(4, shelf.items.count)), spacing: 18) {
-                ForEach(shelf.items.prefix(24)) { TuneRow(tune: $0, among: shelf.items).frame(width: 310) }
+                ForEach(shelf.items.prefix(24)) { TuneRow(tune: $0, among: shelf.items).frame(width: 310).cascades($0, in: shelf.items, arrived, after: after + 1) }
             }
             .snapTargets().padding(.horizontal, 20)
         }
@@ -246,7 +253,7 @@ struct ShelfView: View {
 
     private var cards: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 14) { ForEach(shelf.items.prefix(24)) { TuneCard(tune: $0).recedes() } }.snapTargets().padding(.horizontal, 20).padding(.bottom, 8)
+            LazyHStack(alignment: .top, spacing: 14) { ForEach(shelf.items.prefix(24)) { TuneCard(tune: $0).cascades($0, in: shelf.items, arrived, after: after + 1, rise: 22).recedes() } }.snapTargets().padding(.horizontal, 20).padding(.bottom, 8)
         }
         .snaps()
     }
@@ -257,6 +264,7 @@ struct ShelfView: View {
                 ForEach(shelf.items) { mood in
                     Button { library.music.append(.page(mood)) } label: { Text(mood.title).font(.subheadline.weight(.medium)).padding(.horizontal, 18).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
                         .buttonStyle(TileButton())
+                        .cascades(mood, in: shelf.items, arrived, after: after + 1, rise: 14)
                 }
             }
             .padding(.horizontal, 20)

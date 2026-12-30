@@ -89,7 +89,9 @@ enum Samples {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         for name in ["music.json", "queue.json", "taste.json", "for-you.json", "fresh.json", "transfer.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
         Equalizer.shared.sings = false
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer"] { UserDefaults.standard.removeObject(forKey: name) }
+        UserDefaults.standard.set(true, forKey: "cover-hint")
+        FrameLog.shared.begin()
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
         guard arguments.contains("-samples") else { return }

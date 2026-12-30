@@ -36,7 +36,7 @@ final class Player: NSObject, ObservableObject {
     @Published private(set) var showsVideo = false
     @Published private(set) var sleep: Sleep?
     @Published var repeats = Repeat.off { didSet { queueChanged() } }
-    @Published var speed: Float = 1 { didSet { if isPlaying, !isLoading { engine.rate = speed }; players.forEach { $0.defaultRate = speed }; tellSystem() } }
+    @Published var speed: Float = 1 { didSet { if isPlaying, !isLoading { engine.rate = speed }; players.forEach { $0.defaultRate = speed }; Beat.shared.check(); tellSystem() } }
     /// The big player.
     @Published var isOpen = false
     /// Something to read in passing, like a song that was skipped.
@@ -69,6 +69,8 @@ final class Player: NSObject, ObservableObject {
     private var saving: Task<Void, Never>?
     private var startTime = 0.0
     private var seeking = false
+    /// A finger is on the record: nothing is heard until it lets go.
+    private var isHeld = false
     private var artwork: (id: String, art: MPMediaItemArtwork)?
     private var background = UIBackgroundTaskIdentifier.invalid
     private(set) var flow = Flow()
@@ -125,6 +127,7 @@ final class Player: NSObject, ObservableObject {
             self.plan()
         }
         Equalizer.shared.changed = { [weak self] in self?.equalizerChanged() }
+        Beat.shared.ask = { [weak self] in self?.heard }
         connectRemote()
         bringBack()
     }
@@ -153,6 +156,7 @@ final class Player: NSObject, ObservableObject {
     func resume() {
         guard entry != nil else { return }
         isPlaying = true
+        isHeld = false
         if item == nil {
             if loading == nil || !isLoading { load(index, at: clock.time) }
         } else if !isLoading {
@@ -167,6 +171,7 @@ final class Player: NSObject, ObservableObject {
         isPlaying = false
         endFade()
         engine.pause()
+        Beat.shared.check()
         tellSystem()
         saveSoon()
     }
@@ -199,8 +204,22 @@ final class Player: NSObject, ObservableObject {
         guard item != nil else { startTime = target; return }
         seeking = true
         engine.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.seeking = false; self?.tellSystem() }
+            Task { @MainActor in self?.seeking = false; Beat.shared.check(); self?.tellSystem() }
         }
+    }
+
+    /// Stops the sound under a finger without pausing, and lets it go on. Where to is up to `seek`, which comes first.
+    func hold(_ on: Bool) {
+        guard on != isHeld, item != nil || !on else { return }
+        isHeld = on
+        if on { endFade(); engine.pause() } else if isPlaying, !isLoading, item != nil { engine.playImmediately(atRate: speed) }
+        Beat.shared.check()
+    }
+
+    /// Shows another time while the sound is held.
+    func preview(_ time: Double) {
+        guard isHeld, !isLive else { return }
+        clock.time = max(0, clock.length > 0 ? min(time, clock.length - 0.2) : time)
     }
 
     // MARK: The queue
@@ -296,6 +315,7 @@ final class Player: NSObject, ObservableObject {
         endFade()
         players.forEach { $0.removeAllItems() }
         item = nil
+        Beat.shared.play(nil)
         isOpen = false; isLoading = false; showsVideo = false
         queue = []; index = 0
         clock.time = 0; clock.length = 0
@@ -470,6 +490,8 @@ final class Player: NSObject, ObservableObject {
         engine.removeAllItems()
         item = nil
         itemWatching = []
+        isHeld = false
+        Beat.shared.play(nil)
         isLoading = true
         isPlaying = true
         isLive = tune.isLive
@@ -521,6 +543,7 @@ final class Player: NSObject, ObservableObject {
         if next.entry != hearing?.entry.id { leave(skipped: false) }
         index = place
         clock.time = 0
+        isHeld = false
         begin(next.item, next.ready, queue[place])
         if isPlaying { engine.playImmediately(atRate: speed) }
     }
@@ -540,6 +563,7 @@ final class Player: NSObject, ObservableObject {
             queue[i].tune = better
         }
         if hearing?.entry.id != entry.id { listen() }
+        Beat.shared.play(showsVideo || isLive ? nil : ready.file ?? ownFile)
         let known = ready.length ?? 0
         clock.length = isLive ? 0 : known > 0 ? known : tune?.duration ?? 0
         itemWatching = []
@@ -656,6 +680,7 @@ final class Player: NSObject, ObservableObject {
             guard apart ? other.canInsert(new, after: nil) : engine.canInsert(new, after: item) else { return }
             if apart { other.insert(new, after: nil) } else { engine.insert(new, after: item) }
             upcoming = Upcoming(entry: next.id, item: new, ready: ready, apart: apart)
+            if let file = ready.file { Beat.shared.prepare(file) }
             updateEnding()
         }
     }
@@ -750,6 +775,7 @@ final class Player: NSObject, ObservableObject {
         dropUpcoming()
         engine.removeAllItems()
         item = nil
+        Beat.shared.play(nil)
         index = place
         clock.time = 0
         clock.length = tune?.duration ?? 0
@@ -781,6 +807,7 @@ final class Player: NSObject, ObservableObject {
         isLoading = false
         loading = nil
         item = nil
+        Beat.shared.play(nil)
         engine.removeAllItems()
         releaseBackground()
         failures += 1
@@ -895,8 +922,11 @@ final class Player: NSObject, ObservableObject {
     // MARK: What the engine reports
 
     private func tick(_ time: Double) {
-        guard time.isFinite, !seeking, !isLoading, item != nil, engine.currentItem === item else { return }
+        guard time.isFinite, !seeking, !isHeld, !isLoading, item != nil, engine.currentItem === item else { return }
         clock.time = clock.length > 0 ? min(time, clock.length) : time
+        // A song that came from an address may have been saved to the phone since it started.
+        if Beat.shared.isDeaf, !isLive, !showsVideo, Int(time * 2) % 20 == 7, let file = ownFile { Beat.shared.play(file) }
+        Beat.shared.check()
         // Only what's really played counts, not what's jumped over.
         if let heard = hearing {
             let step = time - heard.last
@@ -912,10 +942,26 @@ final class Player: NSObject, ObservableObject {
     private func statusChanged() {
         let status = engine.timeControlStatus  // the news may be old by the time it gets here
         // Paused from outside, like by the picture-in-picture window.
-        if status == .paused, isPlaying, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 { isPlaying = false }
+        if status == .paused, isPlaying, !isHeld, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 { isPlaying = false }
         if status == .playing, !isPlaying { isPlaying = true }
+        Beat.shared.check()
         objectWillChange.send()
         tellSystem()
+    }
+
+    /// The current song as a file, if there is one apart from what the engine plays.
+    private var ownFile: String? {
+        guard let tune else { return nil }
+        return store.file(of: tune)?.url.path ?? tune.fileURL?.path ?? SongCache.find(tune, SoundQuality.chosen)?.file
+    }
+
+    /// Which second comes out of the speaker, and how fast it goes on.
+    private var heard: (time: Double, rate: Double)? {
+        guard isPlaying, !isLoading, !isHeld, item != nil, engine.currentItem === item else { return (0, 0) }
+        if seeking { return nil }
+        guard engine.timeControlStatus == .playing else { return (0, 0) }
+        let time = engine.currentTime().seconds
+        return time.isFinite ? (time, Double(engine.rate)) : nil
     }
 
     /// To the split second, for lyrics.

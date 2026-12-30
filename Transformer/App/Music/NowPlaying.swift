@@ -46,10 +46,10 @@ struct MiniFace: View {
         HStack(spacing: 0) {
             Button { player.isOpen = true } label: {
                 HStack(spacing: 11) {
-                    SongCover(tune: tune, radius: Self.coverRadius).frame(width: Self.coverSize, height: Self.coverSize).opacity(showsCover ? 1 : 0)
+                    CatchingCover(tune: tune).frame(width: Self.coverSize, height: Self.coverSize).opacity(showsCover ? 1 : 0)
                     VStack(alignment: .leading, spacing: 1) {
-                        Marquee(text: tune.title, font: .subheadline.weight(.semibold))
-                        if let by = tune.artist ?? tune.detail, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(1) }
+                        Marquee(text: tune.title, font: .subheadline.weight(.semibold)).modifier(Rising(song: tune.id, text: tune.title))
+                        if let by = tune.artist ?? tune.detail, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(1).modifier(Rising(song: tune.id, text: by, wait: 0.07)) }
                     }
                     .id(tune.id)
                     .transition(.opacity)
@@ -85,6 +85,23 @@ struct MiniFace: View {
     }
 }
 
+/// The cover in the small player. When another one lands in it, it gives way and springs back.
+private struct CatchingCover: View {
+    let tune: Tune
+    @ObservedObject private var landed = Catch.shared
+    @State private var size: CGFloat = 1
+
+    var body: some View {
+        SongCover(tune: tune, radius: MiniFace.coverRadius)
+            .scaleEffect(size)
+            .onChange(of: landed.count) { _ in
+                guard !UIAccessibility.isReduceMotionEnabled else { return }
+                withAnimation(.easeOut(duration: 0.08)) { size = 1.22 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { withAnimation(.spring(response: 0.42, dampingFraction: 0.42)) { size = 1 } }
+            }
+    }
+}
+
 struct NoticeText: View {
     let text: String
     var body: some View {
@@ -104,8 +121,7 @@ struct NowPlayingFace: View {
     @ObservedObject private var player = Player.shared
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var card = CardState.shared
-    /// Counts likes, for the jump of the heart.
-    @State private var hearts = 0
+    @AppStorage("vinyl") private var vinyl = false
     /// Goes up with every touch, so that the controls stay a while.
     @State private var touches = 0
 
@@ -158,7 +174,8 @@ struct NowPlayingFace: View {
                     if player.isLoading { ProgressView().controlSize(.large) }
                 }
                 .frame(width: width, height: height).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
+                // The shadow of a plain shape: that of a film would have to be made again for every picture of it.
+                .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.shadow(.drop(color: .black.opacity(0.5), radius: 30, y: 16))) }
                 .offset(x: plan.cover.midX - width / 2, y: plan.cover.midY - height / 2)
                 .transition(.opacity)
             }
@@ -182,17 +199,17 @@ struct NowPlayingFace: View {
     private var names: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Marquee(text: tune.title, font: .title3.weight(.semibold)).accessibilityIdentifier("now-title")
+                Marquee(text: tune.title, font: .title3.weight(.semibold)).modifier(Rising(song: tune.id, text: tune.title)).accessibilityIdentifier("now-title")
                 if let by = tune.artist ?? tune.detail, !by.isEmpty {
-                    Button { if let artist = tune.artistPage { Go.open(artist, library) } } label: { Marquee(text: by, font: .title3) }
+                    Button { if let artist = tune.artistPage { Go.open(artist, library) } } label: { Marquee(text: by, font: .title3).modifier(Rising(song: tune.id, text: by, wait: 0.07)) }
                         .buttonStyle(.plain).foregroundStyle(.white.opacity(0.6)).disabled(tune.artistId == nil).accessibilityLabel(by)
                 }
             }
             .id(tune.id).transition(.opacity)
             Button {
                 store.toggleLike(tune)
-                if store.likes(tune) { hearts += 1; Feel.land() } else { Feel.tap() }
-            } label: { Image(systemName: store.likes(tune) ? "heart.fill" : "heart").font(.title3).bounces(hearts) }
+                if store.likes(tune) { card.hearts += 1; Feel.land() } else { Feel.tap() }
+            } label: { Image(systemName: store.likes(tune) ? "heart.fill" : "heart").font(.title3).bounces(card.hearts) }
                 .buttonStyle(GlowButton(size: 40))
                 .accessibilityLabel(store.likes(tune) ? "Remove from liked" : "Like").accessibilityIdentifier("like")
             Menu { more } label: { Image(systemName: "ellipsis").font(.body.weight(.bold)).frame(width: 32, height: 32).background(.white.opacity(0.14), in: Circle()).frame(width: 40, height: 44).contentShape(Rectangle()) }
@@ -209,14 +226,14 @@ struct NowPlayingFace: View {
                 .frame(height: 52)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                SkipButton(back: true, size: 31)
+                SkipButton(back: true, size: 31).accessibilityIdentifier("now-previous")
                 Spacer(minLength: 0)
                 Button { touches += 1; Feel.tap(); player.toggle() } label: {
                     ZStack { if player.isBuffering { ProgressView().controlSize(.large).tint(.white) } else { PlayGlyph(isPlaying: player.isPlaying, size: 45) } }
                 }
                 .buttonStyle(GlowButton(size: 88)).accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("now-toggle")
                 Spacer(minLength: 0)
-                SkipButton(size: 31)
+                SkipButton(size: 31).accessibilityIdentifier("now-next")
                 Spacer(minLength: 0)
             }
             .frame(height: 92)
@@ -258,6 +275,7 @@ struct NowPlayingFace: View {
     @ViewBuilder private var more: some View {
         TuneMenu(tune: tune)
         Divider()
+        Button { withAnimation(Motion.swap) { quiet = false; card.side = .cover }; vinyl.toggle(); Feel.land() } label: { Label(vinyl ? "Show the cover" : "Turn it into a record", systemImage: vinyl ? "photo" : "record.circle") }
         Menu { SleepMenu() } label: { Label("Sleep timer", systemImage: "moon.zzz") }
         Button { equalizer = true } label: { Label("Equalizer", systemImage: "slider.vertical.3") }
         Menu {
@@ -288,7 +306,7 @@ private struct Scrubber: View {
     var body: some View {
         let length = max(clock.length, 0.1), time = held.map { $0 * length } ?? clock.time
         VStack(spacing: 0) {
-            StretchBar(value: isLive ? 1 : clock.time / length, isEnabled: !isLive && clock.length > 0, held: $held, glides: isMoving, ended: { part in seek(part * length); Feel.land() })
+            StretchBar(value: isLive ? 1 : clock.time / length, isEnabled: !isLive && clock.length > 0, held: $held, glides: isMoving, wave: { isLive ? nil : Beat.shared.pulse?.wave(60) }, ended: { part in seek(part * length); Feel.land() })
                 .accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(clockText(time)) of \(clockText(clock.length))").accessibilityIdentifier("position")
                 .accessibilityAdjustableAction { seek(time + ($0 == .increment ? 10 : -10)) }
             HStack {
@@ -332,6 +350,8 @@ struct QueueView: View {
     @ObservedObject private var player = Player.shared
     @AppStorage("autoplay") private var autoplay = true
     @AppStorage("flow-mood") private var mood = Flow.Mood.balanced.rawValue
+    /// When the queue was opened: then its songs come in one after the other.
+    @State private var arrived = Date()
 
     var body: some View {
         let next = player.comingUp
@@ -373,6 +393,7 @@ struct QueueView: View {
                         if entry.automatic { Image(systemName: "infinity").font(.caption).foregroundStyle(.white.opacity(0.45)).accessibilityLabel("Added by autoplay") }
                         Image(systemName: "line.3.horizontal").foregroundStyle(.white.opacity(0.35)).accessibilityHidden(true)
                     }
+                    .cascades(next.prefix(13).firstIndex { $0.id == entry.id } ?? 99, arrived)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 4))
                 }
                 .onMove { player.move($0, to: $1) }

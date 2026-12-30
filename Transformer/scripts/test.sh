@@ -44,7 +44,7 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
 # A test that wants to be filmed writes a name into this file, and removes it when it's done.
-rm -f /tmp/results/film
+rm -f /tmp/results/film /tmp/results/frames.txt /tmp/results/step
 ( while sleep 0.3; do
     [ -s /tmp/results/film ] || continue
     name=$(cat /tmp/results/film)
@@ -66,10 +66,12 @@ HANGS=$!
 trap 'kill $SITE $FILMING $HANGS 2>/dev/null' EXIT
 export TEST_RUNNER_RESULTS=/tmp/results
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
+# Smoothness is only worth measuring in code that's built like the real app.
+FAST=(); if [ "$(uname -m)" = arm64 ] && [ "${PART:-}" = screens ]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 900 \
-  ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/results/xcodebuild.log \
+  ${FAST[@]+"${FAST[@]}"} ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/results/xcodebuild.log \
   | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
 status=${PIPESTATUS[0]}
 rm -f /tmp/results/film; sleep 3  # lets the camera finish
@@ -82,6 +84,9 @@ for shot in /tmp/results/screens/*.png; do
   sips -s format jpeg -s formatOptions 60 -Z 900 "$shot" --out "$STAGE/shot.jpg" >/dev/null 2>&1
   echo "SCREEN $(basename "$shot" .png) $(base64 -i "$STAGE/shot.jpg" | tr -d '\n')"
 done
+# How busy the app was while things moved: the longest it took for one picture, per step.
+[ -f /tmp/results/frames.txt ] && awk '{ i = index($0, " fps "); step = substr($0, 1, i - 1); split(substr($0, i + 1), v, " "); n[step]++; fps[step] += v[2]; if (v[4] > most[step]) most[step] = v[4]; busy[step] += v[6]; late[step] += v[8]; if (!(step in at)) { at[step] = ++count; name[count] = step } }
+  END { for (i = 1; i <= count; i++) { s = name[i]; printf "FRAMES %-20s %3d parts  %3.0f fps  busy %3.0f%%  late %d  longest %.0f ms\n", s, n[s], fps[s] / n[s], busy[s] / n[s], late[s], most[s] } }' /tmp/results/frames.txt
 for film in /tmp/results/*.mov; do
   [ -f "$film" ] || continue
   small="$STAGE/$(basename "$film" .mov).mp4"

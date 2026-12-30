@@ -151,32 +151,35 @@ private struct FlowingLyrics: View {
             // The player's own clock ticks twice a second. That's too coarse to sing along.
             while !Task.isCancelled {
                 let new = LyricLine.current(lines, at: Player.shared.now)
-                if new != now { now = new }
+                if new != now { Frames.shared.move(1.4); now = new }
                 try? await Task.sleep(nanoseconds: 40_000_000)
             }
         }
         .onDisappear { returning?.cancel() }
     }
 
-    private func flow(_ distance: Int) -> Animation {
+    /// Lines that nobody can see don't have to flow. In long songs that's most of them.
+    private func flow(_ distance: Int) -> Animation? {
+        if distance > 14 || distance < -4 { return nil }
         if still { return .easeInOut(duration: 0.3) }
         return .spring(response: 0.62, dampingFraction: 0.84).delay(distance <= 0 ? 0 : min(0.32, Double(distance) * 0.042))
     }
 
     @ViewBuilder private func row(_ line: LyricLine, _ place: Int, _ shift: CGFloat) -> some View {
         let isNow = line.id == now, distance = abs(line.id - place), reading = free != nil
-        let near = reading || distance < 11
-        let light: Double = isNow ? 1 : reading ? 0.55 : near ? max(0.16, 0.42 - Double(distance) * 0.03) : 0
+        // Softness costs time for every line. The last ones at the bottom are nearly gone anyway, so they do without.
+        let near = distance < 7
+        let light: Double = reading ? 0.55 : near ? 0.42 - Double(distance) * 0.03 : distance < 11 ? 0.1 : 0
         let soft: CGFloat = isNow || reading || still || !near ? 0 : min(5, 0.9 + CGFloat(distance) * 0.75)
         Group {
             if line.isDots { BreathingDots(line: line, isNow: isNow) } else {
-                Text(line.text).font(.system(size: letter, weight: .bold)).lineSpacing(1).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                LitText(text: line.text, font: .system(size: letter, weight: .bold), isNow: isNow, light: light)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 11).padding(.horizontal, 12)
         .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(touched == line.id ? 0.13 : 0)) }
-        .foregroundStyle(.white.opacity(light))
+        .foregroundStyle(.white)
         .blur(radius: soft)
         .scaleEffect(isNow ? 1 : 0.955, anchor: .leading)
         .contentShape(Rectangle())
@@ -273,7 +276,7 @@ private struct BreathingDots: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 40, paused: !isNow || !player.isPlaying)) { tick in
+        TimelineView(.animation(paused: !isNow || !player.isPlaying)) { tick in
             let time = player.now
             HStack(spacing: 9) {
                 ForEach(0..<3, id: \.self) { n in Circle().frame(width: 13, height: 13).opacity(light(n, time)) }

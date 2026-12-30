@@ -1,4 +1,5 @@
 #include "engines.h"
+#include "listen.h"
 #include <math.h>
 #include <stdlib.h>
 #include <libavcodec/avcodec.h>
@@ -17,29 +18,13 @@ static void weigh(double rate, Filter f[2]) {
     f[1] = (Filter){1, -2, 1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0};
 }
 
-static double sample(const AVFrame *f, int channel, int n) {
-    int count = f->ch_layout.nb_channels;
-    switch (f->format) {
-        case AV_SAMPLE_FMT_FLTP: return ((float *)f->extended_data[channel])[n];
-        case AV_SAMPLE_FMT_FLT: return ((float *)f->data[0])[n * count + channel];
-        case AV_SAMPLE_FMT_S16P: return ((int16_t *)f->extended_data[channel])[n] / 32768.0;
-        case AV_SAMPLE_FMT_S16: return ((int16_t *)f->data[0])[n * count + channel] / 32768.0;
-        case AV_SAMPLE_FMT_S32P: return ((int32_t *)f->extended_data[channel])[n] / 2147483648.0;
-        case AV_SAMPLE_FMT_S32: return ((int32_t *)f->data[0])[n * count + channel] / 2147483648.0;
-        default: return 0;
-    }
-}
-
-double af_loudness(const char *path) {
+int tf_listen(const char *path, Listener tell, void *who) {
     AVFormatContext *in = NULL;
     AVCodecContext *codec = NULL;
     AVPacket *packet = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
     const AVCodec *decoder = NULL;
-    double *parts = NULL, sum = 0, result = -100, state[2][2][2] = {{{0}}};
-    int64_t count = 0, room = 0;
-    int index, filled = 0, step = 0;
-    Filter filters[2];
+    int index, heard = 0;
     if (!packet || !frame || avformat_open_input(&in, path, NULL, NULL) < 0 || avformat_find_stream_info(in, NULL) < 0) goto done;
     index = av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
     if (index < 0 || !decoder || !(codec = avcodec_alloc_context3(decoder))) goto done;
@@ -50,52 +35,75 @@ double af_loudness(const char *path) {
         avcodec_send_packet(codec, ended ? NULL : packet);
         if (!ended) av_packet_unref(packet);
         while (avcodec_receive_frame(codec, frame) >= 0) {
-            if (!step) { step = frame->sample_rate / 10; weigh(frame->sample_rate, filters); }
-            if (step <= 0) goto done;
-            int channels = frame->ch_layout.nb_channels > 1 ? 2 : 1;
-            for (int n = 0; n < frame->nb_samples; n++) {
-                for (int c = 0; c < channels; c++) {
-                    double x = sample(frame, c, n);
-                    for (int i = 0; i < 2; i++) {
-                        Filter *f = &filters[i];
-                        double *z = state[c][i], y = f->b0 * x + z[0];
-                        z[0] = f->b1 * x - f->a1 * y + z[1];
-                        z[1] = f->b2 * x - f->a2 * y;
-                        x = y;
-                    }
-                    sum += x * x;
-                }
-                if (++filled < step) continue;
-                // Energy of a tenth of a second.
-                if (count == room) {
-                    double *more = realloc(parts, (room = room ? room * 2 : 4096) * sizeof *parts);
-                    if (!more) goto done;
-                    parts = more;
-                }
-                parts[count++] = sum / step;
-                sum = 0;
-                filled = 0;
-            }
+            heard = 1;
+            if (frame->ch_layout.nb_channels < 1 || tell(who, frame)) goto done;
             av_frame_unref(frame);
         }
     }
+done:
+    av_frame_free(&frame);
+    av_packet_free(&packet);
+    avcodec_free_context(&codec);
+    avformat_close_input(&in);
+    return heard ? 0 : -1;
+}
+
+typedef struct {
+    double *parts, sum, state[2][2][2];
+    int64_t count, room;
+    int filled, step;
+    Filter filters[2];
+} Meter;
+
+static int measure(void *who, const AVFrame *frame) {
+    Meter *m = who;
+    if (!m->step) { m->step = frame->sample_rate / 10; weigh(frame->sample_rate, m->filters); }
+    if (m->step <= 0) return -1;
+    int channels = frame->ch_layout.nb_channels > 1 ? 2 : 1;
+    for (int n = 0; n < frame->nb_samples; n++) {
+        for (int c = 0; c < channels; c++) {
+            double x = tf_sample(frame, c, n);
+            for (int i = 0; i < 2; i++) {
+                Filter *f = &m->filters[i];
+                double *z = m->state[c][i], y = f->b0 * x + z[0];
+                z[0] = f->b1 * x - f->a1 * y + z[1];
+                z[1] = f->b2 * x - f->a2 * y;
+                x = y;
+            }
+            m->sum += x * x;
+        }
+        if (++m->filled < m->step) continue;
+        // Energy of a tenth of a second.
+        if (m->count == m->room) {
+            int64_t room = m->room ? m->room * 2 : 4096;
+            double *more = realloc(m->parts, room * sizeof *more);
+            if (!more) return -1;
+            m->parts = more;
+            m->room = room;
+        }
+        m->parts[m->count++] = m->sum / m->step;
+        m->sum = 0;
+        m->filled = 0;
+    }
+    return 0;
+}
+
+double af_loudness(const char *path) {
+    Meter m = {0};
+    double result = -100;
+    tf_listen(path, measure, &m);
     // Blocks of 0.4 seconds. First all that aren't silence, then those not far below the average.
     double limit = pow(10, (-70 + 0.691) / 10);
     for (int round = 0; round < 2; round++) {
         double all = 0;
         int64_t used = 0;
-        for (int64_t i = 0; i + 4 <= count; i++) {
-            double block = (parts[i] + parts[i + 1] + parts[i + 2] + parts[i + 3]) / 4;
+        for (int64_t i = 0; i + 4 <= m.count; i++) {
+            double block = (m.parts[i] + m.parts[i + 1] + m.parts[i + 2] + m.parts[i + 3]) / 4;
             if (block > limit) { all += block; used++; }
         }
-        if (!used) goto done;
+        if (!used) break;
         if (round) result = -0.691 + 10 * log10(all / used); else limit = fmax(limit, all / used / 10);
     }
-done:
-    free(parts);
-    av_frame_free(&frame);
-    av_packet_free(&packet);
-    avcodec_free_context(&codec);
-    avformat_close_input(&in);
+    free(m.parts);
     return result;
 }

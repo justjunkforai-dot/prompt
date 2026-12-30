@@ -7,6 +7,8 @@ final class MusicFront: ObservableObject {
     static let shared = MusicFront()
     @Published private(set) var page: MusicPage?
     @Published private(set) var problem: Downloader.Problem?
+    /// When there was something to show for the first time.
+    private(set) var arrived = Date.distantPast
     private var date = Date.distantPast
     private var loading = false
     private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("music-home.json")
@@ -22,6 +24,7 @@ final class MusicFront: ObservableObject {
         defer { loading = false }
         do {
             let new = try await Music.home()
+            if page == nil { arrived = Date() }
             page = new
             date = Date()
             try? JSONEncoder().encode(new).write(to: Self.file)
@@ -102,13 +105,14 @@ struct DiscoverView: View {
     @ObservedObject private var front = MusicFront.shared
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var offline = Offline.shared
+    @State private var arrived = Date()
 
-    var body: some View { if offline.isOn { OfflineView() } else { online } }
+    var body: some View { Group { if offline.isOn { OfflineView() } else { online } }.environment(\.arrived, max(arrived, front.arrived)) }
 
     private var online: some View {
         Group {
             ForYouView()
-            if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24)))) }
+            if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24))), after: 5) }
             if let page = front.page {
                 ForEach(page.shelves) { ShelfView(shelf: $0).transition(.opacity) }
             } else {
@@ -128,16 +132,17 @@ struct MusicLibraryView: View {
     @State private var naming = false
     @State private var text = ""
     @ObservedObject private var offline = Offline.shared
+    @State private var arrived = Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                tile("Liked songs", "heart.fill", store.all.liked.count, .liked)
-                tile("Downloads", "arrow.down.circle.fill", store.downloads.count, .downloads)
-                tile("On this iPhone", "iphone", nil, .files)
-                tile("Recently played", "clock.fill", store.all.recent.count, .recent)
-                tile("Most played", "chart.bar.fill", nil, .most)
-                tile("Saved", "bookmark.fill", store.all.saved.count, .saved)
+                tile("Liked songs", "heart.fill", store.all.liked.count, .liked).cascades(0, arrived)
+                tile("Downloads", "arrow.down.circle.fill", store.downloads.count, .downloads).cascades(1, arrived)
+                tile("On this iPhone", "iphone", nil, .files).cascades(2, arrived)
+                tile("Recently played", "clock.fill", store.all.recent.count, .recent).cascades(3, arrived)
+                tile("Most played", "chart.bar.fill", nil, .most).cascades(4, arrived)
+                tile("Saved", "bookmark.fill", store.all.saved.count, .saved).cascades(5, arrived)
             }
             Toggle(isOn: $offline.isChosen) {
                 HStack(spacing: 12) {
@@ -145,7 +150,7 @@ struct MusicLibraryView: View {
                     VStack(alignment: .leading, spacing: 2) { Text("Offline mode").font(.subheadline.weight(.medium)); Text("Only plays what's on this iPhone").font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch")
+            .padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch").cascades(6, arrived)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Playlists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
@@ -172,10 +177,11 @@ struct MusicLibraryView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("playlist-" + list.name)
+                    .cascades(8 + (store.all.playlists.prefix(5).firstIndex { $0.id == list.id } ?? 99), arrived)
                     .contextMenu {
                         Button { Player.shared.play(list.tunes) } label: { Label("Play", systemImage: "play") }
                         Button { Player.shared.play(list.tunes, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }
-                        Button { Player.shared.addToQueue(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+                        Button { Put.last(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
                     }
                 }
             }
@@ -271,6 +277,7 @@ struct SongList: View {
     @State private var files: [Tune]?
     @State private var filter = ""
     @State private var order = Order.own
+    @State private var arrived = Date()
 
     private var tunes: [Tune] {
         switch kind {
@@ -300,9 +307,9 @@ struct SongList: View {
             if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).padding(.vertical, 8).plainRow() }
             if case .liked = kind, filter.isEmpty { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
             ForEach(shown) { tune in
-                TuneRow(tune: tune, among: songs).plainRow()
+                TuneRow(tune: tune, among: songs).cascades(tune, in: shown, arrived, after: 1).plainRow()
                     .swipeActions(edge: .trailing) { remover(tune) }
-                    .swipeActions(edge: .leading) { if tune.plays { Button { Player.shared.playNext([tune]) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }.tint(Color(white: 0.32)) } }
+                    .swipeActions(edge: .leading) { if tune.plays { Button { Put.next([tune], from: .finger) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }.tint(Color(white: 0.32)) } }
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
@@ -318,7 +325,7 @@ struct SongList: View {
                 Menu {
                     if all.count > 1 { SortMenu(order: $order) }
                     if !songs.isEmpty {
-                        Button { Player.shared.addToQueue(songs) } label: { Label("Add all to queue", systemImage: "text.append") }
+                        Button { Put.last(songs) } label: { Label("Add all to queue", systemImage: "text.append") }
                         Button { library.filing = .init(tunes: songs) } label: { Label("Add all to playlist…", systemImage: "music.note.list") }
                         if songs.contains(where: { $0.source != "file" }) { Menu { KeepButtons(tunes: songs, folder: title) } label: { Label("Download all", systemImage: "arrow.down.circle") } }
                     }
@@ -344,6 +351,7 @@ struct SongList: View {
     private func scan() async {
         let mine = Set(store.all.downloads.values.map(\.path))
         let found = await Task.detached { LocalMusic.find().filter { !mine.contains($0.key) } }.value
+        if files == nil { arrived = Date() }
         files = found.map { LocalMusic.known[$0.id] ?? $0 }
         for (i, tune) in found.enumerated() where LocalMusic.known[tune.id] == nil {
             let better = await LocalMusic.read(tune)
@@ -371,6 +379,7 @@ struct PlaylistView: View {
     @State private var editing = EditMode.inactive
     @State private var order = Order.own
     @State private var isGone = false
+    @State private var arrived = Date()
 
     var body: some View {
         if let list = store.playlist(id) {
@@ -393,7 +402,7 @@ struct PlaylistView: View {
                     }
                     .frame(maxWidth: .infinity).padding(24).plainRow()
                 }
-                ForEach(shown) { TuneRow(tune: $0, among: shown).plainRow() }
+                ForEach(shown) { TuneRow(tune: $0, among: shown).cascades($0, in: shown, arrived, after: 1).plainRow() }
                     .onDelete { places in let gone = Set(places.map { shown[$0].id }); store.change(id) { $0.tunes.removeAll { gone.contains($0.id) } } }
                     .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
                 if !list.tunes.isEmpty, !editing.isEditing { FittingSongs(list: list).plainRow() }
@@ -410,8 +419,8 @@ struct PlaylistView: View {
                             Button { order = .own; editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
                             Button { name = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                             Button { Player.shared.playWithDiscoveries(list.tunes) } label: { Label("Shuffle with new songs", systemImage: "sparkles") }
-                            Button { Player.shared.playNext(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                            Button { Player.shared.addToQueue(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+                            Button { Put.next(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                            Button { Put.last(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
                             Menu { KeepButtons(tunes: list.tunes, folder: list.name) } label: { Label("Download all", systemImage: "arrow.down.circle") }
                             Divider()
                             Button(role: .destructive) { deleting = true } label: { Label("Delete playlist", systemImage: "trash") }
@@ -522,6 +531,7 @@ struct MusicPageView: View {
     @State private var attempt = 0
     @State private var reading = false
     @State private var isGone = false
+    @State private var arrived: Date?
     @Environment(\.heroHeight) private var heroHeight
 
     private var isArtist: Bool { art?.kind == "artist" }
@@ -545,10 +555,10 @@ struct MusicPageView: View {
                 if let page {
                     ForEach(Array(page.shelves.enumerated()), id: \.offset) { n, shelf in
                         if shelf.title.isEmpty, shelf.items.contains(where: \.plays) {
-                            LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: shelf.items, numbered: art?.kind == "album") } }.padding(.horizontal, 20)
+                            LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: shelf.items, numbered: art?.kind == "album").cascades($0, in: shelf.items, arrived) } }.padding(.horizontal, 20)
                         } else if shelf.title.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(shelf.items) { TuneCard(tune: $0) } }.padding(.horizontal, 20)
-                        } else { ShelfView(shelf: shelf, stacked: isArtist && n == 0) }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(shelf.items) { TuneCard(tune: $0).cascades($0, in: shelf.items, arrived) } }.padding(.horizontal, 20)
+                        } else { ShelfView(shelf: shelf, stacked: isArtist && n == 0, after: min(9, n * 4)).environment(\.arrived, arrived) }
                     }
                     if let about = page.about { aboutText(about) }
                 } else { Waiting(problem: problem, shape: .rows) { attempt += 1 } }
@@ -569,7 +579,7 @@ struct MusicPageView: View {
         .task(id: attempt) {
             guard page == nil else { return }
             problem = nil
-            do { let new = try await load(); withAnimation(Motion.fade) { page = new } } catch { if !Task.isCancelled { problem = error.problem } }
+            do { let new = try await load(); withAnimation(Motion.fade) { arrived = Date(); page = new } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 
@@ -608,8 +618,8 @@ struct MusicPageView: View {
 
     private func menu(_ page: MusicPage) -> some View {
         Menu {
-            Button { Player.shared.playNext(page.songs) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            Button { Player.shared.addToQueue(page.songs) } label: { Label("Add to queue", systemImage: "text.append") }
+            Button { Put.next(page.songs) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button { Put.last(page.songs) } label: { Label("Add to queue", systemImage: "text.append") }
             Button { library.filing = .init(tunes: page.songs) } label: { Label("Add to playlist…", systemImage: "music.note.list") }
             Menu { KeepButtons(tunes: page.songs, folder: folder) } label: { Label("Download all", systemImage: "arrow.down.circle") }
             if let radio = page.radio {
@@ -645,6 +655,7 @@ struct SearchView: View {
     @State private var page: MusicPage?
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
+    @State private var arrived: Date?
     @FocusState private var typing: Bool
 
     private static let filters = [("all", "All"), ("songs", "Songs"), ("artists", "Artists"), ("albums", "Albums"), ("videos", "Videos"), ("playlists", "Playlists"), ("soundcloud", "SoundCloud"), ("stations", "Radio stations")]
@@ -678,7 +689,7 @@ struct SearchView: View {
                 page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
                 return
             }
-            do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { page = new } } catch { if !Task.isCancelled { problem = error.problem } }
+            do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { arrived = Date(); page = new } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 
@@ -747,8 +758,8 @@ struct SearchView: View {
             }
             ForEach(page.shelves) { shelf in
                 if shelf.title.isEmpty {
-                    LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: page.title == nil ? [] : shelf.items) } }.padding(.horizontal, 20)
-                } else { ShelfView(shelf: shelf, stacked: true, together: false) }
+                    LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: page.title == nil ? [] : shelf.items).cascades($0, in: shelf.items, arrived) } }.padding(.horizontal, 20)
+                } else { ShelfView(shelf: shelf, stacked: true, together: false).environment(\.arrived, arrived) }
             }
         } else { Waiting(problem: problem, shape: .rows) { attempt += 1 } }
     }

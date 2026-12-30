@@ -10,6 +10,10 @@ final class CardState: ObservableObject {
     @Published var isHere = false
     /// It covers the screen, or is getting there.
     @Published var isUp = false
+    /// Nothing behind it can be seen, so nothing there has to be drawn.
+    @Published var covers = false
+    /// Counts likes, for the jump of the heart.
+    @Published var hearts = 0
     private let spots = NSHashTable<UIView>.weakObjects()
 
     fileprivate func add(_ view: UIView) { spots.add(view) }
@@ -17,6 +21,12 @@ final class CardState: ObservableObject {
     var place: CGRect? {
         spots.allObjects.first { $0.window != nil && $0.bounds.width > 60 }.map { $0.convert($0.bounds, to: nil) }
     }
+}
+
+/// What's behind the open player isn't drawn while nobody can see it. On its own, so that nothing else is worked out again.
+struct HiddenBehindPlayer: ViewModifier {
+    @ObservedObject private var card = CardState.shared
+    func body(content: Content) -> some View { content.opacity(card.covers ? 0 : 1) }
 }
 
 /// Marks the small player, so that the big one can grow out of it.
@@ -101,6 +111,10 @@ struct PlayerCard: View {
     @State private var down: CGFloat = 0
     @State private var aside: CGFloat = 0
     @GestureState private var isTouched = false
+    /// The cover was thrown out by hand.
+    @State private var isThrown = false
+    @AppStorage("vinyl") private var vinyl = false
+    @AppStorage("always-120") private var always = true
 
     var body: some View {
         GeometryReader { room in
@@ -119,9 +133,16 @@ struct PlayerCard: View {
         .foregroundStyle(.white)
         .sheet(isPresented: $equalizer) { EqualizerView() }
         .onChange(of: player.tune) { if let new = $0 { last = new } }
+        .task(id: isResting && down <= 0) {
+            guard isResting, down <= 0 else { return card.covers = false }
+            // When it was pulled and let go, it's still on its way back up.
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if !Task.isCancelled { card.covers = true }
+        }
+        .onChange(of: card.isHere && always) { Frames.shared.hold("player", $0) }
         .task(id: player.tune?.id) { await prepare() }
         // The next cover is there before it's needed.
-        .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune { _ = await Covers.load(next, 360) } }
+        .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
     }
 
     // MARK: Drawing
@@ -135,22 +156,26 @@ struct PlayerCard: View {
         return ZStack(alignment: .topLeading) {
             Color.black.opacity(up ? 0.55 * (1 - part) : 0).frame(width: size.width, height: size.height).allowsHitTesting(up)
             ZStack(alignment: .topLeading) {
-                backdrop(tune).frame(width: size.width, height: size.height)
+                backdrop(tune, plan).frame(width: size.width, height: size.height)
                     .opacity(up ? 1 : 0).animation(up ? .easeOut(duration: 0.2) : .easeIn(duration: 0.34), value: up)
-                MiniFace(tune: tune, showsCover: false).frame(width: max(home.width, 1), height: max(home.height, 1))
-                    .opacity(up ? 0 : 1).animation(up ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.18), value: up)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                if !card.covers {
+                    MiniFace(tune: tune, showsCover: false).frame(width: max(home.width, 1), height: max(home.height, 1))
+                        .opacity(up ? 0 : 1).animation(up ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.18), value: up)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
                 NowPlayingFace(plan: plan, tune: tune, quiet: $quiet, equalizer: $equalizer)
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .offset(x: up || still ? 0 : (home.width - size.width) / 2)
                     .opacity(up ? 1 : 0).animation(up ? .easeOut(duration: 0.28).delay(0.08) : .easeOut(duration: 0.16), value: up)
                 cover(tune, plan)
+                HeartsLayer().frame(width: size.width, height: size.height).allowsHitTesting(false).accessibilityHidden(true)
             }
             .frame(width: max(rect.width, 1), height: max(rect.height, 1), alignment: .topLeading)
-            .background { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.black.opacity(0.74)).background(.ultraThinMaterial) }
+            // Glass while it's small. Behind the whole screen nobody would see it, but it would cost as much.
+            .background { if !card.covers { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.black.opacity(0.74)).background(.ultraThinMaterial) } }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .background { if !up { RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.black.opacity(0.4)).shadow(color: .black.opacity(0.5), radius: 16, y: 7) } }
             .scaleEffect(up ? 1 - part * 0.12 : 1, anchor: .top)
-            .shadow(color: .black.opacity(isResting && down <= 0 ? 0 : 0.45), radius: 24, y: 6)
             .offset(x: rect.minX, y: rect.minY)
             .opacity(up || !still ? 1 : 0)
             .gesture(drag(plan))
@@ -159,10 +184,12 @@ struct PlayerCard: View {
         }
     }
 
-    private func backdrop(_ tune: Tune) -> some View {
-        ZStack {
+    private func backdrop(_ tune: Tune, _ plan: CardPlan) -> some View {
+        // New colours spread from where the cover is.
+        let source = UnitPoint(x: plan.cover.midX / max(1, plan.size.width), y: plan.cover.midY / max(1, plan.size.height))
+        return ZStack {
             Theme.ink
-            CoverGlow(tune: tune)
+            CoverGlow(tune: tune, source: source, dances: card.isUp)
             LinearGradient(colors: [.black.opacity(0.10), .black.opacity(0.52)], startPoint: .top, endPoint: .bottom)
         }
     }
@@ -171,9 +198,8 @@ struct PlayerCard: View {
     private func cover(_ tune: Tune, _ plan: CardPlan) -> some View {
         let up = card.isUp, big = up && card.side == .cover, hides = up && player.showsVideo
         let small = MiniFace.coverSize, rect = up ? plan.cover : CGRect(x: MiniFace.inset, y: (home.height - small) / 2, width: small, height: small)
-        return SongCover(tune: tune, radius: big ? 14 : up ? 9 : MiniFace.coverRadius)
+        return CoverStage(tune: tune, place: player.index, isBig: big && !hides, isPlaying: player.isPlaying, isRecord: vinyl && up, cuts: isThrown, twice: { like(tune, $0, $1, plan) }, held: { vinyl.toggle() })
             .frame(width: rect.width, height: rect.height)
-            .shadow(color: .black.opacity(big ? (player.isPlaying ? 0.5 : 0.28) : 0), radius: big ? 30 : 4, y: big ? 18 : 2)
             .scaleEffect(big && !player.isPlaying ? 0.78 : 1)
             .animation(Motion.cover, value: player.isPlaying)
             .rotationEffect(.degrees(Double(aside / 70)))
@@ -183,11 +209,21 @@ struct PlayerCard: View {
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 
+    /// Two taps on the cover: a heart springs up and flies to its place.
+    private func like(_ tune: Tune, _ place: CGPoint, _ colors: [UIColor], _ plan: CardPlan) {
+        let store = MusicStore.shared
+        if !store.likes(tune) { store.toggleLike(tune) }
+        Feel.success()
+        let heart = CGPoint(x: plan.names.maxX - 70, y: plan.names.midY)
+        Hearts.burst(at: place, to: heart, colors: colors) { card.hearts += 1; Feel.land() }
+    }
+
     // MARK: Moving
 
     /// The colours of the song, and the first time everything else, before somebody opens the player.
     private func prepare() async {
         guard let tune = player.tune else { return }
+        Liquid.start()
         await LivingCoverView.prepare(await Covers.load(tune, 48))
         guard !wasWarmed else { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
@@ -213,11 +249,20 @@ struct PlayerCard: View {
                 guard mine == round else { return }
                 withAnimation(Motion.card) { card.isUp = true }
             }
+            Frames.shared.move(1.5)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { if mine == round { isResting = true } }
+            // Nobody would find out by themselves.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                guard mine == round, !UserDefaults.standard.bool(forKey: "cover-hint") else { return }
+                UserDefaults.standard.set(true, forKey: "cover-hint")
+                player.say("Tap the cover twice to like it. Hold it, and it turns into a record.")
+            }
         } else {
             guard card.isHere else { return }
             home = spot
             isResting = false
+            card.covers = false
+            Frames.shared.move(1.2)
             withAnimation(Motion.card) { card.isUp = false; down = 0; aside = 0 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) { if mine == round { card.isHere = false } }
         }
@@ -229,6 +274,8 @@ struct PlayerCard: View {
             .onChanged { drag in
                 let way = drag.translation, from = drag.startLocation
                 if pull == .none {
+                    // A finger on the record turns it.
+                    if vinyl, card.side == .cover, !player.showsVideo, hypot(from.x - plan.cover.midX, from.y - plan.cover.midY) < plan.cover.width / 2 { return pull = .ignored }
                     if abs(way.height) > abs(way.width) {
                         // Lyrics and the queue scroll by themselves.
                         pull = way.height > 0 && (card.side == .cover || !plan.stage.contains(from)) ? .down : .ignored
@@ -268,6 +315,8 @@ struct PlayerCard: View {
         let far = plan.size.width
         withAnimation(.easeIn(duration: 0.17)) { aside = way * far }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
+            isThrown = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { isThrown = false }
             if way < 0 { player.next() } else { player.stepBack() }
             aside = -way * far
             withAnimation(Motion.swap) { aside = 0 }

@@ -46,6 +46,7 @@ struct MusicSettings: View {
                     Button { dismiss(); library.music.append(.taste) } label: { HStack { Text("Your taste"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()) }.buttonStyle(.plain)
                     NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
                 }
+                FrameSettings()
                 Section {
                     Picker("Keep played songs", selection: $room) { Text("200 MB").tag(200); Text("500 MB").tag(500); Text("1 GB").tag(1000); Text("2 GB").tag(2000); Text("5 GB").tag(5000) }
                     Button { SongCache.clear(); used = 0 } label: { HStack { Text("Clear them now"); Spacer(); if let used { Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(.secondary) } } }

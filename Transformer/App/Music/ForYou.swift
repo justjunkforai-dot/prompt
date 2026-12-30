@@ -271,6 +271,7 @@ struct ForYouView: View {
     @ObservedObject private var fresh = Fresh.shared
     @ObservedObject private var mine = ForYou.shared
     @State private var picking = false
+    @Environment(\.arrived) private var arrived
 
     var body: some View {
         Group {
@@ -290,7 +291,7 @@ struct ForYouView: View {
                         }
                         .padding(.horizontal, 20)
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 14) { ForEach(cards) { MixCard(mix: $0).recedes() } }.snapTargets().padding(.horizontal, 20)
+                            LazyHStack(alignment: .top, spacing: 14) { ForEach(cards) { card in MixCard(mix: card).cascades(cards.prefix(4).firstIndex { $0.id == card.id } ?? 99, arrived, rise: 22).recedes() } }.snapTargets().padding(.horizontal, 20)
                         }
                         .snaps()
                     }
@@ -300,8 +301,8 @@ struct ForYouView: View {
                     VStack(spacing: 12) { Text("Your mixes couldn't be made. " + problem).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center); Button("Try again") { Task { await mine.refresh() } }.buttonStyle(GlassButton()) }
                         .frame(maxWidth: .infinity).padding(20).pane(20).padding(.horizontal, 20)
                 }
-                if !mine.page.quick.isEmpty { ShelfView(shelf: Shelf(title: "Quick picks", items: mine.page.quick)) }
-                ForEach(mine.page.because) { ShelfView(shelf: Shelf(title: $0.title, items: $0.tunes)) }
+                if !mine.page.quick.isEmpty { ShelfView(shelf: Shelf(title: "Quick picks", items: mine.page.quick), after: 3) }
+                ForEach(mine.page.because) { ShelfView(shelf: Shelf(title: $0.title, items: $0.tunes), after: 6) }
             } else { welcome }
         }
         .task { await mine.refresh() }
@@ -337,7 +338,7 @@ struct MixCard: View {
         .contextMenu {
             if !mix.isReleases {
                 Button { Player.shared.play(mix.tunes) } label: { Label("Play", systemImage: "play") }
-                Button { Player.shared.addToQueue(mix.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+                Button { Put.last(mix.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
             }
         }
     }
@@ -349,6 +350,7 @@ struct MixView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var fresh = Fresh.shared
     @State private var isGone = false
+    @State private var arrived = Date()
 
     var body: some View {
         if let mix = mine.mix(id) {
@@ -368,9 +370,9 @@ struct MixView: View {
                 }
                 .padding(.horizontal, 24).padding(.top, 8)
                 if mix.isReleases {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(mix.tunes) { TuneCard(tune: $0) } }.padding(20)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(mix.tunes) { TuneCard(tune: $0).cascades($0, in: mix.tunes, arrived, after: 1) } }.padding(20)
                 } else {
-                    LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes) } }.padding(.horizontal, 20).padding(.vertical, 16)
+                    LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes).cascades($0, in: mix.tunes, arrived, after: 1) } }.padding(.horizontal, 20).padding(.vertical, 16)
                 }
             }
             .namedPage(mix.title, $isGone, after: 210).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))

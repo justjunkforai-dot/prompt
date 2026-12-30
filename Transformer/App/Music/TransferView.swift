@@ -156,7 +156,7 @@ private struct Streams: View {
         GeometryReader { room in
             let spots = Self.spots(room.size)
             ZStack {
-                TimelineView(.animation(minimumInterval: 1 / 60, paused: calm)) { now in
+                TimelineView(.animation(paused: calm)) { now in
                     Canvas { canvas, _ in Self.draw(&canvas, spots, at: now.date.timeIntervalSinceReferenceDate * (isBusy ? 1.9 : 1)) }
                 }
                 tile("music.note", 56).position(spots.first)

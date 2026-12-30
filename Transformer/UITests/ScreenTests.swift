@@ -4,6 +4,12 @@ import XCTest
 final class ScreenTests: XCTestCase {
     private let app = XCUIApplication()
 
+    /// Written down next to the measured frame times.
+    private func step(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
+        try? Data(name.utf8).write(to: URL(fileURLWithPath: folder).appendingPathComponent("step"))
+    }
+
     private func snap(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("screens")
@@ -321,25 +327,71 @@ extension ScreenTests {
         app.buttons["library-On this iPhone"].tap()
         XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
         film("motion")
+        step("start a song")
         app.buttons["tune-Harbour"].tap()
         let mini = app.buttons["mini-player"]
         XCTAssert(mini.waitForExistence(timeout: 20))
         sleep(1)
         snap("70-mini")
+        // Into the queue: the cover flies into the small player.
+        step("fly to the queue")
+        app.buttons["More about Night Train"].tap()
+        XCTAssert(app.buttons["Add to queue"].waitForExistence(timeout: 10))
+        app.buttons["Add to queue"].tap()
+        usleep(250_000)
+        snap("70b-flying")
+        sleep(2)
+        step("open the player")
         mini.tap()
         XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
         sleep(2)
         snap("71-player")
+        let cover = app.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.32)), middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.345))
+        step("ripple")
+        cover.tap()
+        usleep(150_000)
+        snap("71b-ripple")
+        sleep(1)
+        step("hearts")
+        cover.doubleTap()
+        usleep(120_000)
+        snap("71c-hearts")
+        sleep(2)
+        XCTAssertEqual(app.buttons["like"].label, "Remove from liked", "two taps on the cover like the song")
         app.buttons["now-toggle"].tap()
         sleep(1)
         snap("72-paused")
         app.buttons["now-toggle"].tap()
         sleep(1)
-        app.buttons["Next song"].firstMatch.tap()
+        step("next song")
+        app.buttons["now-next"].tap()
+        usleep(200_000)
+        snap("73-melting")
         sleep(3)
-        snap("73-next-song")
-        app.buttons["Previous song"].firstMatch.tap()
+        snap("73b-next-song")
+        // Held, the cover turns into a record, and a finger turns the record.
+        step("record")
+        cover.press(forDuration: 0.8)
+        sleep(3)
+        snap("73c-record")
+        step("scratch")
+        let position = app.descendants(matching: .any)["position"].firstMatch, before = position.value as? String ?? ""
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.345)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.46)), withVelocity: 300, thenHoldForDuration: 0.3)
         sleep(1)
+        print("CHECKED scratching: \(before) -> \(position.value as? String ?? "")")
+        XCTAssert(app.buttons["now-toggle"].isHittable, "turning the record shouldn't close the player")
+        middle.press(forDuration: 0.8)
+        sleep(2)
+        // The bar grows into the song's own waveform under the finger.
+        step("scrub")
+        position.press(forDuration: 0.8)
+        let from = position.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)), to = position.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        from.press(forDuration: 0.4, thenDragTo: to, withVelocity: 200, thenHoldForDuration: 0.8)
+        sleep(1)
+        step("previous song")
+        app.buttons["now-previous"].tap()
+        sleep(1)
+        step("lyrics")
         app.buttons["now-lyrics"].tap()
         sleep(3)
         snap("74-lyrics")
@@ -358,17 +410,20 @@ extension ScreenTests {
             if queue.exists, queue.frame.maxY < height { queue.tap() }
             usleep(700_000)
         }
+        step("queue")
         sleep(2)
         snap("76-queue")
         app.buttons["now-queue"].tap()
         sleep(1)
         // Pulled down slowly, held, and let go.
+        step("pull down")
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
         top.press(forDuration: 0.05, thenDragTo: low, withVelocity: 500, thenHoldForDuration: 0.6)
         XCTAssert(app.tabBars.buttons["Files"].waitForExistence(timeout: 10), "pulling should close the player")
         sleep(1)
         snap("77-closed")
         film(nil)
+        step("-")
         // Pulled only a little, it springs back.
         mini.tap()
         XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
