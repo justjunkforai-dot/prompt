@@ -59,7 +59,6 @@ jobs:
         with: { pattern: native-*, merge-multiple: true, path: TransformerAndroid }
       - run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
-          Transformer/scripts/get-downloader.sh
           TransformerAndroid/scripts/prepare-python.sh
       # The key that makes a new version install over the old one. It's a secret of the repository; without it the app gets a throwaway key.
       - name: The key
