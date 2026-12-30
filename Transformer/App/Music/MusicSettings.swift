@@ -1,0 +1,136 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MusicSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var library: Library
+    @ObservedObject private var equalizer = Equalizer.shared
+    @AppStorage("sound-quality") private var quality = SoundQuality.original.rawValue
+    @AppStorage("autoplay") private var autoplay = true
+    @AppStorage("song-cache") private var room = 1000
+    @State private var used: Int?
+    @State private var backup: URL?
+    @State private var restoring = false
+    @State private var signingIn = false
+    @State private var updating = false
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(SoundQuality.allCases) { choice in
+                        Button { quality = choice.rawValue } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) { Text(choice.name); Text(choice.about).font(.footnote).foregroundStyle(.secondary) }
+                                Spacer(minLength: 8)
+                                if quality == choice.rawValue { Image(systemName: "checkmark").fontWeight(.semibold) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("quality-" + choice.rawValue)
+                    }
+                } header: { Text("Sound quality") } footer: { Text("Nothing is ever compressed again on the way. The player shows the format you're hearing.") }
+                Section("Playing") {
+                    Toggle("Autoplay similar songs", isOn: $autoplay)
+                    NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
+                }
+                Section {
+                    Picker("Keep played songs", selection: $room) { Text("200 MB").tag(200); Text("500 MB").tag(500); Text("1 GB").tag(1000); Text("2 GB").tag(2000); Text("5 GB").tag(5000) }
+                    Button { SongCache.clear(); used = 0 } label: { HStack { Text("Clear them now"); Spacer(); if let used { Text(ByteCountFormatter.string(fromByteCount: Int64(used), countStyle: .file)).foregroundStyle(.secondary) } } }
+                } header: { Text("Storage") } footer: { Text("Songs you've played start at once and use no data the next time. Downloads aren't affected.") }
+                Section {
+                    if let backup { ShareLink(item: backup) { Label("Save or send the backup", systemImage: "square.and.arrow.up") } } else {
+                        Button { do { backup = try MusicStore.shared.backup() } catch { message = error.localizedDescription } } label: { Label("Make a backup", systemImage: "externaldrive") }
+                    }
+                    Button { restoring = true } label: { Label("Restore a backup", systemImage: "arrow.counterclockwise") }
+                } header: { Text("Likes, playlists and history") }
+                Section {
+                    Button { signingIn = true } label: { Label("Sign in to YouTube", systemImage: "person.crop.circle") }
+                    Button { update() } label: { HStack { Label("Update the music engine", systemImage: "arrow.triangle.2.circlepath"); Spacer(); if updating { ProgressView() } } }.disabled(updating)
+                } header: { Text("When songs stop playing") } footer: { Text("Sites change now and then. Update the engine first; it's the same one the downloader uses. Sign in only if YouTube asks whether you're human.") }
+            }
+            .scrollContentBackground(.hidden).background(Backdrop())
+            .navigationTitle("Music settings").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task { used = await Task.detached { SongCache.size }.value }
+            .fileImporter(isPresented: $restoring, allowedContentTypes: [.json]) { result in
+                do { try MusicStore.shared.restore(result.get()); message = "Your likes, playlists and history are back." } catch { message = error.localizedDescription }
+            }
+            .fullScreenCover(isPresented: $signingIn) { BrowserView(start: Music.signInPage) { _, _, _ in signingIn = false } }
+            .alert("Music", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK", role: .cancel) {} } message: { Text(message ?? "") }
+        }
+    }
+
+    private func update() {
+        updating = true
+        Task {
+            defer { updating = false }
+            do { message = try await Downloader.update() } catch { message = error.localizedDescription }
+        }
+    }
+}
+
+struct EqualizerView: View {
+    var isSheet = true
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var equalizer = Equalizer.shared
+
+    var body: some View {
+        if isSheet {
+            NavigationStack { content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }.presentationDetents([.medium, .large])
+        } else { content }
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Toggle(isOn: $equalizer.isOn) {
+                    VStack(alignment: .leading, spacing: 3) { Text("Equalizer").font(.body.weight(.medium)); Text("Off plays the sound exactly as it is.").font(.footnote).foregroundStyle(.secondary) }
+                }
+                .tint(Color(white: 0.55)).padding(16).pane(18).accessibilityIdentifier("equalizer")
+                HStack(spacing: 6) {
+                    ForEach(Equalizer.names.indices, id: \.self) { n in BandSlider(name: Equalizer.names[n], value: $equalizer.bands[n]) }
+                }
+                .frame(height: 210).padding(16).pane(18)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+                    ForEach(Equalizer.presets, id: \.name) { preset in
+                        Button { equalizer.bands = preset.bands; equalizer.isOn = true } label: {
+                            Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(equalizer.preset == preset.name ? .black : .white)
+                                .background { if equalizer.preset == preset.name { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.silver) } }
+                        }
+                        .buttonStyle(TileButton())
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(Backdrop()).navigationTitle("Equalizer").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct BandSlider: View {
+    let name: String
+    @Binding var value: Float
+    private let reach: Float = 12
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(value == 0 ? "0" : String(format: "%+.0f", value)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            GeometryReader { room in
+                let middle = room.size.height / 2, y = middle - CGFloat(value / reach) * middle
+                ZStack(alignment: .top) {
+                    Capsule().fill(.white.opacity(0.12)).frame(width: 5).frame(maxWidth: .infinity)
+                    Capsule().fill(.white.opacity(0.7)).frame(width: 5, height: abs(middle - y)).frame(maxWidth: .infinity).offset(y: min(y, middle))
+                    Circle().fill(Theme.silver).frame(width: 20, height: 20).frame(maxWidth: .infinity).offset(y: y - 10)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in value = min(reach, max(-reach, Float((middle - drag.location.y) / middle) * reach)).rounded() })
+            }
+            Text(name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .accessibilityElement().accessibilityLabel("\(name) hertz").accessibilityValue("\(Int(value)) decibels")
+        .accessibilityAdjustableAction { value = min(reach, max(-reach, value + ($0 == .increment ? 1 : -1))) }
+    }
+}

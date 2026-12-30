@@ -167,6 +167,123 @@ final class ScreenTests: XCTestCase {
     }
 }
 
+extension ScreenTests {
+    /// The user's own songs: works without the internet.
+    func testMusic() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-samples"]
+        app.launch()
+        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Music"].tap()
+        XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("30-library")
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20), "songs from the Files tab should be listed")
+        app.buttons["tune-Harbour"].tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        sleep(2)
+        snap("31-own-songs")
+        app.buttons["mini-player"].tap()
+        XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("32-now-playing")
+        app.buttons["like"].tap()
+        app.buttons["now-queue"].tap()
+        sleep(1)
+        snap("33-queue")
+        app.buttons["now-more"].tap()
+        XCTAssert(app.buttons["Equalizer"].waitForExistence(timeout: 10))
+        snap("34-song-menu")
+        app.buttons["Equalizer"].tap()
+        XCTAssert(app.switches["equalizer"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Rock"].tap()
+        sleep(1)
+        snap("35-equalizer")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["now-more"].tap()
+        XCTAssert(app.buttons["Add to playlist…"].waitForExistence(timeout: 10))
+        app.buttons["Add to playlist…"].tap()
+        XCTAssert(app.buttons["New playlist"].waitForExistence(timeout: 10))
+        app.buttons["New playlist"].tap()
+        XCTAssert(app.alerts.textFields.firstMatch.waitForExistence(timeout: 10))
+        app.alerts.textFields.firstMatch.typeText("Evening")
+        app.alerts.buttons["Create"].tap()
+        sleep(2)
+        app.swipeDown(velocity: .fast)
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let list = app.buttons["playlist-Evening"]
+        XCTAssert(list.waitForExistence(timeout: 10), "the new playlist should be in the library")
+        list.tap()
+        XCTAssert(app.buttons["play-all"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("36-playlist")
+        app.tabBars.buttons["Files"].tap()
+        XCTAssert(app.buttons["Songs"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["mini-player"].exists, "the music goes on in the Files tab")
+        snap("37-files-with-player")
+    }
+
+    /// The real services. When one of them is down or turns this computer away, that's not the app's fault.
+    func testMusicFromTheInternet() throws {
+        continueAfterFailure = true
+        app.launchArguments = ["-empty"]
+        app.launch()
+        app.tabBars.buttons["Music"].tap()
+        guard app.staticTexts["Charts"].waitForExistence(timeout: 90) || app.buttons["See all"].firstMatch.exists else { snap("40-home"); throw XCTSkip("the front page didn't come") }
+        sleep(6)
+        snap("40-home")
+        app.buttons["music-search"].tap()
+        let field = app.textFields["music-field"]
+        XCTAssert(field.waitForExistence(timeout: 10))
+        sleep(1)
+        field.tap()
+        field.typeText("daft pu")
+        sleep(4)
+        snap("41-suggestions")
+        field.typeText("nk\n")
+        guard app.staticTexts["Songs"].waitForExistence(timeout: 60) else { snap("42-results"); throw XCTSkip("no search results") }
+        sleep(4)
+        snap("42-results")
+        let artist = app.buttons.matching(NSPredicate(format: "identifier IN {'tune-Daft Punk', 'card-Daft Punk'}")).firstMatch
+        if artist.waitForExistence(timeout: 5) {
+            artist.tap()
+            _ = app.buttons["play-all"].waitForExistence(timeout: 60)
+            sleep(5)
+            snap("43-artist")
+            app.swipeUp()
+            sleep(2)
+            let album = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'card-'")).firstMatch
+            if album.exists, album.isHittable {
+                album.tap()
+                _ = app.buttons["play-all"].waitForExistence(timeout: 60)
+                sleep(4)
+                snap("44-album")
+                app.navigationBars.buttons.element(boundBy: 0).tap()
+            }
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        app.buttons["filter-soundcloud"].tap()
+        let song = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tune-'")).firstMatch
+        guard song.waitForExistence(timeout: 60) else { throw XCTSkip("SoundCloud didn't answer") }
+        sleep(3)
+        snap("45-soundcloud")
+        song.tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        app.buttons["mini-player"].tap()
+        let plays = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'kbps' OR label CONTAINS 'lossless'")).firstMatch.waitForExistence(timeout: 60)
+        sleep(3)
+        snap("46-streaming")
+        if !plays { throw XCTSkip("SoundCloud didn't let this computer play") }
+        app.buttons["now-lyrics"].tap()
+        sleep(6)
+        snap("47-lyrics")
+    }
+}
+
 private extension XCUIElement {
     func waitToVanish(timeout: TimeInterval) -> Bool {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: self)

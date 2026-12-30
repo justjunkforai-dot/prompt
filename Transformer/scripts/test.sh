@@ -8,7 +8,7 @@ case "${PART:-}" in engine) ALL=TransformerTests ;; screens) ALL=TransformerUITe
 ONLY=()
 NAMES=$(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}")
 for name in $NAMES; do
-  if grep -q "func $name(" UITests/*.swift; then target=TransformerUITests/ScreenTests; else target=TransformerTests/ConversionTests; fi
+  if grep -q "func $name(" UITests/*.swift; then target=TransformerUITests/ScreenTests; else target=TransformerTests/$(basename "$(grep -l "func $name(" Tests/*.swift | head -1)" .swift); fi
   if [ -z "$ALL" ] || [ "$ALL" = "${target%/*}" ]; then ONLY+=("-only-testing:$target/$name"); fi
 done
 if [ -n "$NAMES" ] && [ ${#ONLY[@]} -eq 0 ]; then echo "None of the named tests are in this part."; exit 0; fi

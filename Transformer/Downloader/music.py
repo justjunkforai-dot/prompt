@@ -495,7 +495,9 @@ def link(arg):
     info, found = listed(arg, url, LONGEST)
     items = filled(arg, [i for i in (flat(e, page=url) for e in found) if i])
     for i in items:
-        i.setdefault('artist', info.get('uploader') or info.get('artist') or info.get('creator') or site)
+        i.setdefault('artist', next((w for w in (info.get('artist'), info.get('creator'), info.get('uploader')) if w and '@' not in w), site))
+        if '@' in i['artist']:  # some sites give the uploader's address as the name
+            i['artist'] = site
         if not i.get('art') and grab.picture_of(info):
             i['art'] = grab.picture_of(info)
     items = [tidy(i) for i in items]
@@ -705,7 +707,7 @@ def facts(item, info):
 
 def prepare(arg):
     """Gets a song ready to play. arg: item, quality, folder (for what can't be played from its address),
-    whole (fetch it even if it could be)."""
+    whole (fetch it even if it could be), tap (the equalizer is on, which can't reach into HLS streams)."""
     item = arg['item']
     if item['source'] == 'radio':
         return {'url': item['url'], 'headers': {}, 'live': True, 'item': item, 'format': (item.get('detail') or '').rsplit(' · ', 1)[-1]}
@@ -714,7 +716,8 @@ def prepare(arg):
     info, who = extract(arg, item)
     f = choose(info, arg.get('quality') or 'original')
     result = {'item': facts(item, info), 'format': label(f), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
-    if info.get('is_live') or streamable(f) and not arg.get('whole'):
+    whole = arg.get('whole') or arg.get('tap') and str(f.get('protocol')).startswith('m3u8')
+    if info.get('is_live') or streamable(f) and not whole:
         headers = {k: v for k, v in (f.get('http_headers') or {}).items() if k.lower() in ('user-agent', 'referer', 'origin')}
         return {**result, 'url': f['url'], 'headers': headers}
     path = fetch(who, info, f['format_id'], arg['folder'], 'song', Meter(1))
@@ -801,14 +804,17 @@ def watch(arg):
     apart, joined = best([f for f in direct if f.get('acodec') == 'none']), best([f for f in direct if f.get('acodec') != 'none'])
     headers = lambda f: {k: v for k, v in (f.get('http_headers') or {}).items() if k.lower() in ('user-agent', 'referer', 'origin')}
     result = {'item': facts(item, info), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
+    sharp = best(streams)  # the list of all its qualities lets the phone adapt; a single one would have its sound elsewhere
+    if sharp and grab.shape(sharp) >= min(limit, 720) and grab.shape(sharp) >= grab.shape(joined or {}):
+        return {**result, 'url': sharp.get('manifest_url') or sharp['url'], 'headers': headers(sharp), 'format': 'up to %dp' % grab.shape(sharp)}
     if apart and sound and grab.shape(apart) > (grab.shape(joined) if joined else 0):
-        return {**result, 'url': apart['url'], 'sound': sound['url'], 'headers': headers(apart), 'format': '%dp' % grab.shape(apart)}
-    if joined and grab.shape(joined) >= (grab.shape(best(streams)) if streams else 0):
+        spare = joined or sharp  # in case the two can't be put together
+        return tidy({**result, 'url': apart['url'], 'sound': sound['url'], 'headers': headers(apart), 'format': '%dp' % grab.shape(apart),
+                     'spare': spare and (spare.get('manifest_url') if spare is sharp else None) or spare and spare['url']})
+    if joined and grab.shape(joined) >= grab.shape(sharp or {}):
         return {**result, 'url': joined['url'], 'headers': headers(joined), 'format': '%dp' % grab.shape(joined)}
     if streams:
-        # The list of all qualities lets the phone adapt; a single one would have its sound elsewhere.
-        f = best(streams)
-        return {**result, 'url': f.get('manifest_url') or f['url'], 'headers': headers(f), 'format': 'up to %dp' % grab.shape(f)}
+        return {**result, 'url': sharp.get('manifest_url') or sharp['url'], 'headers': headers(sharp), 'format': 'up to %dp' % grab.shape(sharp)}
     if joined:
         return {**result, 'url': joined['url'], 'headers': headers(joined), 'format': '%dp' % grab.shape(joined)}
     raise Problem('This has no video that can be played here. You can still download it as MP4.')

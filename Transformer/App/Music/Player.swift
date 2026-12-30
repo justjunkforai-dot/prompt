@@ -1,0 +1,767 @@
+import AVFoundation
+import Combine
+import MediaPlayer
+import SwiftUI
+
+/// Plays the queue: in the app, on the lock screen, and in the background.
+@MainActor
+final class Player: NSObject, ObservableObject {
+    static let shared = Player()
+
+    struct Entry: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var tune: Tune
+        /// Added by autoplay, not by the user.
+        var automatic = false
+    }
+    enum Repeat: String, Codable { case off, all, one }
+    enum Sleep: Equatable { case at(Date), endOfSong }
+
+    /// The moving parts, kept apart so that only the scrubber redraws twice a second.
+    final class Clock: ObservableObject {
+        @Published var time = 0.0
+        @Published var length = 0.0
+    }
+
+    @Published private(set) var queue: [Entry] = []
+    @Published private(set) var index = 0
+    /// What the user wants; while loading nothing may be heard yet.
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var format = ""
+    @Published private(set) var isLive = false
+    @Published private(set) var isShuffled = false
+    @Published private(set) var showsVideo = false
+    @Published private(set) var sleep: Sleep?
+    @Published var repeats = Repeat.off { didSet { queueChanged() } }
+    @Published var speed: Float = 1 { didSet { if isPlaying, !isLoading { engine.rate = speed }; engine.defaultRate = speed; tellSystem() } }
+    /// The big player.
+    @Published var isOpen = false
+    /// Something to read in passing, like a song that was skipped.
+    @Published var notice: String?
+    /// Something that needs an answer.
+    @Published var problem: Downloader.Problem?
+    let clock = Clock()
+
+    let engine = AVQueuePlayer()
+    private let store = MusicStore.shared
+    private var item: AVPlayerItem?
+    private var loading: Task<Void, Never>?
+    private var ahead: (entry: UUID, task: Task<Music.Ready, Error>)?
+    private var upcoming: (entry: UUID, item: AVPlayerItem, ready: Music.Ready)?
+    private var extending: Task<Void, Never>?
+    private var watching: Set<AnyCancellable> = []
+    private var itemWatching: Set<AnyCancellable> = []
+    private var unshuffled: [UUID] = []
+    private var fetchedWhole: Set<UUID> = []
+    private var failures = 0
+    private var resumeAfterCall = false
+    private var sleeping: Task<Void, Never>?
+    private var noticing: Task<Void, Never>?
+    private var saving: Task<Void, Never>?
+    private var startTime = 0.0
+    private var seeking = false
+    private var artwork: (id: String, art: MPMediaItemArtwork)?
+    private var background = UIBackgroundTaskIdentifier.invalid
+
+    var entry: Entry? { queue.indices.contains(index) ? queue[index] : nil }
+    var tune: Tune? { entry?.tune }
+    var comingUp: [Entry] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
+    var autoplays: Bool { UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true }
+
+    // MARK: Setting up
+
+    private override init() {
+        super.init()
+        engine.actionAtItemEnd = .pause
+        // Videos go on as sound when the phone is locked.
+        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+            Task { @MainActor in self?.tick(time.seconds) }
+        }
+        engine.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.statusChanged() }.store(in: &watching)
+        engine.publisher(for: \.currentItem).receive(on: DispatchQueue.main).sink { [weak self] item in self?.arrived(at: item) }.store(in: &watching)
+        let center = NotificationCenter.default
+        center.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in self?.ended(note.object as? AVPlayerItem) }.store(in: &watching)
+        center.publisher(for: .AVPlayerItemFailedToPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in
+            guard let self, let broken = note.object as? AVPlayerItem, broken === self.item else { return }
+            self.broke(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+        }.store(in: &watching)
+        center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak self] note in self?.interrupted(note) }.store(in: &watching)
+        center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] note in
+            // Headphones pulled out: nobody wants the speaker to go on.
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.pause() }
+        }.store(in: &watching)
+        center.publisher(for: UIApplication.didEnterBackgroundNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.save(); self?.store.save() }.store(in: &watching)
+        Equalizer.shared.changed = { [weak self] in self?.equalizerChanged() }
+        connectRemote()
+        bringBack()
+    }
+
+    // MARK: Starting something
+
+    func play(_ tunes: [Tune], at start: Int = 0, shuffled: Bool = false) {
+        let playable = tunes.enumerated().filter { $0.element.plays }
+        guard !playable.isEmpty else { return }
+        var entries = playable.map { Entry(tune: $0.element) }
+        var first = playable.firstIndex { $0.offset >= start } ?? 0
+        unshuffled = entries.map(\.id)
+        if shuffled { entries.shuffle(); first = 0 }
+        isShuffled = shuffled
+        queue = entries
+        failures = 0
+        load(first)
+    }
+
+    func toggle() { isPlaying ? pause() : resume() }
+
+    func resume() {
+        guard entry != nil else { return }
+        isPlaying = true
+        if item == nil {
+            if loading == nil || !isLoading { load(index, at: clock.time) }
+        } else if !isLoading {
+            activate()
+            engine.playImmediately(atRate: speed)
+        }
+        tellSystem()
+    }
+
+    func pause() {
+        guard isPlaying else { return }
+        isPlaying = false
+        engine.pause()
+        tellSystem()
+        saveSoon()
+    }
+
+    func next() {
+        failures = 0
+        if index + 1 < queue.count { load(index + 1) } else if repeats == .all, !queue.isEmpty { load(0) } else { seek(to: 0); pause() }
+    }
+
+    func previous() {
+        failures = 0
+        if clock.time > 3 || index == 0 { seek(to: 0) } else { load(index - 1) }
+    }
+
+    func jump(to entry: Entry) { if let i = queue.firstIndex(where: { $0.id == entry.id }) { failures = 0; load(i) } }
+
+    func seek(to time: Double) {
+        guard !isLive else { return }
+        let target = max(0, clock.length > 0 ? min(time, clock.length - 0.2) : time)
+        clock.time = target
+        guard item != nil else { startTime = target; return }
+        seeking = true
+        engine.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.seeking = false; self?.tellSystem() }
+        }
+    }
+
+    // MARK: The queue
+
+    func playNext(_ tunes: [Tune]) { insert(tunes, at: index + 1, word: "Plays next") }
+
+    func addToQueue(_ tunes: [Tune]) {
+        // What the user picks comes before what autoplay picked.
+        let place = queue.indices.first { $0 > index && queue[$0].automatic } ?? queue.count
+        insert(tunes, at: place, word: "Added to the queue")
+    }
+
+    private func insert(_ tunes: [Tune], at place: Int, word: String) {
+        let entries = tunes.filter(\.plays).map { Entry(tune: $0) }
+        guard !entries.isEmpty else { return }
+        if queue.isEmpty { return play(entries.map(\.tune)) }
+        queue.insert(contentsOf: entries, at: min(place, queue.count))
+        say(entries.count == 1 ? word : "\(word): \(entries.count) songs")
+        queueChanged()
+    }
+
+    /// Places count from the first song after the current one.
+    func move(_ from: IndexSet, to place: Int) {
+        var rest = comingUp
+        rest.move(fromOffsets: from, toOffset: place)
+        queue = Array(queue[...index]) + rest
+        queueChanged()
+    }
+    func remove(_ places: IndexSet) {
+        var rest = comingUp
+        rest.remove(atOffsets: places)
+        queue = Array(queue[...index]) + rest
+        queueChanged()
+    }
+    func clearComingUp() {
+        guard !queue.isEmpty else { return }
+        queue = Array(queue[...index])
+        queueChanged()
+    }
+
+    func toggleShuffle() {
+        guard let entry else { return }
+        if isShuffled {
+            let places = Dictionary(uniqueKeysWithValues: unshuffled.enumerated().map { ($1, $0) })
+            queue = queue.enumerated().sorted { (places[$0.element.id] ?? .max, $0.offset) < (places[$1.element.id] ?? .max, $1.offset) }.map(\.element)
+            index = queue.firstIndex { $0.id == entry.id } ?? 0
+        } else {
+            unshuffled = queue.map(\.id)
+            queue = [entry] + queue.filter { $0.id != entry.id }.shuffled()
+            index = 0
+        }
+        isShuffled.toggle()
+        queueChanged()
+    }
+
+    /// Endless music in the style of one song.
+    func startRadio(_ tune: Tune) {
+        if self.tune?.id == tune.id, let entry { queue = [entry]; index = 0; if !isPlaying { resume() } } else { play([tune]) }
+        isShuffled = false
+        say("Finding similar songs…")
+        extend(from: tune, asked: true)
+    }
+
+    /// Stops and empties everything.
+    func close() {
+        pause()
+        loading?.cancel(); ahead?.task.cancel(); extending?.cancel()
+        ahead = nil; upcoming = nil
+        engine.removeAllItems()
+        item = nil
+        isOpen = false; isLoading = false; showsVideo = false
+        queue = []; index = 0
+        clock.time = 0; clock.length = 0
+        setSleep(nil)
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        saveSoon()
+    }
+
+    private func queueChanged() {
+        saveSoon()
+        lookAhead()
+        extendIfNeeded()
+    }
+
+    /// The song after this one, if it's already known.
+    private var following: Entry? {
+        if repeats == .one { return nil }
+        if index + 1 < queue.count { return queue[index + 1] }
+        return repeats == .all && queue.count > 1 ? queue.first : nil
+    }
+
+    private func extendIfNeeded() {
+        guard autoplays, repeats == .off, let tune = queue.last?.tune, index >= queue.count - 2, !tune.isLive, self.tune != nil, tune.source != "file" || tune.artist != nil else { return }
+        extend(from: tune, asked: false)
+    }
+
+    private func extend(from tune: Tune, asked: Bool) {
+        if extending != nil, !asked { return }
+        extending?.cancel()
+        extending = Task {
+            defer { extending = nil }
+            do {
+                let more = try await Music.next(tune)
+                guard !Task.isCancelled, !queue.isEmpty else { return }
+                let have = Set(queue.map(\.tune.id))
+                queue += more.filter { !have.contains($0.id) }.map { Entry(tune: $0, automatic: !asked) }
+                saveSoon()
+                lookAhead()
+            } catch is CancellationError {
+            } catch { if asked { say("No similar songs were found.") } }
+        }
+    }
+
+    // MARK: Loading
+
+    private func load(_ place: Int, at time: Double = 0, whole: Bool = false) {
+        guard queue.indices.contains(place) else { return }
+        loading?.cancel()
+        index = place
+        let entry = queue[place], tune = entry.tune
+        // Straight from the prepared one when it's the next in line.
+        if !whole, time == 0, !showsVideo, let next = upcoming, next.entry == entry.id {
+            isPlaying = true
+            engine.advanceToNextItem()
+            return adopt(next)
+        }
+        dropUpcoming(except: entry.id)
+        engine.pause()
+        engine.removeAllItems()
+        item = nil
+        itemWatching = []
+        isLoading = true
+        isPlaying = true
+        isLive = tune.isLive
+        if !whole { format = "" }
+        startTime = time
+        clock.time = time
+        clock.length = tune.duration ?? 0
+        holdBackground()
+        tellSystem()
+        saveSoon()
+        loading = Task {
+            do {
+                if showsVideo {
+                    do { try await loadVideo(entry); return } catch is CancellationError { throw CancellationError() } catch {
+                        showsVideo = false
+                        say(error.localizedDescription)
+                    }
+                }
+                var ready: Music.Ready
+                if !whole, let ahead, ahead.entry == entry.id { ready = try await ahead.task.value } else { ready = try await prepare(tune, ahead: false, whole: whole) }
+                try Task.checkCancellation()
+                install(makeItem(ready), ready, entry)
+            } catch is CancellationError {
+                // Another song took over; it looks after the rest.
+            } catch {
+                guard !Task.isCancelled else { return }
+                gaveUp(error)
+            }
+        }
+    }
+
+    private func install(_ new: AVPlayerItem, _ ready: Music.Ready, _ entry: Entry) {
+        engine.removeAllItems()
+        engine.insert(new, after: nil)
+        if startTime > 0 { engine.seek(to: CMTime(seconds: startTime, preferredTimescale: 600)) }
+        startTime = 0
+        begin(new, ready, entry)
+        if isPlaying {
+            activate()
+            engine.playImmediately(atRate: speed)
+        }
+    }
+
+    /// The next song, which was waiting in the engine already, has started.
+    private func adopt(_ next: (entry: UUID, item: AVPlayerItem, ready: Music.Ready)) {
+        guard let place = queue.firstIndex(where: { $0.id == next.entry }) else { return }
+        upcoming = nil
+        ahead = nil
+        index = place
+        clock.time = 0
+        begin(next.item, next.ready, queue[place])
+        if isPlaying { engine.playImmediately(atRate: speed) }
+    }
+
+    private func begin(_ new: AVPlayerItem, _ ready: Music.Ready, _ entry: Entry) {
+        item = new
+        loading = nil
+        isLoading = false
+        isLive = ready.live == true
+        format = ready.format ?? ""
+        // What the site knows is better than what the list said; an imported name becomes the real song.
+        if let i = queue.firstIndex(where: { $0.id == entry.id }), queue[i].tune != ready.item, entry.tune.source != "file" {
+            store.found(ready.item, for: entry.tune)
+            var better = ready.item
+            better.number = better.number ?? entry.tune.number
+            queue[i].tune = better
+        }
+        let known = ready.length ?? 0
+        clock.length = isLive ? 0 : known > 0 ? known : tune?.duration ?? 0
+        itemWatching = []
+        new.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
+            guard let self, new === self.item else { return }
+            if status == .failed { self.broke(new.error) }
+            if status == .readyToPlay { self.settle(new, known) }
+        }.store(in: &itemWatching)
+        updateEnding()
+        releaseBackground()
+        if let tune, clock.time < 1 { store.played(tune) }  // not when it only came back after a hiccup
+        tellSystem()
+        saveSoon()
+        extendIfNeeded()
+        // The song that plays gets the connection to itself first.
+        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if new === item { lookAhead() } }
+    }
+
+    /// Now the engine knows how long it is.
+    private func settle(_ item: AVPlayerItem, _ known: Double) {
+        failures = 0
+        let measured = item.duration.seconds
+        guard measured.isFinite, measured > 0 else { return }
+        if known > 1, measured > known * 1.5 {
+            // Some files from YouTube claim to be twice as long, with silence at the end.
+            item.forwardPlaybackEndTime = CMTime(seconds: known, preferredTimescale: 600)
+        } else { clock.length = measured }
+        tellSystem()
+    }
+
+    private func makeItem(_ ready: Music.Ready) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: Self.asset(ready.file.map { URL(fileURLWithPath: $0) } ?? URL(string: ready.url ?? "") ?? URL(fileURLWithPath: "/"), ready.headers))
+        item.audioTimePitchAlgorithm = .timeDomain
+        equalize(item)
+        return item
+    }
+
+    private static func asset(_ url: URL, _ headers: [String: String]?) -> AVURLAsset {
+        AVURLAsset(url: url, options: url.isFileURL || headers?.isEmpty != false ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers ?? [:]])
+    }
+
+    private func prepare(_ tune: Tune, ahead: Bool, whole: Bool = false) async throws -> Music.Ready {
+        if let kept = store.file(of: tune) { return try await Self.own(kept.url, tune, kept.format) }
+        if let file = tune.fileURL {
+            guard FileManager.default.fileExists(atPath: file.path) else { throw AppError.message("“\(tune.title)” isn't on this iPhone any more.") }
+            return try await Self.own(file, tune, nil)
+        }
+        let quality = SoundQuality.chosen, tap = Equalizer.shared.isOn
+        if let kept = SongCache.find(tune, quality), kept.file != nil || !whole && !(tap && kept.url?.contains(".m3u8") == true) { return kept }
+        let ready = try await Music.prepare(tune, quality, into: SongCache.folder(tune, quality), ahead: ahead, whole: whole, tap: tap)
+        SongCache.remember(ready, as: tune, quality)
+        if ready.file != nil {
+            let safe = [tune, self.tune].compactMap { $0 }.map { SongCache.folder($0, quality) }
+            Task.detached(priority: .background) { SongCache.prune(keeping: safe) }
+        }
+        return ready
+    }
+
+    /// One of the user's own files. Kinds iPhones don't play get a wrapper they do.
+    nonisolated private static func own(_ url: URL, _ tune: Tune, _ format: String?) async throws -> Music.Ready {
+        let info = Media.probe(url)
+        let codec = info.map { Media.string($0.audio_codec) } ?? ""
+        let name = ["aac": "AAC", "opus": "Opus", "vorbis": "Vorbis"][codec] ?? (codec.hasPrefix("pcm") ? "WAV" : codec.uppercased())
+        var ready = Music.Ready(item: tune, file: url.path, format: format ?? name, length: info?.duration)
+        let plain = ["mp3", "m4a", "m4b", "aac", "mp4", "m4v", "mov", "wav", "aif", "aiff", "flac", "caf", "ac3", "eac3"].contains(url.pathExtension.lowercased())
+        if plain, !["opus", "vorbis"].contains(codec) || url.pathExtension.lowercased() == "caf" { return ready }
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let folder = SongCache.folder("\(url.lastPathComponent) \(date)")
+        if let made = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first(where: { $0.lastPathComponent.hasPrefix("local.") }) { ready.file = made.path } else {
+            ready.file = try await Music.local(url, codec: codec, into: folder).path
+        }
+        return ready
+    }
+
+    // MARK: The next song
+
+    private func dropUpcoming(except entry: UUID? = nil) {
+        if let old = upcoming { engine.remove(old.item); upcoming = nil }
+        if let ahead, ahead.entry != entry { ahead.task.cancel(); self.ahead = nil }
+        updateEnding()
+    }
+
+    /// Gets the next song ready and hands it to the engine, so that it follows without a gap.
+    private func lookAhead() {
+        let next = following
+        if let next, upcoming?.entry == next.id { return updateEnding() }
+        dropUpcoming(except: next?.id)
+        guard let next, ahead == nil, item != nil, !isLoading, !showsVideo, !isLive, !next.tune.isLive else { return }
+        let task = Task { try await prepare(next.tune, ahead: true) }
+        ahead = (next.id, task)
+        Task {
+            // When it doesn't work, it's tried again when its turn comes.
+            guard let ready = try? await task.value else { if ahead?.entry == next.id { ahead = nil }; return }
+            guard ahead?.entry == next.id, following?.id == next.id, upcoming == nil, let item, !isLoading, !showsVideo else { return }
+            let new = makeItem(ready)
+            guard engine.canInsert(new, after: item) else { return }
+            engine.insert(new, after: item)
+            upcoming = (next.id, new, ready)
+            updateEnding()
+        }
+    }
+
+    private func updateEnding() {
+        engine.actionAtItemEnd = upcoming != nil && repeats != .one && sleep != .endOfSong ? .advance : .pause
+    }
+
+    private func arrived(at new: AVPlayerItem?) {
+        if let new, let next = upcoming, next.item === new, new === engine.currentItem { adopt(next) }
+    }
+
+    private func ended(_ old: AVPlayerItem?) {
+        guard let old, old === item else { return }
+        if sleep == .endOfSong {
+            setSleep(nil)
+            pause()
+            if let next = following, let i = queue.firstIndex(where: { $0.id == next.id }) { rest(at: i) } else { seek(to: 0) }
+            return
+        }
+        if repeats == .one {
+            seek(to: 0)
+            engine.playImmediately(atRate: speed)
+            if let tune { store.played(tune) }
+            return
+        }
+        guard let next = following, let place = queue.firstIndex(where: { $0.id == next.id }) else {
+            pause()
+            seek(to: 0)
+            return
+        }
+        if upcoming?.entry == next.id {
+            // The engine goes on by itself. Just in case it doesn't:
+            Task { try? await Task.sleep(nanoseconds: 700_000_000); if old === item { load(place) } }
+        } else { load(place) }
+    }
+
+    /// Waits at a song without playing it.
+    private func rest(at place: Int) {
+        dropUpcoming()
+        engine.removeAllItems()
+        item = nil
+        index = place
+        clock.time = 0
+        clock.length = tune?.duration ?? 0
+        format = ""
+        tellSystem()
+        saveSoon()
+    }
+
+    // MARK: When it doesn't work
+
+    private func broke(_ error: Error?) {
+        guard let entry, item != nil else { return }
+        let time = clock.time
+        SongCache.forget(entry.tune, SoundQuality.chosen)
+        if showsVideo {
+            showsVideo = false
+            say("The video stopped working, so this is the sound.")
+            return load(index, at: time)
+        }
+        // Some sites cut streams off, and addresses run out. Fetching it whole gets around both.
+        if !isLive, !fetchedWhole.contains(entry.id) {
+            fetchedWhole.insert(entry.id)
+            return load(index, at: time, whole: true)
+        }
+        gaveUp(error ?? AppError.message("The sound stopped coming."))
+    }
+
+    private func gaveUp(_ error: Error) {
+        isLoading = false
+        loading = nil
+        item = nil
+        engine.removeAllItems()
+        releaseBackground()
+        failures += 1
+        let trouble = error as? Downloader.Problem ?? Downloader.Problem(message: error.localizedDescription)
+        if !trouble.browser, failures < 3, following != nil, index + 1 < queue.count {
+            say("“\(tune?.title ?? "This song")” couldn't be played, so it was skipped.")
+            return load(index + 1)
+        }
+        pause()
+        problem = trouble
+    }
+
+    func say(_ text: String) {
+        notice = text
+        noticing?.cancel()
+        noticing = Task { try? await Task.sleep(nanoseconds: 3_500_000_000); if !Task.isCancelled { notice = nil } }
+    }
+
+    // MARK: Video
+
+    func setVideo(_ on: Bool) {
+        guard on != showsVideo, tune != nil else { return }
+        let time = clock.time, wasPlaying = isPlaying
+        dropUpcoming()
+        showsVideo = on
+        load(index, at: time)
+        if !wasPlaying { isPlaying = false }
+    }
+
+    private func loadVideo(_ entry: Entry) async throws {
+        let ready: Music.Ready
+        if let file = entry.tune.fileURL { ready = Music.Ready(item: entry.tune, file: file.path) } else {
+            ready = try await Music.watch(entry.tune, small: SoundQuality.chosen == .small)
+        }
+        try Task.checkCancellation()
+        var new: AVPlayerItem
+        if let sound = ready.sound.flatMap({ URL(string: $0) }), let picture = ready.url.flatMap({ URL(string: $0) }) {
+            do { new = try await Self.joined(picture, sound, ready) } catch {
+                try Task.checkCancellation()
+                guard let spare = ready.spare.flatMap({ URL(string: $0) }) else { throw error }
+                new = AVPlayerItem(asset: Self.asset(spare, ready.headers))
+            }
+        } else { new = makeItem(ready) }
+        try Task.checkCancellation()
+        // The song stays what it is; only the picture comes from the video.
+        var shown = ready
+        shown.item = entry.tune.source == "match" ? ready.item : entry.tune
+        install(new, shown, entry)
+    }
+
+    /// Sites send sharp pictures and sound apart from each other.
+    private static func joined(_ picture: URL, _ sound: URL, _ ready: Music.Ready) async throws -> AVPlayerItem {
+        let a = asset(picture, ready.headers), b = asset(sound, ready.headers)
+        async let videos = a.loadTracks(withMediaType: .video)
+        async let sounds = b.loadTracks(withMediaType: .audio)
+        guard let video = try await videos.first, let audio = try await sounds.first else { throw AppError.message("This video can't be played here.") }
+        let known = ready.length ?? 0
+        let length = known > 0 ? CMTime(seconds: known, preferredTimescale: 600) : try await a.load(.duration)
+        let whole = AVMutableComposition()
+        for (track, kind) in [(video, AVMediaType.video), (audio, .audio)] {
+            let part = CMTimeRange(start: .zero, duration: min(length, try await track.load(.timeRange).duration))
+            try whole.addMutableTrack(withMediaType: kind, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(part, of: track, at: .zero)
+        }
+        return AVPlayerItem(asset: whole)
+    }
+
+    // MARK: Equalizer
+
+    private func equalize(_ item: AVPlayerItem) {
+        // Switched off, nothing at all sits between the file and the speaker.
+        guard Equalizer.shared.isOn, item.audioMix == nil else { return }
+        Task {
+            guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, let tap = tf_equalizer_tap() else { return }
+            let input = AVMutableAudioMixInputParameters(track: track)
+            input.audioTapProcessor = tap
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [input]
+            item.audioMix = mix
+        }
+    }
+
+    private func equalizerChanged() {
+        guard let item, !isLoading else { return }
+        if !Equalizer.shared.isOn { item.audioMix = nil; upcoming?.item.audioMix = nil; return }
+        if (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8", !isLive, !showsVideo { return load(index, at: clock.time) }
+        equalize(item)
+        if let next = upcoming?.item { equalize(next) }
+    }
+
+    // MARK: Sleep timer
+
+    func setSleep(_ new: Sleep?) {
+        sleep = new
+        sleeping?.cancel()
+        engine.volume = 1
+        updateEnding()
+        guard case .at(let date) = new else { return }
+        sleeping = Task {
+            try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow - 8) * 1e9))
+            for step in 0..<40 {
+                if Task.isCancelled { return }
+                engine.volume = 1 - Float(step) / 40
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            if Task.isCancelled { return }
+            pause()
+            setSleep(nil)
+        }
+    }
+
+    // MARK: What the engine reports
+
+    private func tick(_ time: Double) {
+        guard time.isFinite, !seeking, !isLoading, item != nil, engine.currentItem === item else { return }
+        clock.time = clock.length > 0 ? min(time, clock.length) : time
+    }
+
+    private func statusChanged() {
+        let status = engine.timeControlStatus  // the news may be old by the time it gets here
+        // Paused from outside, like by the picture-in-picture window.
+        if status == .paused, isPlaying, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 { isPlaying = false }
+        if status == .playing, !isPlaying { isPlaying = true }
+        objectWillChange.send()
+        tellSystem()
+    }
+
+    /// Waiting for more data to arrive.
+    var isBuffering: Bool { isLoading || isPlaying && engine.timeControlStatus == .waitingToPlayAtSpecifiedRate }
+
+    private func activate() {
+        let session = AVAudioSession.sharedInstance()
+        if (try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)) == nil { try? session.setCategory(.playback) }
+        try? session.setActive(true)
+    }
+
+    private func interrupted(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        if type == .began { resumeAfterCall = isPlaying; if isPlaying { pause() } } else {
+            let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            if resumeAfterCall, options.contains(.shouldResume) { resume() }
+            resumeAfterCall = false
+        }
+    }
+
+    /// iOS puts silent apps to sleep, also between two songs.
+    private func holdBackground() {
+        guard background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask { [weak self] in Task { @MainActor in self?.releaseBackground() } }
+    }
+    private func releaseBackground() {
+        if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
+    }
+
+    // MARK: Lock screen
+
+    private func connectRemote() {
+        let remote = MPRemoteCommandCenter.shared()
+        func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player, MPRemoteCommandEvent) -> Void) {
+            command.addTarget { event in
+                Task { @MainActor in action(Player.shared, event) }
+                return .success
+            }
+        }
+        on(remote.playCommand) { me, _ in me.resume() }
+        on(remote.pauseCommand) { me, _ in me.pause() }
+        on(remote.togglePlayPauseCommand) { me, _ in me.toggle() }
+        on(remote.nextTrackCommand) { me, _ in me.next() }
+        on(remote.previousTrackCommand) { me, _ in me.previous() }
+        on(remote.changePlaybackPositionCommand) { me, event in if let event = event as? MPChangePlaybackPositionCommandEvent { me.seek(to: event.positionTime) } }
+        on(remote.changeShuffleModeCommand) { me, _ in me.toggleShuffle() }
+        on(remote.changeRepeatModeCommand) { me, _ in me.nextRepeat() }
+        on(remote.likeCommand) { me, _ in if let tune = me.tune { me.store.toggleLike(tune); me.tellSystem() } }
+        remote.likeCommand.localizedTitle = "Like"
+    }
+
+    func nextRepeat() { repeats = repeats == .off ? .all : repeats == .all ? .one : .off }
+
+    private func tellSystem() {
+        guard let tune else { return }
+        let center = MPNowPlayingInfoCenter.default()
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: tune.title,
+            MPMediaItemPropertyArtist: tune.artist ?? "",
+            MPMediaItemPropertyAlbumTitle: tune.album ?? "",
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: clock.time,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isBuffering ? Double(speed) : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyIsLiveStream: isLive,
+            MPNowPlayingInfoPropertyPlaybackQueueIndex: index,
+            MPNowPlayingInfoPropertyPlaybackQueueCount: queue.count,
+        ]
+        if clock.length > 0 { info[MPMediaItemPropertyPlaybackDuration] = clock.length }
+        if let artwork, artwork.id == tune.id { info[MPMediaItemPropertyArtwork] = artwork.art } else { fetchArtwork(tune) }
+        center.nowPlayingInfo = info
+        let remote = MPRemoteCommandCenter.shared()
+        remote.changePlaybackPositionCommand.isEnabled = !isLive
+        remote.likeCommand.isActive = store.likes(tune)
+    }
+
+    private func fetchArtwork(_ tune: Tune) {
+        artwork = nil
+        Task {
+            guard let image = await Covers.load(tune, 360), self.tune?.id == tune.id, artwork?.id != tune.id else { return }
+            artwork = (tune.id, Self.lockScreenArt(image))
+            tellSystem()
+        }
+    }
+    /// The system asks for the picture on a thread of its own, so this can't belong to the main one.
+    nonisolated private static func lockScreenArt(_ image: UIImage) -> MPMediaItemArtwork { MPMediaItemArtwork(boundsSize: image.size) { _ in image } }
+
+    // MARK: Remembering
+
+    private struct Memory: Codable { var queue: [Entry]; var index: Int; var time: Double; var repeats: Repeat; var isShuffled: Bool; var unshuffled: [UUID] }
+    private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("queue.json")
+
+    private func saveSoon() {
+        saving?.cancel()
+        saving = Task { try? await Task.sleep(nanoseconds: 800_000_000); if !Task.isCancelled { save() } }
+    }
+
+    private func save() {
+        // A long queue is cut around where it plays.
+        let start = max(0, index - 50), part = Array(queue.dropFirst(start).prefix(400))
+        let memory = Memory(queue: part, index: index - start, time: isLive ? 0 : clock.time, repeats: repeats, isShuffled: isShuffled, unshuffled: unshuffled)
+        try? JSONEncoder().encode(memory).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func bringBack() {
+        guard let data = try? Data(contentsOf: Self.file), let memory = try? JSONDecoder().decode(Memory.self, from: data), memory.queue.indices.contains(memory.index) else { return }
+        queue = memory.queue
+        index = memory.index
+        repeats = memory.repeats
+        isShuffled = memory.isShuffled
+        unshuffled = memory.unshuffled
+        clock.time = memory.time
+        clock.length = tune?.duration ?? 0
+        isLive = tune?.isLive ?? false
+    }
+}

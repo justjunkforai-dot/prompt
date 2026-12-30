@@ -1,0 +1,222 @@
+import AVFoundation
+import XCTest
+@testable import Transformer
+
+/// The music part, from the engine to the queue. Songs come from the little website the tests bring along.
+@MainActor
+final class MusicTests: XCTestCase {
+    private let site = "http://127.0.0.1:8765/files/"
+
+    private func tune(_ file: String, _ title: String = "Test Tone") -> Tune {
+        Tune(kind: "song", source: "link", key: site + file, title: title, artist: "Transformer", album: "Tests", art: site + "cover.webp", duration: 4, url: site + file)
+    }
+
+    /// A few seconds of sound, made here.
+    private func tone(_ name: String, seconds: Double = 2, pitch: Double = 440) throws -> URL {
+        let url = try Paths.temporary().appendingPathComponent(name)
+        try Samples.tone(seconds: seconds, pitch: pitch).write(to: url)
+        return url
+    }
+
+    private func wait(_ what: String, _ seconds: Double = 25, until done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() > end { return XCTFail("waited too long: \(what). \(state)") }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+    private var state: String {
+        let p = Player.shared
+        return "index \(p.index) of \(p.queue.count), playing \(p.isPlaying), loading \(p.isLoading), time \(p.clock.time) of \(p.clock.length), format \(p.format), engine \(p.engine.timeControlStatus.rawValue), waiting for \(p.engine.reasonForWaitingToPlay?.rawValue ?? "nothing"), item \(p.engine.currentItem?.status.rawValue ?? -1) \(p.engine.currentItem?.error?.localizedDescription ?? ""), problem \(p.problem?.message ?? "none")"
+    }
+
+    override func setUp() async throws {
+        Player.shared.close()
+        SongCache.clear()
+        UserDefaults.standard.set(false, forKey: "autoplay")
+        UserDefaults.standard.set("original", forKey: "sound-quality")
+        Equalizer.shared.isOn = false
+    }
+
+    func testOpusIsPlayedUntouched() async throws {
+        let ready = try await Music.prepare(tune("song.webm"), .original, into: Paths.temporary(), ahead: false)
+        let file = URL(fileURLWithPath: try XCTUnwrap(ready.file))
+        XCTAssertEqual(file.pathExtension, "caf")
+        XCTAssertEqual(Media.string(try XCTUnwrap(Media.probe(file)).audio_codec), "opus", "still the same sound, not a conversion")
+        let playable = try await AVURLAsset(url: file).load(.isPlayable)
+        XCTAssertTrue(playable)
+        print("CHECKED music opus: \(ready.format ?? ""), \(Archive.fileSize(file)) bytes, playable \(playable)")
+    }
+
+    func testPlayingAStream() async throws {
+        let player = Player.shared
+        player.play([tune("song.m4a")])
+        try await wait("the song should play") { player.clock.time > 1 }
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.clock.length, 4, accuracy: 0.6)
+        XCTAssertTrue(player.format.contains("AAC"), player.format)
+        player.pause()
+        let time = player.clock.time
+        try await Task.sleep(nanoseconds: 900_000_000)
+        XCTAssertEqual(player.clock.time, time, accuracy: 0.6)
+        player.seek(to: 3)
+        player.resume()
+        try await wait("it should end and stop") { !player.isPlaying }
+        XCTAssertNil(player.problem)
+    }
+
+    func testTheQueue() async throws {
+        let player = Player.shared
+        let files = try [("one.wav", 330.0), ("two.wav", 440), ("three.wav", 550)].map { Tune.file(try tone($0.0, pitch: $0.1)) }
+        let started = Date()
+        player.play(files + [tune("song.webm", "Opus")])
+        try await wait("the second song should follow by itself") { player.index == 1 && player.clock.time > 0.2 }
+        try await wait("and the third") { player.index == 2 }
+        try await wait("and the one from the internet") { player.index == 3 && player.clock.time > 0.5 }
+        print("CHECKED music queue: three 2-second songs and the start of a fourth took \(Date().timeIntervalSince(started)) s")
+        XCTAssertTrue(player.format.contains("Opus"), player.format)
+
+        player.previous()
+        try await wait("back to the third") { player.index == 2 && !player.isLoading }
+        player.repeats = .one
+        player.seek(to: 1.6)
+        try await wait("repeat should start it over") { player.clock.time < 1 }
+        XCTAssertEqual(player.index, 2)
+        player.repeats = .off
+
+        let order = player.queue.map(\.id)
+        player.toggleShuffle()
+        XCTAssertEqual(player.index, 0)
+        XCTAssertEqual(player.tune?.title, "three")
+        player.toggleShuffle()
+        XCTAssertEqual(player.queue.map(\.id), order)
+        XCTAssertEqual(player.tune?.title, "three")
+
+        player.jump(to: player.queue[0])
+        player.playNext([files[2]])
+        XCTAssertEqual(player.comingUp.map(\.tune.title), ["three", "two", "three", "Opus"])
+        player.move(IndexSet(integer: 3), to: 0)
+        player.remove(IndexSet(integer: 1))
+        XCTAssertEqual(player.comingUp.map(\.tune.title), ["Opus", "two", "three"])
+        player.setSleep(.endOfSong)
+        try await wait("the sleep timer should stop after this song") { !player.isPlaying && player.index == 1 }
+        player.close()
+        XCTAssertNil(player.tune)
+    }
+
+    func testASongThatDoesNotWorkIsSkipped() async throws {
+        let player = Player.shared
+        player.play([tune("missing.mp3", "Missing"), Tune.file(try tone("fine.wav"))])
+        try await wait("the broken song should be skipped") { player.index == 1 && player.clock.time > 0.3 }
+        XCTAssertNil(player.problem)
+        player.play([tune("missing.mp3", "Missing")])
+        try await wait("a single broken song should say so") { player.problem != nil }
+        player.problem = nil
+    }
+
+    func testSavingSongs() async throws {
+        for (format, codec) in [("original", "opus"), ("mp3", "mp3"), ("m4a", "aac")] {
+            let made = try await Music.keep(tune("song.webm", "Tone / \(format)"), format: format, height: 0, numbered: false, into: Paths.temporary())
+            let file = URL(fileURLWithPath: made.file)
+            let info = try XCTUnwrap(Media.probe(file))
+            XCTAssertEqual(Media.string(info.audio_codec), codec)
+            XCTAssertEqual(info.duration, 4, accuracy: 0.3)
+            if format != "original" {
+                let known = try await AVURLAsset(url: file).load(.commonMetadata)
+                let title = try await AVMetadataItem.metadataItems(from: known, filteredByIdentifier: .commonIdentifierTitle).first?.load(.stringValue)
+                XCTAssertEqual(title, "Tone / \(format)")
+                XCTAssertFalse(AVMetadataItem.metadataItems(from: known, filteredByIdentifier: .commonIdentifierArtwork).isEmpty, "\(format) should have its cover")
+            }
+            print("CHECKED music saving \(format): \(file.lastPathComponent), \(made.format ?? ""), \(Archive.fileSize(file)) bytes")
+            // Saved files must play in the app too, also the kinds iPhones don't know.
+            let tune = Tune.file(file)
+            Player.shared.play([tune])
+            try await wait("the saved \(format) should play") { Player.shared.clock.time > 0.5 }
+            Player.shared.close()
+        }
+    }
+
+    func testEqualizer() {
+        func strength(_ pitch: Double, _ bands: [Float], _ on: Bool) -> Float {
+            var wave = (0..<44100).map { Float(sin(Double($0) * 2 * .pi * pitch / 44100) * 0.25) }
+            tf_equalizer_set(bands, on ? 1 : 0)
+            tf_equalizer_try(&wave, 44100, 44100)
+            return sqrt(wave[22050...].map { $0 * $0 }.reduce(0, +) / 22050)
+        }
+        let bass = Equalizer.presets[1].bands, flat = [Float](repeating: 0, count: 8), plain = Float(0.25 / 2.0.squareRoot())
+        XCTAssertEqual(strength(60, bass, false), plain, accuracy: 0.0001, "off means untouched")
+        XCTAssertEqual(strength(60, flat, true), plain, accuracy: 0.0001)
+        let low = strength(60, bass, true), high = strength(5000, bass, true)
+        XCTAssertEqual(20 * log10(low / high), 7, accuracy: 2.5)
+        Equalizer.shared.isOn = false
+    }
+
+    func testPlayingThroughTheEqualizer() async throws {
+        Equalizer.shared.bands = Equalizer.presets[2].bands
+        Equalizer.shared.isOn = true
+        Player.shared.play([Tune.file(try tone("eq.wav", seconds: 3))])
+        try await wait("it should play") { Player.shared.clock.time > 1 }
+        XCTAssertNotNil(Player.shared.engine.currentItem?.audioMix)
+        Equalizer.shared.isOn = false
+        XCTAssertNil(Player.shared.engine.currentItem?.audioMix)
+        Player.shared.close()
+    }
+
+    func testLibraryAndBackup() throws {
+        let store = MusicStore.shared, song = tune("song.m4a", "Kept \(UUID().uuidString.prefix(4))")
+        let list = store.makePlaylist("Mine", [song])
+        XCTAssertEqual(store.add([song, tune("song.webm")], to: list.id), 1)
+        if !store.likes(song) { store.toggleLike(song) }
+        let backup = try store.backup()
+        store.deletePlaylist(list.id)
+        store.toggleLike(song)
+        try store.restore(backup)
+        XCTAssertTrue(store.likes(song))
+        XCTAssertEqual(store.playlist(list.id)?.tunes.count, 2)
+        let name = Tune(kind: "song", source: "match", key: "spotify:1", title: "Name only")
+        store.change(list.id) { $0.tunes.append(name) }
+        store.found(song, for: name)
+        XCTAssertEqual(store.playlist(list.id)?.tunes.last, song)
+        store.deletePlaylist(list.id)
+        store.toggleLike(song)
+        XCTAssertThrowsError(try store.restore(tone("not-a-backup.wav")))
+    }
+
+    /// Needs the real services. YouTube turns these computers away, so it can't be asked for more than names here.
+    func testRealMusic() async throws {
+        var worked = 0
+        func check(_ name: String, _ body: () async throws -> String) async {
+            do { print("CHECKED music \(name): \(try await body())"); worked += 1 } catch { print("CHECKED music \(name): no, \(error.localizedDescription.prefix(200))") }
+        }
+        var song: Tune?
+        await check("home") { try await Music.home().shelves.map { "\($0.title) \($0.items.count)" }.joined(separator: ", ") }
+        await check("search") {
+            let page = try await Music.search("daft punk get lucky", "all")
+            song = page.shelves.flatMap(\.items).first { $0.plays }
+            return "\(page.shelves.map(\.title)), first \(song?.title ?? "none")"
+        }
+        if let song {
+            await check("lyrics") { let found = try await Music.lyrics(song); return "\(found.lines.count) lines, timed \(found.timed)" }
+            await check("similar") { try await Music.next(song).prefix(3).map(\.title).joined(separator: ", ") }
+            await check("youtube sound") { let ready = try await Music.prepare(song, .original, into: Paths.temporary(), ahead: false); return ready.format ?? "" }
+        }
+        await check("soundcloud") {
+            let found = try await Music.search("lofi", "soundcloud").shelves.flatMap(\.items)
+            let short = try XCTUnwrap(found.first { ($0.duration ?? 0) > 60 && ($0.duration ?? 0) < 400 } ?? found.first)
+            Player.shared.play([short])
+            try await self.wait("SoundCloud should play", 45) { Player.shared.clock.time > 2 || Player.shared.problem != nil }
+            defer { Player.shared.close() }
+            if let problem = Player.shared.problem { Player.shared.problem = nil; throw problem }
+            return "\(short.title), \(Player.shared.format), \(Player.shared.clock.length) s"
+        }
+        await check("radio") {
+            let station = try XCTUnwrap(try await Music.search("jazz", "stations").shelves.first?.items.first)
+            Player.shared.play([station])
+            try await self.wait("the radio should play", 45) { Player.shared.clock.time > 1 || Player.shared.problem != nil }
+            defer { Player.shared.close() }
+            if let problem = Player.shared.problem { Player.shared.problem = nil; throw problem }
+            return "\(station.title), live \(Player.shared.isLive)"
+        }
+        XCTAssertGreaterThanOrEqual(worked, 3)
+    }
+}

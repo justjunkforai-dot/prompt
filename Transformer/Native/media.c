@@ -70,3 +70,38 @@ void af_ffmpeg_last_error(char *out, int size) {
     snprintf(out, size, "%s", last_error);
     pthread_mutex_unlock(&log_lock);
 }
+
+int af_copy_sound(const char *input, const char *output) {
+    AVFormatContext *in = NULL, *out = NULL;
+    AVDictionary *options = NULL;
+    AVPacket *packet = av_packet_alloc();
+    int r, index;
+    if (!packet) return AVERROR(ENOMEM);
+    if ((r = avformat_open_input(&in, input, NULL, NULL)) < 0) goto done;
+    if ((r = avformat_find_stream_info(in, NULL)) < 0) goto done;
+    if ((r = index = av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0)) < 0) goto done;
+    if ((r = avformat_alloc_output_context2(&out, NULL, NULL, output)) < 0) goto done;
+    AVStream *from = in->streams[index], *to = avformat_new_stream(out, NULL);
+    if (!to) { r = AVERROR(ENOMEM); goto done; }
+    if ((r = avcodec_parameters_copy(to->codecpar, from->codecpar)) < 0) goto done;
+    to->codecpar->codec_tag = 0;  // the new container has its own names
+    to->time_base = from->time_base;
+    if ((r = avio_open(&out->pb, output, AVIO_FLAG_WRITE)) < 0) goto done;
+    av_dict_set(&options, "movflags", "+faststart", 0);  // only the MP4 family knows this one
+    if ((r = avformat_write_header(out, &options)) < 0) goto done;
+    while ((r = av_read_frame(in, packet)) >= 0) {
+        if (packet->stream_index == index) {
+            av_packet_rescale_ts(packet, from->time_base, to->time_base);
+            packet->stream_index = 0;
+            packet->pos = -1;
+            if ((r = av_interleaved_write_frame(out, packet)) < 0) goto done;
+        } else av_packet_unref(packet);
+    }
+    r = r == AVERROR_EOF ? av_write_trailer(out) : r;
+done:
+    av_dict_free(&options);
+    av_packet_free(&packet);
+    if (out) { if (out->pb) avio_closep(&out->pb); avformat_free_context(out); }
+    avformat_close_input(&in);
+    return r < 0 ? r : 0;
+}

@@ -28,18 +28,27 @@ struct TransformerApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var library: Library
+    @ObservedObject private var player = Player.shared
     @State private var password = ""
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil }
+    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil || player.isOpen }
 
     var body: some View {
-        NavigationStack(path: $library.path) {
-            FolderView(folder: Paths.documents)
-                .navigationDestination(for: URL.self) { url in
-                    if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
-                }
+        TabView(selection: $library.tab) {
+            NavigationStack(path: $library.path) {
+                FolderView(folder: Paths.documents)
+                    .navigationDestination(for: URL.self) { url in
+                        if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
+                    }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+            .tabItem { Label("Files", systemImage: "folder.fill") }.tag(Library.Tab.files)
+            MusicView()
+                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+                .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
         }
-        .safeAreaInset(edge: .bottom) { ActivityBar() }
+        .sheet(isPresented: $player.isOpen) { NowPlayingView().environmentObject(library).preferredColorScheme(.dark) }
+        .modifier(PlayerSheets(active: !player.isOpen))
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
         .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
         .sheet(item: $library.linking) { LinkView(address: $0.address) }
@@ -55,6 +64,10 @@ struct RootView: View {
             Button("Cancel", role: .cancel) { password = "" }
         } message: { Text(library.passwordRequest.map { ($0.wasWrong ? "That password didn't work. " : "") + "“\($0.name)” is locked." } ?? "") }
     }
+}
+
+private extension RootView {
+    var bars: some View { VStack(spacing: 6) { ActivityBar(); MiniPlayer() } }
 }
 
 /// Progress of what's running (a conversion and a download can run side by side), then a pointer to the result.

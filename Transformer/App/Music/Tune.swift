@@ -71,14 +71,14 @@ struct Tune: Codable, Hashable, Identifiable {
     }
 }
 
-struct Shelf: Decodable, Identifiable {
+struct Shelf: Codable, Identifiable {
     var title: String
     var items: [Tune]
     var more: Tune?
     var id: String { title + (items.first?.id ?? "") }
 }
 
-struct MusicPage: Decodable {
+struct MusicPage: Codable {
     var title: String?
     var artist: String?
     var artistId: String?
@@ -95,6 +95,22 @@ struct Lyrics: Decodable {
     var lines: [Line]
     var timed: Bool
     var from: String?
+}
+
+/// What a song is saved as.
+enum SongFormat: String, CaseIterable, Identifiable {
+    case original, mp3, m4a, mp4
+    var id: String { rawValue }
+    var name: String { self == .original ? "Original quality" : self == .mp4 ? "MP4 video" : rawValue.uppercased() }
+    var about: String {
+        switch self {
+        case .original: return "Exactly what the site has, untouched"
+        case .mp3: return "320 kbps, plays on everything"
+        case .m4a: return "AAC, best for Apple devices"
+        case .mp4: return "The music video"
+        }
+    }
+    var symbol: String { self == .original ? "waveform" : self == .mp4 ? "film" : "music.note" }
 }
 
 enum SoundQuality: String, CaseIterable, Identifiable {
@@ -119,6 +135,8 @@ enum Music {
         var url: String?
         /// The sound, when it comes apart from the picture.
         var sound: String?
+        /// A plainer version of a video, for when picture and sound can't be put together.
+        var spare: String?
         var headers: [String: String]?
         var file: String?
         var format: String?
@@ -142,9 +160,9 @@ enum Music {
     }
 
     /// `ahead`: for the song after the one that plays. `whole`: fetch it all first, for sites that cut streams off.
-    static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false) async throws -> Ready {
+    static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false, tap: Bool = false) async throws -> Ready {
         let slot = ahead ? 7 : 3
-        var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole]
+        var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole, "tap": tap]
         argument.merge(try await Downloader.signIns(slot: slot)) { $1 }
         return try await ask(Ready.self, ahead ? "ahead" : "prepare", argument, slot: slot)
     }

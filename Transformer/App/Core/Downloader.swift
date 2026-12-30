@@ -83,6 +83,8 @@ enum Downloader {
             Downloader.progress.send(Int(slot), fraction, text.map { String(cString: $0) } ?? "")
         }, { count, arguments in
             let list = (0..<Int(count)).compactMap { arguments?[$0].map { String(cString: $0) } }
+            // Songs shouldn't have to wait for a long conversion just to get a new wrapper.
+            if list.count > 7, list[0] == "-i", Array(list[2...6]) == ["-map", "0:a:0", "-vn", "-c:a", "copy"], af_copy_sound(list[1], list[list.count - 1]) == 0 { return 0 }
             return Engine.runBlocking(["ffmpeg", "-nostdin", "-hide_banner", "-y"] + list, start: af_ffmpeg_run)
         })
         defer { free(problem) }

@@ -30,6 +30,7 @@ struct PreviewView: View {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Menu {
                         Picker("View as", selection: $choice) { Text("Best view").tag("auto"); Text("Plain text").tag("text"); Text("Bytes").tag("hex"); Text("Archive contents").tag("archive") }
+                        if kind == .audio, peek == nil { Button { Player.shared.play([.file(url)]) } label: { Label("Play in the background", systemImage: "play") } }
                         ShareLink(item: url)
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
                     if let peek {
@@ -154,7 +155,7 @@ struct PlayerView: View {
     init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
     var body: some View {
         VideoPlayer(player: player)
-            .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback) }
+            .onAppear { Player.shared.pause(); try? AVAudioSession.sharedInstance().setCategory(.playback) }
             .onDisappear { player.pause() }
     }
 }

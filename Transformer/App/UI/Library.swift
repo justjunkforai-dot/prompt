@@ -15,10 +15,11 @@ final class Library: ObservableObject {
     }
 
     /// Downloads wait for the internet, not for the processor, so they get their own line.
-    enum Lane: CaseIterable { case files, links }
+    enum Lane: CaseIterable { case files, links, music }
+    enum Tab: Hashable { case files, music }
 
     struct Job: Identifiable {
-        let id = UUID()
+        let id: UUID
         let lane: Lane
         let title: String
         let work: Work
@@ -27,11 +28,19 @@ final class Library: ObservableObject {
         var progress = 0.0
         /// What's happening right now, like "12 of 25 · 3.1 MB/s".
         var detail = ""
+        /// For several songs in one job: which one, and how many.
+        var part = 0, parts = 1
     }
     struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
     struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void }
 
+    @Published var tab = Tab.files
     @Published var path: [URL] = []
+    /// Where the music tab is.
+    @Published var music: [MusicRoute] = []
+    /// Songs on their way into a playlist.
+    @Published var filing: Songs?
+    struct Songs: Identifiable { let id = UUID(); let tunes: [Tune] }
     @Published var jobs: [Job] = []
     @Published var result: URL?
     @Published var failure: String?
@@ -56,13 +65,14 @@ final class Library: ObservableObject {
 
     func open(_ url: URL) {
         result = nil
+        tab = .files
         if path.last != url { path.append(url) }
     }
 
     // MARK: Queue
 
-    private func enqueue(_ title: String, name: String, lane: Lane = .files, retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
-        jobs.append(Job(lane: lane, title: title, work: work, name: name, retry: retry))
+    private func enqueue(_ title: String, name: String, lane: Lane = .files, id: UUID = UUID(), retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
+        jobs.append(Job(id: id, lane: lane, title: title, work: work, name: name, retry: retry))
         startWaiting()
     }
 
@@ -82,6 +92,14 @@ final class Library: ObservableObject {
         if job.lane == .links {
             Downloader.progress.set(1) { fraction, text in
                 self.update(job.id) { $0.detail = text; $0.progress = fraction.isFinite ? max(0, min(1, fraction)) : 0 }
+            }
+        }
+        if job.lane == .music {
+            Downloader.progress.set(4) { fraction, text in
+                self.update(job.id) {
+                    $0.progress = (Double($0.part) + (fraction.isFinite ? max(0, min(1, fraction)) : 0)) / Double($0.parts)
+                    $0.detail = $0.parts > 1 ? "\($0.part + 1) of \($0.parts) · \(text)" : text
+                }
             }
         }
         // Finish what we can if the user switches apps.
@@ -202,6 +220,48 @@ final class Library: ObservableObject {
             return Made(urls: try Self.keep(done.files, name: String(clean.prefix(80)), in: here), note: missing)
         }
     }
+
+    /// Saves songs into Documents/Music, where the Files app sees them too. Albums and playlists get a folder.
+    func keep(_ tunes: [Tune], as format: SongFormat, height: Int = 0, folder name: String? = nil) {
+        let store = MusicStore.shared
+        let wanted = tunes.filter { $0.plays && !$0.isLive && $0.source != "file" && store.file(of: $0)?.kind != format.rawValue }
+        guard !wanted.isEmpty else { return Player.shared.say(tunes.count == 1 ? "You already have this one." : "You already have all of these.") }
+        let id = UUID()
+        enqueue(wanted.count == 1 ? "Saving \(wanted[0].title)" : "Saving \(wanted.count) songs", name: "", lane: .music, id: id) { [weak self] _ in
+            var home = Paths.documents.appendingPathComponent("Music", isDirectory: true)
+            if let name {
+                let clean = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                home.appendPathComponent(clean.isEmpty ? "Songs" : String(clean.prefix(80)), isDirectory: true)
+            }
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            var saved: [URL] = [], failed: [String] = [], reason = ""
+            for (n, tune) in wanted.enumerated() {
+                try Task.checkCancellation()
+                await self?.step(id, n, wanted.count)
+                do {
+                    let folder = try Paths.temporary()
+                    defer { try? FileManager.default.removeItem(at: folder) }
+                    let made = try await Music.keep(tune, format: format.rawValue, height: height, numbered: name != nil && tune.number != nil, into: folder)
+                    let file = URL(fileURLWithPath: made.file), target = Paths.unique(file.lastPathComponent, in: home)
+                    try FileManager.default.moveItem(at: file, to: target)
+                    saved.append(target)
+                    await MainActor.run {
+                        store.downloaded(tune, to: target, format: made.format, kind: format)
+                        if made.item.id != tune.id { store.downloaded(made.item, to: target, format: made.format, kind: format) }
+                    }
+                } catch is CancellationError { throw CancellationError() } catch {
+                    if wanted.count == 1 { throw error }
+                    failed.append(tune.title)
+                    reason = error.localizedDescription
+                }
+            }
+            guard let first = saved.first else { throw AppError.message(reason) }
+            let note = failed.isEmpty ? nil : "\(saved.count) saved. \(failed.count) didn't work: \(failed.prefix(5).joined(separator: ", "))\(failed.count > 5 ? "…" : "").\n\n\(reason)"
+            return Made(urls: [wanted.count == 1 ? first : home], note: note)
+        }
+    }
+
+    private func step(_ id: UUID, _ part: Int, _ parts: Int) { update(id) { $0.part = part; $0.parts = parts } }
 
     nonisolated private static func summary(_ done: Downloader.Fetched, _ extent: Downloader.Extent) -> String? {
         var lines: [String] = []

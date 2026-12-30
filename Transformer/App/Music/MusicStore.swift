@@ -1,0 +1,197 @@
+import Combine
+import Foundation
+import SwiftUI
+
+/// What the user keeps: likes, playlists, history, downloads. One small file in Application Support.
+@MainActor
+final class MusicStore: ObservableObject {
+    static let shared = MusicStore()
+
+    struct Playlist: Codable, Identifiable, Hashable {
+        var id = UUID()
+        var name: String
+        var tunes: [Tune] = []
+    }
+
+    struct Download: Codable {
+        var tune: Tune
+        /// Relative to Documents: the app's folder moves with every update.
+        var path: String
+        var format: String?
+        /// What was asked for: original, mp3, m4a or mp4.
+        var kind: String?
+        var date = Date()
+        var url: URL { Paths.documents.appendingPathComponent(path) }
+    }
+
+    struct Contents: Codable {
+        var liked: [Tune] = []
+        var playlists: [Playlist] = []
+        var recent: [Tune] = []
+        /// Saved albums, artists, playlists and stations.
+        var saved: [Tune] = []
+        var searches: [String] = []
+        var plays: [String: Int] = [:]
+        var downloads: [String: Download] = [:]
+
+        init() {}
+        /// Reads what's there, so a file from an older or newer version still opens.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            liked = try c.decodeIfPresent([Tune].self, forKey: .liked) ?? []
+            playlists = try c.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+            recent = try c.decodeIfPresent([Tune].self, forKey: .recent) ?? []
+            saved = try c.decodeIfPresent([Tune].self, forKey: .saved) ?? []
+            searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
+            plays = try c.decodeIfPresent([String: Int].self, forKey: .plays) ?? [:]
+            downloads = try c.decodeIfPresent([String: Download].self, forKey: .downloads) ?? [:]
+        }
+    }
+
+    @Published private(set) var all = Contents() { didSet { saveSoon() } }
+    private var saving: Task<Void, Never>?
+    private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("music.json")
+
+    private init() {
+        guard let data = try? Data(contentsOf: Self.file) else { return }
+        if let found = try? JSONDecoder().decode(Contents.self, from: data) { all = found } else {
+            // Never write over something that can't be read.
+            try? FileManager.default.moveItem(at: Self.file, to: Self.file.deletingLastPathComponent().appendingPathComponent("music-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
+        }
+    }
+
+    private func saveSoon() {
+        saving?.cancel()
+        saving = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled { save() }
+        }
+    }
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(all) else { return }
+        try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Playing goes on while the phone is locked, so the file has to stay reachable.
+        try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    // MARK: Likes and saved things
+
+    func likes(_ tune: Tune) -> Bool { all.liked.contains { $0.id == tune.id } }
+    func toggleLike(_ tune: Tune) {
+        if likes(tune) { all.liked.removeAll { $0.id == tune.id } } else { all.liked.insert(tune, at: 0) }
+    }
+    func unlike(at places: IndexSet) { all.liked.remove(atOffsets: places) }
+
+    func keeps(_ tune: Tune) -> Bool { all.saved.contains { $0.id == tune.id } }
+    func toggleSaved(_ tune: Tune) {
+        if keeps(tune) { all.saved.removeAll { $0.id == tune.id } } else { all.saved.insert(tune, at: 0) }
+    }
+
+    // MARK: Playlists
+
+    @discardableResult func makePlaylist(_ name: String, _ tunes: [Tune] = []) -> Playlist {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = Playlist(name: clean.isEmpty ? "New playlist" : clean, tunes: tunes)
+        all.playlists.insert(new, at: 0)
+        return new
+    }
+    func playlist(_ id: UUID) -> Playlist? { all.playlists.first { $0.id == id } }
+    func change(_ id: UUID, _ edit: (inout Playlist) -> Void) {
+        if let i = all.playlists.firstIndex(where: { $0.id == id }) { edit(&all.playlists[i]) }
+    }
+    /// Returns how many were new.
+    @discardableResult func add(_ tunes: [Tune], to id: UUID) -> Int {
+        var added = 0
+        change(id) { list in
+            for tune in tunes where !list.tunes.contains(where: { $0.id == tune.id }) { list.tunes.append(tune); added += 1 }
+        }
+        return added
+    }
+    func deletePlaylist(_ id: UUID) { all.playlists.removeAll { $0.id == id } }
+
+    /// An imported name turned out to be this song. Remembered, so that it's only looked up once.
+    func found(_ tune: Tune, for name: Tune) {
+        guard name.source == "match" else { return }
+        func swap(_ tunes: inout [Tune]) { for i in tunes.indices where tunes[i].id == name.id { tunes[i] = tune } }
+        var next = all
+        swap(&next.liked); swap(&next.recent)
+        for i in next.playlists.indices { swap(&next.playlists[i].tunes) }
+        all = next
+    }
+
+    // MARK: History
+
+    func played(_ tune: Tune) {
+        var next = all
+        next.recent.removeAll { $0.id == tune.id }
+        next.recent.insert(tune, at: 0)
+        if next.recent.count > 300 { next.recent.removeLast(next.recent.count - 300) }
+        next.plays[tune.id, default: 0] += 1
+        all = next
+    }
+    var mostPlayed: [Tune] {
+        let known = Dictionary((all.recent + all.liked + all.playlists.flatMap(\.tunes)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return all.plays.filter { $0.value > 1 }.sorted { ($0.value, $0.key) > ($1.value, $1.key) }.prefix(100).compactMap { known[$0.key] }
+    }
+    func forgetHistory() { all.recent = []; all.plays = [:] }
+
+    func searched(_ text: String) {
+        var next = all.searches.filter { $0.caseInsensitiveCompare(text) != .orderedSame }
+        next.insert(text, at: 0)
+        all.searches = Array(next.prefix(20))
+    }
+    func forgetSearch(_ text: String?) { if let text { all.searches.removeAll { $0 == text } } else { all.searches = [] } }
+
+    // MARK: Downloads
+
+    func downloaded(_ tune: Tune, to url: URL, format: String?, kind: SongFormat) {
+        let home = Paths.documents.standardizedFileURL.path + "/", path = url.standardizedFileURL.path
+        guard path.hasPrefix(home) else { return }
+        // The better sound stays the one that's played.
+        if kind == .mp4, file(of: tune) != nil { return }
+        all.downloads[tune.id] = Download(tune: tune, path: String(path.dropFirst(home.count)), format: format, kind: kind.rawValue)
+    }
+
+    /// The saved file, if the user hasn't moved or deleted it since.
+    func file(of tune: Tune) -> Download? {
+        guard let download = all.downloads[tune.id], FileManager.default.fileExists(atPath: download.url.path) else { return nil }
+        return download
+    }
+    var downloads: [Tune] {
+        all.downloads.values.filter { FileManager.default.fileExists(atPath: $0.url.path) }.sorted { $0.date > $1.date }.map(\.tune)
+    }
+    func removeDownload(_ tune: Tune) throws {
+        guard let download = all.downloads[tune.id] else { return }
+        if FileManager.default.fileExists(atPath: download.url.path) { try FileManager.default.removeItem(at: download.url) }
+        all.downloads[tune.id] = nil
+    }
+
+    // MARK: Backup
+
+    func backup() throws -> URL {
+        let url = try Paths.temporary().appendingPathComponent("Transformer music \(Date().formatted(.iso8601.year().month().day())).json")
+        try JSONEncoder().encode(all).write(to: url)
+        return url
+    }
+
+    /// Adds what's in a backup to what's here. Nothing gets lost.
+    func restore(_ url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let old = try? JSONDecoder().decode(Contents.self, from: Data(contentsOf: url)), !(old.liked.isEmpty && old.playlists.isEmpty && old.saved.isEmpty && old.recent.isEmpty) else {
+            throw AppError.message("This isn't a music backup from Transformer.")
+        }
+        func merged(_ mine: [Tune], _ theirs: [Tune]) -> [Tune] { mine + theirs.filter { t in !mine.contains { $0.id == t.id } } }
+        var next = all
+        next.liked = merged(next.liked, old.liked)
+        next.saved = merged(next.saved, old.saved)
+        next.recent = merged(next.recent, old.recent)
+        next.plays.merge(old.plays) { max($0, $1) }
+        next.downloads.merge(old.downloads) { mine, _ in mine }
+        for list in old.playlists {
+            if let i = next.playlists.firstIndex(where: { $0.id == list.id }) { next.playlists[i].tunes = merged(next.playlists[i].tunes, list.tunes) } else { next.playlists.append(list) }
+        }
+        all = next
+    }
+}
