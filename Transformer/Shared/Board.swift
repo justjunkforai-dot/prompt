@@ -60,6 +60,16 @@ struct Board: Codable, Equatable {
         return mine == other
     }
 
+    /// The app doesn't answer, so it isn't running, and then there's no music either.
+    func asleep() -> Board {
+        var board = self
+        guard var now = board.now else { return board }
+        if now.isMoving, let began = now.began { now.time = min(now.length, max(0, Date().timeIntervalSince(began))) }
+        (now.isPlaying, now.isMoving, now.began, now.ends) = (false, false, nil, nil)
+        board.now = now
+        return board
+    }
+
     func packed() -> Data? {
         let writer = PropertyListEncoder()
         writer.outputFormat = .binary
@@ -131,7 +141,7 @@ enum Mailbox {
             try? data.write(to: own, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return board
         }
-        return Board.unpack(try? Data(contentsOf: own))
+        return Board.unpack(try? Data(contentsOf: own))?.asleep()
     }
 
     // MARK: From hand to hand

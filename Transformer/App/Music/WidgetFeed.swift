@@ -143,10 +143,9 @@ final class WidgetFeed: ObservableObject {
 
     /// The app was swiped away: with it the music stops.
     private func sayGoodbye() {
-        guard #available(iOS 18.0, *), var now = board.now, now.isPlaying else { return }
-        now.time = Player.shared.clock.time
-        (now.isPlaying, now.isMoving, now.began, now.ends) = (false, false, nil, nil)
-        board.now = now
+        guard #available(iOS 18.0, *), board.now?.isPlaying == true else { return }
+        board = board.asleep()
+        board.now?.time = Player.shared.clock.time
         if let data = board.packed() { Mailbox.write(data) }
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.now)
         ControlCenter.shared.reloadControls(ofKind: WidgetKind.playControl)

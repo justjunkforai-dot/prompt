@@ -30,6 +30,9 @@ final class WidgetTests: XCTestCase {
         two = one
         two.now?.isLiked = false
         XCTAssertFalse(two.says(theSameAs: one))
+        let asleep = one.asleep()
+        XCTAssertEqual(asleep.now?.isPlaying, false, "no app, no music")
+        XCTAssertNil(asleep.now?.ends)
         XCTAssertEqual(Board.unpack(one.packed()), one)
         XCTAssertNil(Board.unpack(Data("nonsense".utf8)))
     }

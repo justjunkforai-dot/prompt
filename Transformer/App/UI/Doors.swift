@@ -50,8 +50,10 @@ final class Doors: ObservableObject {
         self.way = nil
         let player = Player.shared
         // Whatever sheet was up is on its way out, and has to be gone before the next can come.
-        let wait = Sheets.shared.open.isEmpty ? 0 : 0.7
-        func download(_ address: String) { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { library.linking = .init(address: address) } }
+        let isFree = Sheets.shared.open.isEmpty
+        func download(_ address: String) {
+            if isFree { library.linking = .init(address: address) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { library.linking = .init(address: address) } }
+        }
         switch way {
         case .mix, .liked:
             let choice: MusicChoice = way == .mix ? .mix : .liked, tunes = choice.tunes
