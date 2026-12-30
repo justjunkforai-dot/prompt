@@ -32,11 +32,21 @@ android {
         }
     }
     buildTypes {
+        // Everything that runs on a phone is in the app that gets installed, but not the samples for trying it out.
+        all { buildConfigField("boolean", "SAMPLES", "false") }
+        debug { buildConfigField("boolean", "SAMPLES", "true") }
         release {
             signingConfig = signingConfigs.findByName("own") ?: signingConfigs["debug"]
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The same as the installed app, with samples: what :walk walks through.
+        create("walk") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs["debug"]
+            buildConfigField("boolean", "SAMPLES", "true")
         }
     }
     compileOptions {

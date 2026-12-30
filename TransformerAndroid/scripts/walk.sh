@@ -1,0 +1,52 @@
+#!/bin/bash
+# walk.sh API APP.apk WALK.apk OUT   Starts an emulator with this version of Android, installs the app and walks through it.
+# Pictures and the log land in OUT. Needs the Android SDK and /dev/kvm.
+set -euo pipefail
+API=$1 APP=$2 WALK=$3 OUT=$4
+SDK=${ANDROID_HOME:?}
+KIND=$([ "$API" -ge 30 ] && echo google_apis || echo default)
+IMAGE="system-images;android-$API;$KIND;x86_64"
+mkdir -p "$OUT"
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd --force --name walk --package "$IMAGE" --device pixel_7 > /dev/null
+printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/walk.avd/config.ini"
+"$SDK/emulator/emulator" -avd walk -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$OUT/emulator.log" 2>&1 &
+PHONE=$!
+trap 'kill $PHONE 2>/dev/null || true' EXIT
+adb=("$SDK/platform-tools/adb")
+timeout 240 "${adb[@]}" wait-for-device
+for _ in $(seq 120); do [ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+"${adb[@]}" shell settings put global window_animation_scale 1
+"${adb[@]}" shell settings put secure immersive_mode_confirmations confirmed
+"${adb[@]}" logcat -c || true
+"${adb[@]}" install -r -g "$APP" || "${adb[@]}" install -r "$APP"
+"${adb[@]}" install -r "$WALK"
+"${adb[@]}" shell rm -rf /data/local/tmp/walk
+timeout 1500 "${adb[@]}" shell am instrument -w -r com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || true
+"${adb[@]}" logcat -d > "$OUT/logcat.txt" || true
+"${adb[@]}" pull /data/local/tmp/walk "$OUT/screens" > /dev/null || true
+# In plain words
+python3 - "$OUT" "$API" <<'PY'
+import re, sys, pathlib
+out, api = pathlib.Path(sys.argv[1]), sys.argv[2]
+text = (out / 'walk.txt').read_text(errors='replace')
+names = {'0': 'passed', '-1': 'FAILED', '-2': 'FAILED', '-3': 'skipped', '-4': 'skipped'}
+bad = 0
+for block in re.split(r'(?=INSTRUMENTATION_STATUS: class=)', text):
+    code = re.search(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)', block)
+    if not code or code[1] == '1': continue
+    name = re.search(r'test=(\S+)', block)
+    result = names.get(code[1], code[1])
+    bad += result == 'FAILED'
+    why = re.search(r'stack=([\s\S]*?)INSTRUMENTATION_STATUS', block)
+    print(f'WALK Android {api}: {name[1] if name else "?"} {result}' + (('\n    ' + '\n    '.join(why[1].strip().splitlines()[:9])) if why else ''))
+if 'OK (' not in text and not bad: print(f'WALK Android {api}: it broke off\n' + text[-1500:]); bad = 1
+log = (out / 'logcat.txt').read_text(errors='replace').splitlines()
+for line in log:
+    if ' WALK ' in line or 'WALK    :' in line: print('CHECKED ' + re.sub(r'^.*?WALK\s*:\s*', '', line)[:3200])
+for n, line in enumerate(log):
+    if 'FATAL EXCEPTION' in line or 'Fatal signal' in line: print('CRASH ' + '\n    '.join(log[n:n + 22]))
+sys.exit(1 if bad else 0)
+PY
