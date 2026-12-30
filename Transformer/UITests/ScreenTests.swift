@@ -269,7 +269,14 @@ extension ScreenTests {
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }
         let chip = app.buttons["filter-soundcloud"], first = app.buttons["filter-songs"]
-        for _ in 0..<4 where !chip.isHittable { (first.isHittable ? first : app.buttons["filter-videos"]).swipeLeft() }
+        XCTAssert(first.waitForExistence(timeout: 10))
+        // Asking whether something outside the screen can be tapped counts as a failure, so look at where it is.
+        let screen = app.windows.firstMatch.frame, row = first.frame.midY
+        for _ in 0..<5 where !chip.exists || chip.frame.maxX > screen.width {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.width * 0.8, dy: row))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.width * 0.2, dy: row)))
+            sleep(1)
+        }
         chip.tap()
         let song = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tune-'")).firstMatch
         guard song.waitForExistence(timeout: 60) else { throw XCTSkip("SoundCloud didn't answer") }

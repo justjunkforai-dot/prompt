@@ -87,6 +87,6 @@ for film in /tmp/results/*.mov; do
   small="$STAGE/$(basename "$film" .mov).mp4"
   avconvert --source "$film" --output "$small" --preset Preset960x540 --replace >/dev/null 2>&1 || cp "$film" "$small"
   echo "FILM-SIZE $(stat -f %z "$film") $(stat -f %z "$small")"
-  if [ "$(stat -f %z "$small")" -lt 45000000 ]; then base64 -i "$small" | tr -d '\n' | fold -w 60000 | sed "s/^/FILM $(basename "$film" .mov) /"; echo; fi
+  if [ "$(stat -f %z "$small")" -lt 70000000 ]; then base64 -i "$small" | tr -d '\n' | fold -w 60000 | sed "s/^/FILM $(basename "$film" .mov) /"; echo; fi
 done
 exit $status
