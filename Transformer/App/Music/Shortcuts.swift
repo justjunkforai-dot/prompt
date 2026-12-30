@@ -20,6 +20,12 @@ enum MusicChoice: String, AppEnum {
     }
 }
 
+/// Siri only reads out messages of this kind; for others it says that something went wrong.
+struct SpokenProblem: Error, CustomLocalizedStringResourceConvertible {
+    var text: String
+    var localizedStringResource: LocalizedStringResource { "\(text)" }
+}
+
 struct PlayMusicIntent: AppIntent {
     static var title: LocalizedStringResource = "Play my music"
     static var description = IntentDescription("Plays a mix, your liked songs, or what's on this iPhone.")
@@ -29,7 +35,7 @@ struct PlayMusicIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult {
         if choice == .phone { await Offline.shared.lookNow() }
         let tunes = choice.tunes
-        guard !tunes.isEmpty else { throw AppError.message("There's nothing in there yet. Play and like some songs first.") }
+        guard !tunes.isEmpty else { throw SpokenProblem(text: "There's nothing in there yet. Play and like some songs first.") }
         Player.shared.play(tunes, shuffled: choice != .mix && choice != .weekly)
         return .result()
     }
@@ -42,7 +48,9 @@ struct PlaySongIntent: AppIntent {
     @Parameter(title: "Song or artist", requestValueDialog: "What do you want to hear?") var name: String
 
     @MainActor func perform() async throws -> some IntentResult {
-        guard let tune = try await Music.search(name, "songs").shelves.flatMap(\.items).first(where: \.plays) else { throw AppError.message("Nothing was found for “\(name)”.") }
+        let page: MusicPage
+        do { page = try await Music.search(name, "songs") } catch { throw SpokenProblem(text: error.localizedDescription) }
+        guard let tune = page.shelves.flatMap(\.items).first(where: \.plays) else { throw SpokenProblem(text: "Nothing was found for “\(name)”.") }
         Player.shared.play([tune])
         return .result()
     }
