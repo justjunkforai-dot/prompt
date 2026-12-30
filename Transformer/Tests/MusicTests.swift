@@ -107,7 +107,8 @@ final class MusicTests: XCTestCase {
     func testASongThatDoesNotWorkIsSkipped() async throws {
         let player = Player.shared
         player.play([tune("missing.mp3", "Missing"), Tune.file(try tone("fine.wav"))])
-        try await wait("the broken song should be skipped") { player.index == 1 && player.clock.time > 0.3 }
+        // The first to ask the music engine, which takes long to start on an old Mac.
+        try await wait("the broken song should be skipped", 90) { player.index == 1 && player.clock.time > 0.3 }
         XCTAssertNil(player.problem)
         player.play([tune("missing.mp3", "Missing")])
         try await wait("a single broken song should say so") { player.problem != nil }

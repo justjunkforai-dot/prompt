@@ -206,7 +206,15 @@ struct OfflineView: View {
         Color.clear.frame(height: 1).task(id: library.version) {
             await offline.lookNow()
             let mine = Set(store.all.downloads.values.map(\.path))
-            files = await Task.detached { LocalMusic.find().filter { !mine.contains($0.key) } }.value.map { LocalMusic.known[$0.id] ?? $0 }
+            let found = await Task.detached { LocalMusic.find().filter { !mine.contains($0.key) } }.value
+            files = found.map { LocalMusic.known[$0.id] ?? $0 }
+            // The names written in the files come in one after the other.
+            for (i, tune) in found.enumerated() where LocalMusic.known[tune.id] == nil {
+                let better = await LocalMusic.read(tune)
+                guard !Task.isCancelled else { return }
+                LocalMusic.known[tune.id] = better
+                if files.indices.contains(i) { files[i] = better }
+            }
         }
     }
 }

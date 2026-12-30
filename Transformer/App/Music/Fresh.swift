@@ -81,6 +81,8 @@ final class Fresh: ObservableObject {
         while !line.isEmpty {
             let batch: [Tune] = Array(line.prefix(24))
             guard let answers = try? await Music.arrivals(batch, known: memory.known), !Task.isCancelled else { break }
+            // Not one of them answered: that's the site or the connection, so it's tried again soon.
+            guard answers.contains(where: { $0.known != nil }) else { break }
             new += memory.take(batch, answers, now: Date())
             memory.turn = (memory.turn + batch.count) % all.count
             memory.checked = Date()

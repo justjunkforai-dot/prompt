@@ -18,7 +18,9 @@ enum Covers {
         if let image = ready(tune, size) { return image }
         var data: Data?
         if let art = tune.art { data = Beside.data("covers", art) }
-        if data != nil {} else if let url = tune.cover(size) {
+        if data != nil {} else if let art = tune.art, art.hasPrefix("file:"), let url = URL(string: art) {
+            data = try? Data(contentsOf: url)
+        } else if let url = tune.cover(size) {
             let request = await URLRequest(url: url, cachePolicy: Offline.shared.isOn ? .returnCacheDataDontLoad : .returnCacheDataElseLoad)
             data = try? await session.data(for: request).0
             // Not every picture exists in every size.
