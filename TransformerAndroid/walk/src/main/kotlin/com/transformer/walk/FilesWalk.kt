@@ -79,6 +79,18 @@ class FilesWalk : Walk() {
         find(By.desc("Notes.txt"))
     }
 
+    /** The engines inside the app, without its screens. What needs the internet may be turned away here. */
+    @Test fun enginesOnThePhone() {
+        start("check")
+        val end = System.currentTimeMillis() + 420_000
+        while (System.currentTimeMillis() < end && "check done" !in shell("logcat -d -s WALK:I")) sleep(3000)
+        val told = shell("logcat -d -s WALK:I").lines().filter { " — " in it }
+        val offline = listOf("reads sound", "makes ", "packs", "runs JavaScript", "feels the beat")
+        val bad = told.filter { "— NOT" in it && offline.any { name -> name in it } }
+        assertTrue("engines that don't work: $bad", bad.isEmpty())
+        assertTrue("all of them were tried: ${told.size}", told.size >= 10)
+    }
+
     /** From other apps: shared, opened, and what the system's Files app sees. */
     @Test fun filesFromOutside() {
         start("samples")

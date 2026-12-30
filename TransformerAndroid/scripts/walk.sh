@@ -1,6 +1,6 @@
 #!/bin/bash
 # walk.sh API APP.apk WALK.apk OUT   Starts an emulator with this version of Android, installs the app and walks through it.
-# Pictures and the log land in OUT. Needs the Android SDK and /dev/kvm.
+# ONLY="FilesWalk#moving,MusicWalk" walks only there. Pictures and the log land in OUT. Needs the Android SDK and /dev/kvm.
 set -euo pipefail
 API=$1 APP=$2 WALK=$3 OUT=$4
 SDK=${ANDROID_HOME:?}
@@ -24,7 +24,9 @@ for _ in $(seq 120); do [ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev
 "${adb[@]}" install -r -g "$APP" || "${adb[@]}" install -r "$APP"
 "${adb[@]}" install -r "$WALK"
 "${adb[@]}" shell rm -rf /data/local/tmp/walk
-timeout 1500 "${adb[@]}" shell am instrument -w -r com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || true
+only=()
+if [ -n "${ONLY:-}" ]; then only=(-e class "$(tr ',' '\n' <<< "$ONLY" | sed 's/^ */com.transformer.walk./' | paste -sd,)"); fi
+timeout 1500 "${adb[@]}" shell am instrument -w -r "${only[@]}" com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || true
 "${adb[@]}" logcat -d > "$OUT/logcat.txt" || true
 "${adb[@]}" pull /data/local/tmp/walk "$OUT/screens" > /dev/null || true
 # In plain words

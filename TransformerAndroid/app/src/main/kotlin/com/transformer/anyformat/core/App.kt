@@ -13,6 +13,7 @@ class App : Application() {
         SampleStart.prepare()
         Paths.cleanTemporary()
         Start.everything(this)
+        SelfCheck.begin()
     }
 
     companion object {
