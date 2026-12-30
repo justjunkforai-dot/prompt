@@ -2,6 +2,9 @@ package com.transformer.anyformat
 
 import android.app.NotificationManager
 import android.net.Uri
+import androidx.work.Configuration
+import androidx.work.NetworkType
+import androidx.work.WorkManager
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
@@ -340,5 +343,27 @@ class TransferTest {
         Prefs.set("fresh-news", null)
         Fresh.replace(Fresh.Memory())
         assertNull(Fresh.mix)
+    }
+
+    @Test fun theAppIsWokenNowAndThen() {
+        // On a phone it begins by itself.
+        if (!WorkManager.isInitialized()) WorkManager.initialize(App.context, Configuration.Builder().build())
+        val manager = WorkManager.getInstance(App.context)
+        fun planned() = manager.getWorkInfosForUniqueWork("fresh").get()
+        Fresh.plan()
+        wait("it should be planned") { planned().isNotEmpty() }
+        val id = planned().single().id
+        assertEquals(NetworkType.CONNECTED, planned().single().constraints.requiredNetworkType)
+        assertEquals(6 * 3_600_000L, planned().single().periodicityInfo!!.repeatIntervalMillis)
+        Fresh.plan()
+        Thread.sleep(300)
+        assertEquals("asking again changes nothing", listOf(id), planned().map { it.id })
+        // What happens then.
+        Fresh.replace(Fresh.Memory())
+        MusicStore.keep(listOf(Tune("artist", "youtube", "UC1", "Artist 1")))
+        links["Artist 1"] = listOf("Old")
+        done { Fresh.wake() }
+        assertEquals(1, Fresh.memory.songs.size)
+        Fresh.replace(Fresh.Memory())
     }
 }

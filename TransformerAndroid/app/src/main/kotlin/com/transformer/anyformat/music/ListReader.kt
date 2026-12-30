@@ -183,7 +183,8 @@ object ListReader {
                         // "YourLibrary.json"
                         add(row["tracks"] as? JsonArray ?: row["songs"] as? JsonArray, "Liked songs", liked = true)
                         fun objects(key: String) = (row[key] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                        haul = haul.copy(albums = objects("albums").mapNotNull { tune(text(first(it, "album", "name")), text(it["artist"]), kind = "album") }, artists = objects("artists").mapNotNull { tune(text(it["name"]), null, kind = "artist") })
+                        haul = haul.copy(albums = objects("albums").mapNotNull { tune(text(first(it, "album", "name")), text(it["artist"]), kind = "album") },
+                            artists = objects("artists").mapNotNull { tune(text(it["name"]), null, kind = "artist") })
                     }
                     haul
                 }
@@ -246,10 +247,13 @@ object ListReader {
             /** Maps and lists that are still open, each with the name it will have. */
             private val open = ArrayDeque<Pair<Any, String?>>()
             private var key: String? = null
+            @Suppress("UNCHECKED_CAST")
             private fun put(value: Any) {
-                val home = open.lastOrNull()?.first
-                @Suppress("UNCHECKED_CAST")
-                when (home) { null -> result = value; is ArrayList<*> -> (home as ArrayList<Any>) += value; else -> { key?.let { if (it in wanted || it[0].isDigit()) (home as HashMap<String, Any>)[it] = value }; key = null } }
+                when (val home = open.lastOrNull()?.first) {
+                    null -> result = value
+                    is ArrayList<*> -> (home as ArrayList<Any>) += value
+                    else -> { key?.let { if (it in wanted || it.firstOrNull()?.isDigit() == true) (home as HashMap<String, Any>)[it] = value }; key = null }
+                }
             }
             override fun begin(name: String) { if (name == "dict") { open += LinkedHashMap<String, Any>() to key; key = null } else if (name == "array") { open += ArrayList<Any>() to key; key = null } }
             override fun end(name: String, said: String) {

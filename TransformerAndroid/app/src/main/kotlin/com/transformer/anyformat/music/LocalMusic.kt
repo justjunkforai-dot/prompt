@@ -71,12 +71,11 @@ object LocalMusic {
             App.context.contentResolver.query(table, columns, which, null, order)?.use { row ->
                 while (row.moveToNext()) {
                     val plain = Tune.file(File(row.getString(0) ?: continue))
-                    val artist = row.getString(2)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
-                    found += Found(
-                        // Without an artist, the "album" is only the folder's name.
-                        plain.copy(title = row.getString(1)?.trim()?.ifEmpty { null } ?: plain.title, artist = artist, album = if (artist == null) null else row.getString(3)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }, duration = row.getLong(4).takeIf { it > 0 }?.div(1000.0)),
-                        row.getLong(5) * 1000,
-                    )
+                    fun text(column: Int): String? = row.getString(column)?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
+                    val artist = text(2)
+                    // Without an artist, the "album" is only the folder's name.
+                    val tune = plain.copy(title = text(1) ?: plain.title, artist = artist, album = if (artist == null) null else text(3), duration = row.getLong(4).takeIf { it > 0 }?.div(1000.0))
+                    found += Found(tune, row.getLong(5) * 1000)
                 }
             }
         }
