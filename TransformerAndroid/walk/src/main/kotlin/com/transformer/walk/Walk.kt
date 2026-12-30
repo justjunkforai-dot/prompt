@@ -1,0 +1,120 @@
+package com.transformer.walk
+
+import android.content.Intent
+import android.graphics.Point
+import android.graphics.Rect
+import android.net.Uri
+import android.os.SystemClock.sleep
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import java.io.File
+import java.util.regex.Pattern
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+
+const val APP = "com.transformer.anyformat"
+
+/** What a person does with the app. Pictures of the screens land in /data/local/tmp/walk. */
+@RunWith(AndroidJUnit4::class)
+abstract class Walk {
+    protected val phone: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    protected val width get() = phone.displayWidth
+    protected val height get() = phone.displayHeight
+    protected fun shell(command: String): String = phone.executeShellCommand(command)
+
+    /** Shows what was on the screen when something went wrong. */
+    @get:Rule val watcher = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) { snap("failed-${description.methodName}"); tell("without what was wanted, in ${description.methodName}") }
+    }
+    @Before fun awake() { phone.wakeUp(); shell("wm dismiss-keyguard") }
+    @After fun end() { phone.setOrientationNatural(); phone.unfreezeRotation(); shell("settings put system font_scale 1.0") }
+
+    /** Starts the app as if it had just been installed. */
+    protected fun start(wishes: String = "samples", tab: String? = null) {
+        shell("am force-stop $APP")
+        shell("pm clear $APP")
+        shell("rm -rf /sdcard/Download/Transformer")
+        for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
+        shell("setprop debug.transformer.start \"$wishes\"")
+        open()
+        tab?.let { tap(By.desc(it)) }
+    }
+    protected fun open() {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        context.startActivity(context.packageManager.getLaunchIntentForPackage(APP)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue("the app opens", phone.wait(Until.hasObject(By.pkg(APP).desc("Music")), 60_000))
+    }
+    protected fun link(address: String) { shell("am start -W -a android.intent.action.VIEW -d $address $APP") }
+
+    protected fun tag(name: String): BySelector = By.res(name)
+    protected fun tags(start: String): BySelector = By.res(Pattern.compile(Pattern.quote(start) + ".*"))
+    protected fun find(what: BySelector, seconds: Int = 20): UiObject2 {
+        val found = phone.wait(Until.findObject(what), seconds * 1000L)
+        assertNotNull("there should be $what", found)
+        return found!!
+    }
+    protected fun has(what: BySelector, seconds: Int = 0): Boolean = if (seconds == 0) phone.hasObject(what) else phone.wait(Until.hasObject(what), seconds * 1000L)
+    protected fun goes(what: BySelector, seconds: Int = 10) = assertTrue("$what should be gone", phone.wait(Until.gone(what), seconds * 1000L))
+    protected fun tap(what: BySelector, seconds: Int = 20) {
+        // It may be drawn anew in the very moment it's touched.
+        for (attempt in 1..3) try { return find(what, seconds).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e }
+    }
+    /** Scrolls down until it's there. */
+    protected fun seek(what: BySelector, most: Int = 8): UiObject2 {
+        repeat(most) { phone.findObject(what)?.let { if (it.visibleBounds.centerY() < height * 0.78) return it }; swipe(0.5, 0.7, 0.5, 0.4); sleep(500) }
+        return find(what, 3)
+    }
+    protected fun hold(what: BySelector) { val at = find(what).visibleCenter; press(at.x, at.y, 900) }
+    protected fun press(x: Int, y: Int, milliseconds: Int) { phone.swipe(arrayOf(Point(x, y), Point(x, y)), milliseconds / 5) }
+    /** From here to there, in parts of the screen. */
+    protected fun swipe(x: Double, y: Double, toX: Double, toY: Double, steps: Int = 24) { phone.swipe((width * x).toInt(), (height * y).toInt(), (width * toX).toInt(), (height * toY).toInt(), steps) }
+    protected fun scroll(down: Boolean = true) = swipe(0.5, if (down) 0.72 else 0.35, 0.5, if (down) 0.3 else 0.75)
+    protected fun type(into: BySelector, text: String) { tap(into); sleep(400); find(into).text = text }
+
+    protected fun snap(name: String) {
+        shell("mkdir -p /data/local/tmp/walk")
+        shell("screencap -p /data/local/tmp/walk/$name.png")
+    }
+    protected fun say(text: String) { android.util.Log.i("WALK", text); println("CHECKED $text") }
+    protected fun tell(what: String) {
+        val names = phone.findObjects(By.pkg(APP)).mapNotNull { one -> runCatching { listOfNotNull(one.resourceName, one.contentDescription, one.text).filter { it.isNotEmpty() }.joinToString("/").takeIf { it.isNotEmpty() } }.getOrNull() }
+        say("screen $what: " + names.distinct().joinToString(" | ").take(3000))
+    }
+
+    /** Nothing at the bottom of the screen lies on top of something else, or outside of it. */
+    protected fun checkApart(vararg names: BySelector) {
+        val frames = names.map { it to find(it, 10).visibleBounds }
+        for ((n, one) in frames.withIndex()) {
+            assertTrue("${one.first} is on the screen", Rect(0, 0, width, height).contains(one.second) && one.second.width() > 8 && one.second.height() > 8)
+            for (two in frames.drop(n + 1)) assertFalse("${one.first} and ${two.first} lie on top of each other: ${one.second} ${two.second}", Rect(one.second).apply { inset(2, 2) }.intersect(two.second))
+        }
+    }
+    /** The last line of a long list has to come out above the small player, not under it. */
+    protected fun checkEnd(what: String, last: BySelector, bar: BySelector = tag("mini-player")) {
+        repeat(6) { scroll() }
+        sleep(1000)
+        val end = find(last, 5).visibleBounds
+        val top = find(bar, 5).visibleBounds.top
+        assertTrue("the end of $what is covered: $end, bar at $top", end.bottom <= top + 2)
+    }
+    /** How evenly the pictures came since the last time. An emulator draws without a graphics chip, so this says little about a real phone. */
+    protected fun frames(what: String) {
+        val told = shell("dumpsys gfxinfo $APP")
+        fun number(name: String) = Regex("$name: ([0-9.]+)").find(told)?.groupValues?.get(1)
+        say("frames $what: ${number("Total frames rendered")} drawn, ${number("Janky frames")} late, middle ${number("50th percentile")} ms, 95th ${number("95th percentile")} ms")
+        shell("dumpsys gfxinfo $APP reset")
+    }
+}
