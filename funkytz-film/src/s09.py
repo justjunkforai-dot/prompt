@@ -91,7 +91,7 @@ class Shot:
         if E.si==0 or getattr(s,'_pf',None)!=E.ft:s._pf=E.ft;s.panel(max(0.,E.ft-4.));E.tex('panel',s.ps.np().copy(),wrap=False);s.tprint(E,max(0.,E.ft-4.))  # also when the shutter opens before the cut
         # colour floods out of the pressed swatch
         cx=(PMm@np.array([*s.pt(44+k*207+95,464),1]))[:3];wv=(cx[0],cx[1],2.6*eo(q/.30,1.5) if k else 99.,math.exp(-q*5) if k else 0.);E.u.update(uKeyPos=(-2.7,2.0,2.3),uKeyCol=(2.0,1.95,1.87),uAmb=.66,uSky=.65,uRim=(0,0,0));E.keyc=(0,-.35,-.1);E.keyr=1.15;E.keysize=.26;E.skyr=1.2
-        E.draw(s.card,'floodw',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.67),uP1=tuple(np.array(pv[1])*.67)+(0,),uWv=wv,uSpec=0.,cast=False)
+        E.draw(s.card,'floodw',tr(0,-.33,-.55)@sc(9,5,1),uBase=tuple(np.array(bg)*.67),uP1=tuple(np.array(pv[1])*.67)+(0,),uWv=wv,uSpec=0.,uSky=0.,uAmb=1.02,uKeyCol=(1.24,1.21,1.16),cast=False)
         hit=lambda b,d=9.,f=17.:math.exp(-(t-b)*d)*math.sin((t-b)*f) if t>b else 0.
         yaw=.11*math.sin(t*1.7+.4)-.34*math.sin(math.pi*pr(1.16,1.5,t))**2+.30*hit(1.5)+sum(sg*.34*hit(b) for b,sg in((2.,-1),(2.5,1),(3.,-1)));big=[1,1,1.03,1.06][sz]*(1+.022*kick+.004*kk+.05*(hit(3.125,12,24)+hit(3.25,12,24)))
         M=tr(X0,Y0+.010*math.sin(t*3)-.018*sum(abs(hit(b,8,14)) for b in(1.5,2.,2.5,3.)),0)@rz(.018*math.sin(t*2.1))@ry(yaw)@tr(0,-.09,0)@sc(1.17*big)@tr(0,.09/1.17,0)

@@ -62,7 +62,8 @@ for i,h in enumerate((16.,16.5,17.,17.5)):put('balloon1',h+.03,-20,rate=1.0+.1*i
 put('whoosh1',18.08,-7,rate=1.05,rev=-16,dk=3);put('hang2',18.6,-27,a=.55,b=1.6,hp=900)
 for i in range(6):h=19+i*.5;put(W(i),h-.02,-5.5,pan=(-.75,.75)[i%2],rate=1.12,rev=-18,dk=2.5);put(SL(i),h+.04,-11,rate=1.25);put('click2',h+.05,-14,rate=.8,rev=-18)
 for i in range(6):put(c('shutter',1+i%2),19+i*.5+.015,-11,pan=(.4,-.4)[i%2],rate=1.+.05*(i%2),rev=-14)
-for i,h in enumerate((.55,1.55,2.55)):put(c('shutter',1+i%2),h,-13,pan=(-.4,.4,0.)[i],rev=-12)
+for i,h in enumerate((.52,1.08,1.58)):put('whoosh4',h,-17,rate=1.55+.1*i,pan=(.4,-.3,.3)[i],rev=-14)   # the prints whip along the needle
+put('shing2',1.08,-24,rate=1.25,pan=-.3,rev=-7)
 # --- S6 dragon, focus (22-26)
 put('whoosh4',22.3,-9,rate=.8,rev=-14);put(SL(2),22.34,-10,rate=.8,rev=-16)
 for i,(h,g) in enumerate(((22.95,-25),(23.08,-22),(23.2,-20),(23.3,-18),(23.4,-16))):put(c('spark',1+i%2),h,g,pan=rng.uniform(-.6,.6),rate=rng.uniform(1.1,1.6),rev=-14)

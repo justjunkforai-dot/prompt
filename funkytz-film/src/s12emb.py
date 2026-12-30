@@ -77,7 +77,7 @@ def many(s,E,t):  # 6..8 (s12x goes on to 9.5)
         E.draw(s.card,'plain',tr(0,0,-.75)@sc(14,8,1),uBase=tuple(np.array(bg)*(.66+.3*fl)),uRough=1.,uSpec=0.,uSky=0.,cast=False)
         pop=1+.035*math.exp(-q*11)*math.sin(min(1.,q*9)*math.pi);who(('hood','tee','shirt')[k],RX,RY,sc(pop),wrap=bg,sw=-.7+2.4*q,fl=.40*fl,wr=.26,sl=(RX-.5+2.2*q,RY+.25-.6*q,2.6,.55))
         # the word is a patch on the wall beside the head
-        zw=-.70;f_=(R-zw)/R;W0=1.03;u=eo((q+.03)/.12,3);sq=.13*math.exp(-q*13)*math.cos(q*42);hw=R*math.tan(math.radians(19.5))*16/9;cx=hw*.915-W0/2-.012*q;P=np.array([math.cos(a)*cx,-.24+.285,-math.sin(a)*cx]);P=e+(P-e)*(f_*u+.55*(1-u))   # stays put in the frame, whatever the lens does
+        zw=-.57;f_=(R-zw)/R;W0=1.03;u=eo((q+.03)/.12,3);sq=.13*math.exp(-q*13)*math.cos(q*42);hw=R*math.tan(math.radians(19.5))*16/9;cx=hw*.915-W0/2-.012*q;P=np.array([math.cos(a)*cx,-.24+.285,-math.sin(a)*cx]);P=e+(P-e)*(f_*u+.55*(1-u))   # stays put in the frame, whatever the lens does
         patch(tr(*P)@ry(a)@rz(.030*sd+(1-u)*.35)@rx(-.5*(1-u)),W0*(f_*u+.75*(1-u)),sq)
         # burst of loose thread ends round the flower on the cut
         if q<.17 and E.si==0:
