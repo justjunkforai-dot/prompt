@@ -10,6 +10,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         start(this)
+        SampleStart.prepare()
         Paths.cleanTemporary()
         Start.everything(this)
     }

@@ -1,0 +1,7 @@
+HSPLcom/transformer/anyformat/core/App;->**(**)**
+HSPLcom/transformer/anyformat/core/Prefs;->**(**)**
+HSPLcom/transformer/anyformat/core/Paths;->**(**)**
+HSPLcom/transformer/anyformat/music/**;->**(**)**
+HSPLcom/transformer/anyformat/ui/**;->**(**)**
+Lcom/transformer/anyformat/ui/**;
+Lcom/transformer/anyformat/music/**;
