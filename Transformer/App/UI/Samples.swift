@@ -50,7 +50,7 @@ enum Samples {
         }
     }
 
-    static func prepareIfAsked() {
+    @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

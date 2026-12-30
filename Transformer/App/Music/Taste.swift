@@ -189,7 +189,9 @@ struct Taste: Codable {
             for (i, one) in rest.prefix(80).enumerated() {
                 let same = artists.filter { $0 == one.artist }.count
                 if same >= most { continue }
-                let score = one.score - (artists.suffix(3).contains(one.artist) ? 0.6 : 0) - Double(same) * 0.08
+                // The nearer the artist's last song, the worse. Twice in a row only when there's nobody else.
+                let near = artists.lastIndex(of: one.artist).map { artists.count - 1 - $0 } ?? 9
+                let score = one.score - (near == 0 ? 2.5 : near < 3 ? 0.6 : 0) - Double(same) * 0.08
                 if score > top { (best, top) = (i, score) }
             }
             // Only artists that had their turn are left.

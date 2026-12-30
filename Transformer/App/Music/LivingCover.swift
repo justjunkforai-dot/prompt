@@ -86,7 +86,7 @@ final class LivingCoverView: UIView {
         for (n, part) in (scene.sublayers ?? []).enumerated() {
             part.frame = scene.bounds
             guard n > 0, let light = part.sublayers?.first else { continue }
-            let i = n - 1, size = side * [0.95, 0.8, 0.9, 0.7][i % 4], away = side * [0.24, 0.3, 0.2, 0.33][i % 4], angle = Double(i) * .pi / 2 + 0.6
+            let i = n - 1, size = side * [0.95, 0.8, 0.9, 0.7][i % 4], away = side * [0.24, 0.3, 0.2, 0.33][i % 4], angle = CGFloat(i) * .pi / 2 + 0.6
             light.bounds = CGRect(x: 0, y: 0, width: size, height: size)
             light.position = CGPoint(x: side / 2 + cos(angle) * away, y: side / 2 + sin(angle) * away)
             guard !UIAccessibility.isReduceMotionEnabled else { continue }

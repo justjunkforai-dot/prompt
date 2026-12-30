@@ -273,6 +273,7 @@ final class SystemVolume: ObservableObject {
 }
 
 struct VolumeBar: View {
+    var touched: () -> Void = {}
     @ObservedObject private var volume = SystemVolume.shared
     @State private var held: Double?
 
@@ -294,7 +295,7 @@ struct VolumeBar: View {
         let shown = held ?? volume.level
         HStack(spacing: 11) {
             Image(systemName: "speaker.fill").scaleEffect(held != nil && shown <= 0 ? 1.25 : 1)
-            StretchBar(value: volume.level, held: $held, moved: { volume.set($0) }) { volume.set($0) }
+            StretchBar(value: volume.level, held: $held, moved: { volume.set($0) }) { volume.set($0); touched() }
             Image(systemName: "speaker.wave.3.fill").scaleEffect(held != nil && shown >= 1 ? 1.25 : 1)
         }
         .font(.footnote).foregroundStyle(.white.opacity(held == nil ? 0.55 : 1))

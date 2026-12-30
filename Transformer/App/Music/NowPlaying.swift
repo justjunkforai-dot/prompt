@@ -199,7 +199,7 @@ struct NowPlayingFace: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            Scrubber(clock: player.clock, isLive: player.isLive, isMoving: player.isPlaying && !player.isBuffering, format: player.format) { player.seek(to: $0) }
+            Scrubber(clock: player.clock, isLive: player.isLive, isMoving: player.isPlaying && !player.isBuffering, format: player.format) { touches += 1; player.seek(to: $0) }
                 .frame(height: 52)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -214,7 +214,7 @@ struct NowPlayingFace: View {
                 Spacer(minLength: 0)
             }
             .frame(height: 92)
-            VolumeBar().frame(height: 40)
+            VolumeBar { touches += 1 }.frame(height: 40)
             HStack(spacing: 0) {
                 side("quote.bubble", .lyrics, "Lyrics")
                 Spacer()
@@ -232,7 +232,6 @@ struct NowPlayingFace: View {
             }
             .frame(height: 52)
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in touches += 1 })
     }
 
     private func side(_ symbol: String, _ side: CardState.Side, _ name: String) -> some View {
@@ -240,7 +239,7 @@ struct NowPlayingFace: View {
     }
 
     private func round(_ symbol: String, on: Bool, _ name: String, _ action: @escaping () -> Void) -> some View {
-        Button { Feel.tap(); action() } label: {
+        Button { touches += 1; Feel.tap(); action() } label: {
             Image(systemName: symbol).font(.title3.weight(on ? .semibold : .regular)).foregroundStyle(on ? .black : .white.opacity(0.72))
                 .frame(width: 40, height: 40)
                 .background { Circle().fill(.white.opacity(0.9)).scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0) }
