@@ -1,12 +1,12 @@
 #!/bin/bash
 # Builds the native engines (FFmpeg + codecs, libarchive, 7-Zip) as static libraries.
-#   scripts/build-deps.sh iphoneos | iphonesimulator | linux
-# "linux" exists so the engines can be exercised without a Mac.
+#   scripts/build-deps.sh iphoneos | iphonesimulator | android-arm64 | android-x86_64 | linux
+# "linux" exists so the engines can be exercised without a Mac or a phone.
 # Sources are unpacked into a fresh temporary directory on every run. Finished packages are
 # remembered in $PREFIX/done, so an interrupted build picks up where it stopped.
 set -uo pipefail
 
-PLATFORM=${1:?usage: build-deps.sh iphoneos|iphonesimulator|linux}
+PLATFORM=${1:?usage: build-deps.sh iphoneos|iphonesimulator|android-arm64|android-x86_64|linux}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${WORK:-$ROOT/build}
 PREFIX=$WORK/deps/$PLATFORM
@@ -40,6 +40,16 @@ case $PLATFORM in
     export CC=gcc CXX=g++ AR=ar RANLIB=ranlib STRIP=strip
     FLAGS="-O2 -fPIC"; HOST=(); VPX=(--target=x86_64-linux-gcc)
     FF=() ;;  # needs nasm: without it FFmpeg's x86 scaler produces garbage
+  android-*)
+    NDK=${ANDROID_NDK_HOME:?where the Android NDK is}
+    CPU=${PLATFORM#android-}; CPU=${CPU/arm64/aarch64}
+    TOOLS=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+    export CC="$TOOLS/$CPU-linux-android28-clang" CXX="$TOOLS/$CPU-linux-android28-clang++" AR="$TOOLS/llvm-ar" NM="$TOOLS/llvm-nm"
+    export RANLIB="$TOOLS/llvm-ranlib" STRIP="$TOOLS/llvm-strip" STRINGS="$TOOLS/llvm-strings"
+    FLAGS="-O2 -fPIC"; HOST=(--host="$CPU-linux-android"); VPX=(--target="${CPU/aarch64/arm64}-linux-gcc")
+    # Threads are part of Android's C library, but some build scripts insist on linking this.
+    "$AR" rcs "$PREFIX/lib/libpthread.a"
+    FF=(--enable-cross-compile --target-os=android --arch="$CPU" --nm="$NM") ;;
   iphoneos|iphonesimulator)
     SDK=$(xcrun --sdk "$PLATFORM" --show-sdk-path)
     ARCH=arm64; SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
@@ -84,8 +94,12 @@ build_zstd() {
 build_libarchive() {
   fetch libarchive https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz bde832a5e3344dc723cfe9cc37f8e54bde04565bfe6f136bc1bd31ab352e9fab
   local system=() option
-  [ "$PLATFORM" = linux ] || system=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$PLATFORM" -DCMAKE_OSX_ARCHITECTURES="$ARCH"
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_MACOSX_BUNDLE=OFF)
+  case $PLATFORM in
+    iphone*) system=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$PLATFORM" -DCMAKE_OSX_ARCHITECTURES="$ARCH"
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_MACOSX_BUNDLE=OFF) ;;
+    android-*) system=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=android-28
+      -DANDROID_ABI="$([ "$CPU" = aarch64 ] && echo arm64-v8a || echo x86_64)" -DBZIP2_INCLUDE_DIR="$PREFIX/include" -DBZIP2_LIBRARIES="$PREFIX/lib/libbz2.a") ;;
+  esac
   for option in TEST TAR CPIO CAT UNZIP OPENSSL MBEDTLS NETTLE LIBB2 LZ4 LZO LIBXML2 EXPAT ACL XATTR WERROR; do system+=("-DENABLE_$option=OFF"); done
   mkdir -p "$SRC/libarchive/out"; cd "$SRC/libarchive/out"
   # CMake picks the compiler and target itself
@@ -114,6 +128,7 @@ build_lame() {
   fetch lame https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
   # lame 3.100 lists a symbol it no longer defines
   sed -i.bak '/lame_init_old/d' "$SRC/lame/include/libmp3lame.sym"
+  case $PLATFORM in android-*) HOST=(--host="$CPU-linux-gnu") ;; esac  # it's older than Android
   autotools lame --disable-frontend --disable-gtktest --disable-decoder
 }
 
@@ -145,9 +160,47 @@ build_vpx() {
   run make install
 }
 
+# iPhones bring these along: bzip2, and a chip that makes H.264. Android has neither (its chips differ too much to rely on),
+# and iOS knows AV1 and JavaScript too.
+build_bzip2() {
+  fetch bzip2 https://archive.ubuntu.com/ubuntu/pool/main/b/bzip2/bzip2_1.0.8.orig.tar.gz ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+  cd "$SRC/bzip2"
+  run make -j"$JOBS" libbz2.a CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$FLAGS -D_FILE_OFFSET_BITS=64"
+  cp libbz2.a "$PREFIX/lib/"; cp bzlib.h "$PREFIX/include/"
+}
+
+build_x264() {
+  fetch x264 https://github.com/mirror/x264/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9
+  autotools x264 --disable-cli --enable-pic --disable-opencl --bit-depth=8 --extra-cflags="$FLAGS"
+}
+
+build_dav1d() {
+  fetch dav1d https://github.com/videolan/dav1d/archive/refs/tags/1.6.0.tar.gz e3793e721f13318e5793f6c6d38dd4584a53870b24a39af76f1ad2cb2c6d294a
+  cd "$SRC/dav1d"
+  local cross=()
+  if [ "$PLATFORM" != linux ]; then
+    printf "[binaries]\nc='%s'\ncpp='%s'\nar='%s'\nstrip='%s'\n[host_machine]\nsystem='android'\ncpu_family='%s'\ncpu='%s'\nendian='little'\n" \
+      "$CC" "$CXX" "$AR" "$STRIP" "$CPU" "$CPU" > cross.txt
+    cross=(--cross-file cross.txt)
+  fi
+  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  run meson setup out ${cross[@]+"${cross[@]}"} --prefix="$PREFIX" --libdir=lib --buildtype=release --default-library=static -Db_staticpic=true -Denable_tools=false -Denable_tests=false
+  run ninja -C out install
+}
+
+build_quickjs() {
+  fetch quickjs https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.19.0.tar.gz 99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf
+  cd "$SRC/quickjs"
+  local n
+  for n in dtoa libregexp libunicode quickjs; do run "$CC" $FLAGS -std=gnu11 -D_GNU_SOURCE -DNDEBUG -funsigned-char -c $n.c -o $n.o; done
+  "$AR" rcs "$PREFIX/lib/libquickjs.a" dtoa.o libregexp.o libunicode.o quickjs.o
+  cp quickjs.h "$PREFIX/include/"
+}
+
 build_ffmpeg() {
   fetch ffmpeg https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.1.tar.gz f117507dc501f2a6c11f9241d8d0c3213846cfad91764361af37befd6b6c523d
   python3 "$ROOT/scripts/patch-fftools.py" "$SRC/ffmpeg"
+  case $PLATFORM in iphone*) ;; *) FF+=(--enable-gpl --enable-libx264 --enable-libdav1d) ;; esac
   cd "$SRC/ffmpeg"
   ./configure --prefix="$PREFIX" --cc="$CC" --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" "${FF[@]}" \
     --extra-cflags="$FLAGS -I$PREFIX/include" --extra-ldflags="$FLAGS -L$PREFIX/lib" \
@@ -167,6 +220,14 @@ build_ffmpeg() {
   "$AR" rcs "$PREFIX/lib/libfftools.a" "${objects[@]}"
 }
 
+FFMPEG=ffmpeg-7.1.1
+case $PLATFORM in iphone*) ;; *)
+  FFMPEG=ffmpeg-7.1.1-x264
+  package bzip2-1.0.8 build_bzip2
+  package x264-31e19f9 build_x264
+  package dav1d-1.6.0 build_dav1d
+  package quickjs-0.19.0 build_quickjs ;;
+esac
 package xz-5.6.4 build_xz
 package zstd-1.5.7 build_zstd
 package libarchive-3.8.1 build_libarchive
@@ -175,7 +236,7 @@ package lame-3.100 build_lame
 package opus-1.5.2 build_opus
 package webp-1.5.0 build_webp
 package vpx-1.15.0 build_vpx
-if [ ${#FAILED[@]} -eq 0 ]; then package ffmpeg-7.1.1 build_ffmpeg; fi
+if [ ${#FAILED[@]} -eq 0 ]; then package "$FFMPEG" build_ffmpeg; fi
 ls -lh "$PREFIX/lib"
 [ ${#FAILED[@]} -eq 0 ] || { echo "Failed: ${FAILED[*]}"; exit 1; }
 echo "Done: $PREFIX"

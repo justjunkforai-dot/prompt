@@ -1,4 +1,4 @@
-// An eight-band equalizer that sits between AVPlayer and the speaker. Switched off, it leaves every sample as it was.
+// An eight-band equalizer that sits between the player and the speaker. Switched off, it leaves every sample as it was.
 #include "equalizer.h"
 #include "sing.h"
 #include <math.h>
@@ -12,7 +12,7 @@ static _Atomic float wanted[TF_BANDS];  // decibels
 static atomic_int active, version;
 
 typedef struct { double b0, b1, b2, a1, a2; } Filter;
-typedef struct {
+typedef struct Equalizer {
     double rate, preamp;
     int version, floats, interleaved, channels;
     Filter filters[TF_BANDS];
@@ -82,6 +82,35 @@ void tf_equalizer_try(float *samples, int frames, double rate) {
     free(e);
 }
 
+// MARK: For players that hand the sound over themselves
+
+Sound *tf_sound_new(double rate, int channels) {
+    Equalizer *e = calloc(1, sizeof *e);
+    if (!e) return NULL;
+    e->rate = rate;
+    e->version = -1;
+    e->channels = channels;
+    e->sing = channels == 2 ? tf_sing_new(rate) : NULL;
+    return e;
+}
+
+int tf_sound_active(const Sound *e) { return e && (atomic_load(&active) || (e->sing && tf_sing_active(e->sing))); }
+
+void tf_sound_run(Sound *e, float *samples, int frames) {
+    if (!e) return;
+    if (e->sing && tf_sing_active(e->sing)) tf_sing_run(e->sing, samples, samples + 1, 2, frames);
+    if (!atomic_load(&active)) return;
+    refresh(e);
+    for (int c = 0; c < e->channels && c < CHANNELS; c++) run(e, samples + c, frames, e->channels, c);
+}
+
+void tf_sound_free(Sound *e) {
+    if (!e) return;
+    if (e->sing) tf_sing_free(e->sing);
+    free(e);
+}
+
+#ifdef __APPLE__
 // MARK: The tap
 
 static void tap_init(MTAudioProcessingTapRef tap, void *client, void **storage) { *storage = calloc(1, sizeof(Equalizer)); }
@@ -137,3 +166,4 @@ MTAudioProcessingTapRef tf_equalizer_tap(void) {
     MTAudioProcessingTapRef tap = NULL;
     return MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap) == noErr ? tap : NULL;
 }
+#endif

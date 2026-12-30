@@ -1,0 +1,54 @@
+name: Transformer Android app
+on:
+  push:
+    paths: ['TransformerAndroid/**', 'Transformer/Native/**', 'Transformer/Downloader/*.py', 'Transformer/scripts/build-deps.sh', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  # FFmpeg, 7-Zip and friends for phones (arm64), for the emulator (x86_64), and for tests without either (linux).
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android-arm64, android-x86_64, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=android-engines1-${{ matrix.platform }}-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Transformer/build/deps/${{ matrix.platform }}
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: android-engines1-${{ matrix.platform }}-
+      - id: build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nasm ninja-build
+          pip install -q meson
+          Transformer/scripts/build-deps.sh ${{ matrix.platform }}
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Transformer/build/deps/${{ matrix.platform }}
+          key: ${{ steps.build.outcome == 'success' && steps.key.outputs.key || format('android-engines1-{0}-partial-{1}', matrix.platform, github.run_id) }}
+      - run: TransformerAndroid/scripts/build-native.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: |
+            TransformerAndroid/app/src/main/jniLibs
+            TransformerAndroid/build/linux
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "NDK $ANDROID_NDK_HOME $ANDROID_NDK_LATEST_HOME"; ls $ANDROID_HOME/ndk $ANDROID_HOME/platforms $ANDROID_HOME/build-tools; nproc; free -g | head -2; ls -l /dev/kvm
+          v() { echo "$1 $2: $(curl -fsSL https://dl.google.com/dl/android/maven2/$(tr . / <<< $1)/$2/maven-metadata.xml | grep -oE '<version>[^<]*' | sed 's/<version>//' | tail -5 | tr '\n' ' ')"; }
+          v com.android.tools.build gradle; v androidx.compose compose-bom; v androidx.compose.material material-icons-extended; v androidx.media3 media3-exoplayer
+          v androidx.activity activity-compose; v androidx.core core-ktx; v androidx.work work-runtime; v androidx.glance glance-appwidget; v androidx.webkit webkit
+          v androidx.javascriptengine javascriptengine; v androidx.palette palette; v androidx.profileinstaller profileinstaller; v androidx.test.ext junit; v androidx.test runner
+          v androidx.test.uiautomator uiautomator; v androidx.lifecycle lifecycle-runtime-compose; v androidx.concurrent concurrent-futures; v androidx.compose.material3 material3
