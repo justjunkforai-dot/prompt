@@ -73,6 +73,7 @@ struct MusicView: View {
                 .animation(Motion.fade, value: part)
             }
             .refreshable { if part == "discover" { async let mixes: Void = ForYou.shared.refresh(); await MusicFront.shared.load(again: true); await mixes } }
+            .endsAboveBars()
             .background(Backdrop())
             .navigationTitle("Music")
             .toolbar {
@@ -100,6 +101,7 @@ struct MusicView: View {
                     case .doubts: DoubtsView()
                     }
                 }
+                .endsAboveBars()
                 .background(Backdrop())
                 .zoomsFrom(route)
             }

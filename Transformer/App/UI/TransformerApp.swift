@@ -87,17 +87,19 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $library.tab) {
-            MusicView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+            WithBars { MusicView() } bars: { bars }
                 .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
-            NavigationStack(path: $library.path) {
-                FolderView(folder: Paths.documents)
-                    .navigationDestination(for: URL.self) { url in
-                        if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
-                    }
+            WithBars {
+                NavigationStack(path: $library.path) {
+                    FolderView(folder: Paths.documents).endsAboveBars()
+                        .navigationDestination(for: URL.self) { url in
+                            Group { if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) } }.endsAboveBars()
+                        }
+                }
+            } bars: {
+                // They don't know about the stack's own buttons at the bottom and would cover them.
+                if !library.isSelecting { bars }
             }
-            // These bars don't know about the stack's own buttons at the bottom and would cover them.
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !library.isSelecting { bars } }
             .tabItem { Label("Files", systemImage: "folder.fill") }.tag(Library.Tab.files)
         }
     }
@@ -111,6 +113,37 @@ private extension RootView {
             if !isTyping || tall != .compact { MiniPlayer() }
         }
     }
+}
+
+/// A tab, with the bars floating over its end. Every screen in it leaves room for them with `endsAboveBars`:
+/// since iOS 27 a NavigationStack doesn't tell its screens about room that's taken outside of it.
+private struct WithBars<Content: View, Bars: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let bars: Bars
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            content.environment(\.barsHeight, height)
+            VStack(spacing: 0) { bars }
+                .background { GeometryReader { box in Color.clear.onAppear { height = box.size.height }.onChange(of: box.size.height) { height = $0 } } }
+        }
+    }
+}
+
+private struct BarsHeight: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private extension EnvironmentValues { var barsHeight: CGFloat { get { self[BarsHeight.self] } set { self[BarsHeight.self] = newValue } } }
+
+private struct EndsAboveBars: ViewModifier {
+    @Environment(\.barsHeight) private var height
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+}
+
+extension View {
+    /// For every screen inside a tab: its last line comes out above the small player.
+    func endsAboveBars() -> some View { modifier(EndsAboveBars()) }
 }
 
 /// Progress of what's running (a conversion and a download can run side by side), then a pointer to the result.
