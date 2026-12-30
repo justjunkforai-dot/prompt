@@ -40,7 +40,7 @@ jobs:
         run: |
           run=$(sed -n 's/.*\[film of: \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) > /dev/null 2>&1 &
-          for mac in xcode-27 macos-26 macos-26-intel; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n "test-results-$mac-screens" -D results && break; done
+          for mac in xcode-27 macos-26 macos-26-intel; do gh run download "$run" -R "$GITHUB_REPOSITORY" -p "test-results-$mac-screens*" -D results && break; done
           wait
           find results -name '*.mov' | while read -r film; do
             name=$(basename "$film" .mov)
@@ -52,7 +52,7 @@ jobs:
   # GitHub is often short of Apple-silicon Macs and drops jobs after 15 minutes of waiting. Building the
   # app is pure cross-compiling, so an Intel Mac does it just as well: first one to finish wins.
   ipa:
-    if: "!contains(github.event.head_commit.message, '[no mac]')"
+    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[screens only]')"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -84,7 +84,8 @@ jobs:
           path: Transformer/build/Transformer.ipa
 
   # The newest iOS is on the Macs called "xcode-27". iOS 26 is tested on both kinds of Macs for the reason above,
-  # iOS 18 on the older Intel ones. "[iOS 27]" or "[iOS 26]" in a commit message runs only that one.
+  # iOS 18 on the older Intel ones. "[iOS 27]" or "[iOS 26]" in a commit message runs only that one,
+  # "[screens only]" leaves the engine and the app file out.
   test:
     if: "!contains(github.event.head_commit.message, '[no mac]')"
     runs-on: ${{ matrix.runner }}
@@ -93,7 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 27]') && '["xcode-27"]' || contains(github.event.head_commit.message, '[iOS 26]') && '["macos-26", "macos-26-intel"]' || '["xcode-27", "macos-26-intel", "macos-15-intel", "macos-26"]') }}
-        part: [engine, screens]
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[screens only]') && '["screens-1", "screens-2"]' || '["engine", "screens-1", "screens-2"]') }}
     steps:
       - uses: actions/checkout@v4
       - id: cache

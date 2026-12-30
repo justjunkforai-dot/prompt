@@ -3,8 +3,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # A commit message with "[tests: testOne testTwo]" runs only those, for quick rounds. Plain commits run everything.
-# PART is "engine" or "screens", so that two Macs can share the work. Without it, one does both.
-case "${PART:-}" in engine) ALL=TransformerTests ;; screens) ALL=TransformerUITests ;; *) ALL= ;; esac
+# PART is "engine" or "screens", so that several Macs can share the work. Without it, one does both.
+# "screens-1" and "screens-2" are every other one of the walks through the app.
+case "${PART:-}" in engine) ALL=TransformerTests ;; screens*) ALL=TransformerUITests ;; *) ALL= ;; esac
 ONLY=()
 NAMES=$(sed -n 's/.*\[tests: \([^]]*\)\].*/\1/p' <<< "${COMMIT_MESSAGE:-}")
 for name in $NAMES; do
@@ -13,6 +14,13 @@ for name in $NAMES; do
 done
 if [ -n "$NAMES" ] && [ ${#ONLY[@]} -eq 0 ]; then echo "None of the named tests are in this part."; exit 0; fi
 if [ -z "$NAMES" ] && [ -n "$ALL" ]; then ONLY=("-only-testing:$ALL"); fi
+case "${PART:-}" in screens-[12])
+  if [ -z "$NAMES" ]; then
+    ONLY=()
+    for name in $(grep -oh "func test[A-Za-z0-9]*" UITests/*.swift | awk -v half="${PART#screens-}" 'NR % 2 == half % 2 { print $2 }'); do ONLY+=("-only-testing:TransformerUITests/ScreenTests/$name"); done
+  fi ;;
+esac
+echo "Tests: ${ONLY[*]:-all}"
 
 # Intel Macs with macOS 15 couldn't start the iOS 26 simulator, so they test on iOS 18 with their default Xcode.
 if [ "$(uname -m)" = arm64 ] || [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then . scripts/newest-xcode.sh; else xcodebuild -version; fi
@@ -80,7 +88,7 @@ trap 'kill $SITE $FILMING $LINKS $HANGS 2>/dev/null' EXIT
 export TEST_RUNNER_RESULTS=/tmp/results
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
 # Smoothness is only worth measuring in code that's built like the real app.
-FAST=(); if [ "${PART:-}" = screens ]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
+FAST=(); if [[ "${PART:-}" == screens* ]]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 900 \
