@@ -92,6 +92,9 @@ struct PlayerCard: View {
     /// Nothing moves: then the corners can be the screen's own.
     @State private var isResting = false
     @State private var round = 0
+    /// Being built once out of sight, so that it doesn't stumble the first time it opens.
+    @State private var isWarming = false
+    @State private var wasWarmed = false
     // The finger
     private enum Pull { case none, down, sideways, ignored }
     @State private var pull = Pull.none
@@ -104,7 +107,9 @@ struct PlayerCard: View {
             let insets = room.safeAreaInsets
             let size = CGSize(width: room.size.width + insets.leading + insets.trailing, height: room.size.height + insets.top + insets.bottom)
             ZStack(alignment: .topLeading) {
-                if card.isHere, let tune = player.tune ?? last { layers(tune, size, insets) }
+                if card.isHere || isWarming, let tune = player.tune ?? last {
+                    layers(tune, size, insets).opacity(card.isHere ? 1 : 0).allowsHitTesting(card.isHere).accessibilityHidden(!card.isHere)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
@@ -114,6 +119,7 @@ struct PlayerCard: View {
         .foregroundStyle(.white)
         .sheet(isPresented: $equalizer) { EqualizerView() }
         .onChange(of: player.tune) { if let new = $0 { last = new } }
+        .task(id: player.tune?.id) { await prepare() }
         // The next cover is there before it's needed.
         .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune { _ = await Covers.load(next, 360) } }
     }
@@ -178,6 +184,19 @@ struct PlayerCard: View {
     }
 
     // MARK: Moving
+
+    /// The colours of the song, and the first time everything else, before somebody opens the player.
+    private func prepare() async {
+        guard let tune = player.tune else { return }
+        await LivingCoverView.prepare(await Covers.load(tune, 48))
+        guard !wasWarmed else { return }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        guard !Task.isCancelled, !card.isHere else { return }
+        isWarming = true
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        isWarming = false
+        wasWarmed = true
+    }
 
     private func change(_ open: Bool, _ size: CGSize) {
         round += 1

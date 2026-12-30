@@ -32,12 +32,34 @@ final class LivingCoverView: UIView {
         guard id != shown else { return }
         shown = id
         work?.cancel()
+        if let ready = Self.made.object(forKey: Self.key(image, strength)) { return change(to: ready.pools) }
         work = Task { [weak self] in
-            let pools = await Task.detached(priority: .userInitiated) { Pools(image, strength) }.value
+            let pools = await Self.pools(image, strength)
             guard !Task.isCancelled, let self, let pools else { return }
             self.change(to: pools)
         }
     }
+
+    // MARK: Worked out before
+
+    /// Holds on to the picture too: as long as it's here, no other one can have its address.
+    private final class Made {
+        let image: UIImage?, pools: Pools
+        init(_ image: UIImage?, _ pools: Pools) { (self.image, self.pools) = (image, pools) }
+    }
+    private static let made: NSCache<NSString, Made> = { let c = NSCache<NSString, Made>(); c.countLimit = 16; return c }()
+    private static func key(_ image: UIImage?, _ strength: Double) -> NSString {
+        let id = image.map { ObjectIdentifier($0) } ?? ObjectIdentifier(plain)
+        return "\(id.hashValue) \(strength)" as NSString
+    }
+    private static func pools(_ image: UIImage?, _ strength: Double) async -> Pools? {
+        if let ready = made.object(forKey: key(image, strength)) { return ready.pools }
+        guard let pools = await Task.detached(priority: .userInitiated, operation: { Pools(image, strength) }).value else { return nil }
+        made.setObject(Made(image, pools), forKey: key(image, strength))
+        return pools
+    }
+    /// So that the colours are there at once when they're needed.
+    static func prepare(_ image: UIImage?) async { _ = await pools(image, 1) }
 
     private func change(to pools: Pools) {
         let new = CALayer(), old = scene
@@ -225,7 +247,7 @@ struct CoverGlow: View {
     @State private var looked = false
 
     var body: some View {
-        LivingCover(image: image, isPlain: looked && image == nil, strength: strength)
+        LivingCover(image: image ?? tune.flatMap { Covers.ready($0, 48) }, isPlain: looked && image == nil, strength: strength)
             .accessibilityHidden(true)
             .task(id: tune?.art ?? tune?.id) {
                 guard let tune else { return }

@@ -252,6 +252,7 @@ extension ScreenTests {
         snap("42-results")
         let artist = app.buttons.matching(NSPredicate(format: "identifier IN {'tune-Daft Punk', 'card-Daft Punk'}")).firstMatch
         if artist.waitForExistence(timeout: 5) {
+            film("pages")
             artist.tap()
             _ = app.buttons["play-all"].waitForExistence(timeout: 60)
             sleep(5)
@@ -265,8 +266,11 @@ extension ScreenTests {
                 sleep(4)
                 snap("44-album")
                 app.navigationBars.buttons.element(boundBy: 0).tap()
+                sleep(2)
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(2)
+            film(nil)
         }
         let chip = app.buttons["filter-soundcloud"], first = app.buttons["filter-songs"]
         XCTAssert(first.waitForExistence(timeout: 10))
@@ -346,9 +350,14 @@ extension ScreenTests {
         sleep(7)
         snap("75-lyrics-alone")
         XCTAssert(app.buttons["now-wake"].waitForExistence(timeout: 10), "the controls should step aside")
-        app.buttons["now-wake"].tap()
-        XCTAssert(app.buttons["now-queue"].waitForExistence(timeout: 5))
-        app.buttons["now-queue"].tap()
+        // They only stay for a moment, and this computer isn't always quick enough.
+        let queue = app.buttons["now-queue"], height = app.windows.firstMatch.frame.height
+        for _ in 0..<5 where !queue.isSelected {
+            if app.buttons["now-wake"].exists { app.buttons["now-wake"].tap() }
+            usleep(700_000)
+            if queue.exists, queue.frame.maxY < height { queue.tap() }
+            usleep(700_000)
+        }
         sleep(2)
         snap("76-queue")
         app.buttons["now-queue"].tap()
