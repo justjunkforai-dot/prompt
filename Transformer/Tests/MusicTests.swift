@@ -210,7 +210,8 @@ final class MusicTests: XCTestCase {
             return "\(short.title), \(Player.shared.format), \(Player.shared.clock.length) s"
         }
         await check("radio") {
-            let station = try XCTUnwrap(try await Music.search("jazz", "stations").shelves.first?.items.first)
+            let found = try await Music.search("jazz", "stations").shelves.flatMap(\.items)
+            let station = try XCTUnwrap(found.first)
             Player.shared.play([station])
             try await self.wait("the radio should play", 45) { Player.shared.clock.time > 1 || Player.shared.problem != nil }
             defer { Player.shared.close() }
