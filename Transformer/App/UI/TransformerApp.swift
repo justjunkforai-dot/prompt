@@ -21,6 +21,7 @@ struct TransformerApp: App {
                 .onOpenURL { url in
                     // transformer:https://… lets a Shortcut or another app hand over a link
                     if url.scheme == "transformer" { library.linking = .init(address: String(url.absoluteString.dropFirst("transformer:".count))) }
+                    else if Transfer.isExport(url) { library.tab = .music; library.music = [.transfer]; Transfer.shared.read(files: [url]) }
                     else { library.add([url], thenOpen: true) }
                 }
         }

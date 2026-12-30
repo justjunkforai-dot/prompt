@@ -100,6 +100,12 @@ final class Transfer: ObservableObject {
         }
     }
 
+    /// Files like "my_spotify_data.zip", which are shared to the app to be read, not to be kept.
+    static func isExport(_ file: URL) -> Bool {
+        let name = file.lastPathComponent.lowercased()
+        return ["zip", "csv", "json"].contains(file.pathExtension.lowercased()) && ["spotify", "exportify", "tunemymusic", "tune my music", "soundiiz"].contains { name.contains($0) }
+    }
+
     func read(files: [URL]) {
         read("Reading…") {
             var haul = Haul()
@@ -269,7 +275,8 @@ final class Transfer: ObservableObject {
         store.found(found)
         ForYou.shared.follow(names.filter { $0.kind == "artist" }.compactMap { found[$0.id] })
         if !doubts.isEmpty { memory.doubts += doubts }
-        latest = Array((names.compactMap { found[$0.id] }.filter { $0.art != nil } + latest).prefix(8))
+        var seen = Set<String>()
+        latest = Array((names.compactMap { found[$0.id] }.filter { $0.art != nil } + latest).filter { seen.insert($0.id).inserted }.prefix(8))
     }
 
     /// The album is often missing where the song was found.

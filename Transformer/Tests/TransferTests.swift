@@ -44,6 +44,11 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(names(ListReader.pasted("Adele - Hello\nU2 - One").lists.first), ["Hello / Adele", "One / U2"])
     }
 
+    @MainActor func testWhichFilesAreExports() {
+        XCTAssertTrue(["my_spotify_data.zip", "spotify_playlists.zip", "My Spotify Library.csv"].allSatisfy { Transfer.isExport(URL(fileURLWithPath: "/" + $0)) })
+        XCTAssertFalse(["photos.zip", "spotify.mp3", "table.csv"].contains { Transfer.isExport(URL(fileURLWithPath: "/" + $0)) })
+    }
+
     func testReadingAniTunesLibrary() throws {
         let song: [String: Any] = ["Name": "N", "Artist": "A", "Total Time": 200000, "Play Count": 9, "Play Date UTC": Date(timeIntervalSince1970: 1_700_000_000)]
         let whole: [String: Any] = ["Tracks": ["12": song], "Playlists": [["Name": "Library", "Master": true, "Playlist Items": [["Track ID": 12]]], ["Name": "Mine", "Playlist Items": [["Track ID": 12]]]]]
