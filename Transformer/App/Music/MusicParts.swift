@@ -12,6 +12,7 @@ enum Go {
     /// What a tap does: songs play, everything else opens.
     static func tap(_ tune: Tune, among tunes: [Tune] = [], _ library: Library) {
         guard tune.plays else { return library.music.append(.page(tune)) }
+        guard Offline.shared.canPlay(tune) else { return Player.shared.say("“\(tune.title)” isn't on this iPhone, and you're offline.") }
         if tunes.count > 1, let place = tunes.firstIndex(of: tune) { Player.shared.play(tunes, at: place) } else { Player.shared.play([tune]) }
     }
     /// Opens a page from anywhere, also from the big player.
@@ -118,6 +119,7 @@ struct TuneRow: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var player = Player.shared
+    @ObservedObject private var offline = Offline.shared
 
     private var isCurrent: Bool { player.tune?.id == tune.id && tune.plays }
 
@@ -152,6 +154,7 @@ struct TuneRow: View {
                 .foregroundStyle(.secondary).accessibilityLabel("More about \(tune.title)")
         }
         .frame(minHeight: 56)
+        .opacity(tune.plays && !offline.canPlay(tune) ? 0.38 : 1)
         .contextMenu { TuneMenu(tune: tune) }
     }
 

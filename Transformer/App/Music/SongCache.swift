@@ -3,7 +3,7 @@ import Foundation
 
 /// Songs that were fetched to be played. The oldest go when there's no more room.
 enum SongCache {
-    private struct Note: Codable { var ready: Music.Ready; var date: Date }
+    private struct Note: Codable { var ready: Music.Ready; var date: Date; var tune: Tune? }
     private static let home = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("songs", isDirectory: true)
 
     /// Megabytes.
@@ -31,13 +31,26 @@ enum SongCache {
     }
 
     static func remember(_ ready: Music.Ready, as tune: Tune, _ quality: SoundQuality) {
-        guard ready.live != true, let data = try? JSONEncoder().encode(Note(ready: ready, date: Date())) else { return }
+        guard ready.live != true, let data = try? JSONEncoder().encode(Note(ready: ready, date: Date(), tune: tune)) else { return }
         for name in Set([tune.id, ready.item.id]) {
             // The file is only in the folder it was fetched into.
             let folder = folder(name + "|" + quality.rawValue)
             if let file = ready.file, !file.hasPrefix(folder.path) { continue }
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? data.write(to: folder.appendingPathComponent("ready.json"), options: .completeFileProtectionUntilFirstUserAuthentication)
+        }
+    }
+
+    /// Songs that are here from beginning to end, the latest first.
+    static func songs() -> [Tune] {
+        var have = Set<String>()
+        return all().sorted { $0.date > $1.date }.compactMap { folder in
+            guard let data = try? Data(contentsOf: folder.url.appendingPathComponent("ready.json")), let note = try? JSONDecoder().decode(Note.self, from: data), let file = note.ready.file,
+                  FileManager.default.fileExists(atPath: folder.url.appendingPathComponent((file as NSString).lastPathComponent).path) else { return nil }
+            // Under the name it was asked for, because that's how it's found again; with what the site knows about it.
+            var tune = note.ready.item
+            if let asked = note.tune { tune.key = asked.key; tune.source = asked.source }
+            return tune.source != "file" && have.insert(tune.id).inserted ? tune : nil
         }
     }
 

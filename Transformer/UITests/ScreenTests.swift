@@ -285,6 +285,23 @@ extension ScreenTests {
 }
 
 extension ScreenTests {
+    func testOffline() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-samples", "-offline-mode", "YES"]
+        app.launch()
+        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Music"].tap()
+        XCTAssert(app.buttons["offline-shuffle"].waitForExistence(timeout: 20), "the user's own songs play without internet")
+        sleep(1)
+        snap("60-offline")
+        app.buttons["offline-shuffle"].tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        app.buttons["Music settings"].tap()
+        XCTAssert(app.switches["offline-mode"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        snap("61-music-settings")
+    }
+
     /// Choosing artists, the mixes made from them, and the queue that follows.
     func testMadeForYou() throws {
         continueAfterFailure = true

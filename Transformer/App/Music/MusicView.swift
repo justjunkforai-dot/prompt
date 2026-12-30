@@ -16,7 +16,7 @@ final class MusicFront: ObservableObject {
     }
 
     func load(again: Bool = false) async {
-        guard !loading, again || Date().timeIntervalSince(date) > 3600 * 2 else { return }
+        guard !loading, !Offline.shared.isOn, again || Date().timeIntervalSince(date) > 3600 * 2 else { return }
         loading = true
         problem = nil
         defer { loading = false }
@@ -89,8 +89,11 @@ struct MusicView: View {
 struct DiscoverView: View {
     @ObservedObject private var front = MusicFront.shared
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var offline = Offline.shared
 
-    var body: some View {
+    var body: some View { if offline.isOn { OfflineView() } else { online } }
+
+    private var online: some View {
         Group {
             ForYouView()
             if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24)))) }
@@ -112,6 +115,7 @@ struct MusicLibraryView: View {
     @State private var naming = false
     @State private var importing = false
     @State private var text = ""
+    @ObservedObject private var offline = Offline.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
@@ -123,6 +127,13 @@ struct MusicLibraryView: View {
                 tile("Most played", "chart.bar.fill", nil, .most)
                 tile("Saved", "bookmark.fill", store.all.saved.count, .saved)
             }
+            Toggle(isOn: $offline.isChosen) {
+                HStack(spacing: 12) {
+                    Image(systemName: "airplane").foregroundStyle(Theme.silver)
+                    VStack(alignment: .leading, spacing: 2) { Text("Offline mode").font(.subheadline.weight(.medium)); Text("Only plays what's on this iPhone").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            .tint(Color(white: 0.55)).padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch")
             VStack(alignment: .leading, spacing: 10) {
                 Text("Playlists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
@@ -248,6 +259,7 @@ struct SongList: View {
         let all = tunes, shown = filter.isEmpty ? all : all.filter { ($0.title + " " + $0.line).localizedCaseInsensitiveContains(filter) }, songs = shown.filter(\.plays)
         List {
             if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).plainRow() }
+            if case .liked = kind, filter.isEmpty { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
             ForEach(shown) { tune in
                 TuneRow(tune: tune, among: songs).plainRow()
                     .swipeActions(edge: .trailing) { remover(tune) }
@@ -328,6 +340,7 @@ struct PlaylistView: View {
                         Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
                     }
                     PlayButtons(tunes: list.tunes)
+                    KeepOfflineToggle(key: id.uuidString, tunes: list.tunes)
                 }
                 .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 12).plainRow()
                 if list.tunes.isEmpty {
@@ -598,6 +611,13 @@ struct SearchView: View {
             guard !asked.isEmpty else { return }
             page = nil
             problem = nil
+            if Offline.shared.isOn {
+                // What's here can still be found.
+                await Offline.shared.lookNow()
+                let words = asked.lowercased().split(separator: " "), all = Offline.shared.songs + LocalMusic.find().map { LocalMusic.known[$0.id] ?? $0 }
+                page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
+                return
+            }
             do { page = try await Music.search(asked, filter) } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }

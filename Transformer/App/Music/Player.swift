@@ -115,8 +115,8 @@ final class Player: NSObject, ObservableObject {
     // MARK: Starting something
 
     func play(_ tunes: [Tune], at start: Int = 0, shuffled: Bool = false) {
-        let playable = tunes.enumerated().filter { $0.element.plays }
-        guard !playable.isEmpty else { return }
+        let offline = Offline.shared, playable = tunes.enumerated().filter { $0.element.plays && offline.canPlay($0.element) }
+        guard !playable.isEmpty else { return offline.isOn && !tunes.isEmpty ? say("None of these are on this iPhone, and you're offline.") : () }
         var entries = playable.map { Entry(tune: $0.element) }
         var first = playable.firstIndex { $0.offset >= start } ?? 0
         leave(skipped: false)
@@ -158,7 +158,7 @@ final class Player: NSObject, ObservableObject {
         let skipped = leave(skipped: true)
         // Before the next one starts: what's coming shouldn't be more of the same.
         if skipped, flow.streak > 0 { replanNow() }
-        if index + 1 < queue.count { load(index + 1) } else if repeats == .all, !queue.isEmpty { load(0) } else { seek(to: 0); pause(); listen() }
+        if let place = place(after: index) { load(place) } else if repeats == .all, !queue.isEmpty { load(0) } else { seek(to: 0); pause(); listen() }
     }
 
     func previous() {
@@ -292,8 +292,16 @@ final class Player: NSObject, ObservableObject {
     /// The song after this one, if it's already known.
     private var following: Entry? {
         if repeats == .one { return nil }
-        if index + 1 < queue.count { return queue[index + 1] }
-        return repeats == .all && queue.count > 1 ? queue.first : nil
+        if let place = place(after: index) { return queue[place] }
+        return repeats == .all && queue.count > 1 ? queue.first { Offline.shared.canPlay($0.tune) } : nil
+    }
+    /// Without internet, songs that aren't here are passed over.
+    private func place(after place: Int) -> Int? { queue.indices.first { $0 > place && Offline.shared.canPlay(queue[$0].tune) } }
+
+    func connectionChanged() {
+        guard !queue.isEmpty else { return }
+        lookAhead()
+        planIfNeeded()
     }
 
     // MARK: What the app picks
@@ -321,9 +329,9 @@ final class Player: NSObject, ObservableObject {
         guard mayPick, let entry else { return }
         planning?.cancel()
         lessons = 0
+        if Offline.shared.isOn { return planOffline(asked: asked) }
         planning = Task {
             defer { if !Task.isCancelled { planning = nil } }
-            let mine = ForYou.shared
             let seeds = seeds(entry)
             let missing = seeds.map(\.tune).filter { !flow.knows($0) }
             do {
@@ -337,13 +345,15 @@ final class Player: NSObject, ObservableObject {
             } catch {
                 guard !Task.isCancelled, !queue.isEmpty else { return }
                 // No internet: go on with what's on the phone.
-                if comingUp.isEmpty {
-                    let picks = Flow.offline(25, from: store.downloads, queue: queue.map(\.tune), taste: mine.taste, profile: mine.profile, luck: .random(in: 0 ... .max))
-                    replaceTail(picks, keeping: 0)
-                }
-                if asked { say(comingUp.isEmpty ? "No similar songs were found." : "You're offline, so these are from your downloads.") }
+                if comingUp.isEmpty { planOffline(asked: asked) }
             }
         }
+    }
+
+    private func planOffline(asked: Bool) {
+        let mine = ForYou.shared, picks = Flow.offline(25, from: Offline.shared.songs, queue: queue[..<tail].map(\.tune), taste: mine.taste, profile: mine.profile, luck: .random(in: 0 ... .max))
+        if !picks.isEmpty { replaceTail(picks, keeping: 0) }
+        if asked { say(picks.isEmpty ? "No similar songs were found." : "You're offline, so these are from this iPhone.") }
     }
 
     /// After a skip there's no time to ask anyone.
@@ -552,6 +562,10 @@ final class Player: NSObject, ObservableObject {
             guard FileManager.default.fileExists(atPath: file.path) else { throw AppError.message("“\(tune.title)” isn't on this iPhone any more.") }
             return try await Self.own(file, tune, nil)
         }
+        if Offline.shared.isOn {
+            guard let kept = SoundQuality.allCases.lazy.compactMap({ SongCache.find(tune, $0) }).first(where: { $0.file != nil }) else { throw AppError.message("“\(tune.title)” isn't on this iPhone, and you're offline.") }
+            return kept
+        }
         let quality = SoundQuality.chosen, tap = Equalizer.shared.isOn
         if let kept = SongCache.find(tune, quality), kept.file != nil || !whole && !(tap && kept.url?.contains(".m3u8") == true) { return kept }
         let ready = try await Music.prepare(tune, quality, into: SongCache.folder(tune, quality), ahead: ahead, whole: whole, tap: tap)
@@ -682,9 +696,9 @@ final class Player: NSObject, ObservableObject {
         releaseBackground()
         failures += 1
         let trouble = error as? Downloader.Problem ?? Downloader.Problem(message: error.localizedDescription)
-        if !trouble.browser, failures < 3, following != nil, index + 1 < queue.count {
+        if !trouble.browser, failures < 3, let place = place(after: index) {
             say("“\(tune?.title ?? "This song")” couldn't be played, so it was skipped.")
-            return load(index + 1)
+            return load(place)
         }
         pause()
         problem = trouble

@@ -90,8 +90,8 @@ struct MusicPage: Codable {
     var songs: [Tune] { shelves.first?.items.filter(\.plays) ?? [] }
 }
 
-struct Lyrics: Decodable {
-    struct Line: Decodable { var time: Double?; var text: String }
+struct Lyrics: Codable {
+    struct Line: Codable { var time: Double?; var text: String }
     var lines: [Line]
     var timed: Bool
     var from: String?
@@ -124,7 +124,11 @@ enum SoundQuality: String, CaseIterable, Identifiable {
         case .small: return "A small version for slow or expensive connections."
         }
     }
-    static var chosen: SoundQuality { UserDefaults.standard.string(forKey: "sound-quality").flatMap(SoundQuality.init) ?? .original }
+    static var isMobile = false
+    static var chosen: SoundQuality {
+        if isMobile, let choice = UserDefaults.standard.string(forKey: "mobile-quality").flatMap(SoundQuality.init) { return choice }
+        return UserDefaults.standard.string(forKey: "sound-quality").flatMap(SoundQuality.init) ?? .original
+    }
 }
 
 /// The Swift end of Downloader/music.py.
@@ -150,9 +154,26 @@ enum Music {
     }
     static func search(_ text: String, _ filter: String) async throws -> MusicPage { try await ask(MusicPage.self, "search", ["text": text, "filter": filter], slot: 2) }
     static func home() async throws -> MusicPage { try await ask(MusicPage.self, "home", [:], slot: 2) }
-    static func open(_ tune: Tune) async throws -> MusicPage { try await ask(MusicPage.self, "open", ["item": try plain(tune)], slot: 2) }
+    /// Pages that were open before are shown again when the site can't be reached.
+    static func open(_ tune: Tune) async throws -> MusicPage {
+        let name = tune.id + (tune.params ?? "")
+        do {
+            let page = try await ask(MusicPage.self, "open", ["item": try plain(tune)], slot: 2)
+            if tune.kind == "album" || tune.kind == "playlist" { Beside.write(page, "pages", name) }
+            return page
+        } catch {
+            if error is CancellationError { throw error }
+            guard let kept = Beside.read(MusicPage.self, "pages", name) else { throw error }
+            return kept
+        }
+    }
     static func link(_ url: String) async throws -> MusicPage { try await ask(MusicPage.self, "link", ["url": url], slot: 2) }
-    static func lyrics(_ tune: Tune) async throws -> Lyrics { try await ask(Lyrics.self, "lyrics", ["item": try plain(tune)], slot: 5) }
+    static func lyrics(_ tune: Tune) async throws -> Lyrics {
+        if let kept = Beside.read(Lyrics.self, "lyrics", tune.id) { return kept }
+        let found = try await ask(Lyrics.self, "lyrics", ["item": try plain(tune)], slot: 5)
+        if !found.lines.isEmpty { Beside.write(found, "lyrics", tune.id) }
+        return found
+    }
 
     static func next(_ tune: Tune) async throws -> [Tune] {
         struct Result: Decodable { var items: [Tune] }
@@ -165,6 +186,15 @@ enum Music {
         var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole, "tap": tap]
         argument.merge(try await Downloader.signIns(slot: slot)) { $1 }
         return try await ask(Ready.self, ahead ? "ahead" : "prepare", argument, slot: slot)
+    }
+
+    /// Fetches a whole song for later.
+    static func stock(_ tune: Tune, into folder: URL) async throws -> Ready {
+        var argument: [String: Any] = ["item": try plain(tune), "quality": SoundQuality.original.rawValue, "folder": folder.path, "whole": true, "tap": false]
+        argument.merge(try await Downloader.signIns(slot: 10)) { $1 }
+        let ready = try await ask(Ready.self, "stock", argument, slot: 10)
+        guard ready.file != nil else { throw AppError.message("This one can't be kept.") }
+        return ready
     }
 
     static func watch(_ tune: Tune, small: Bool) async throws -> Ready {
@@ -189,6 +219,10 @@ enum Music {
     private static func plain(_ tune: Tune) throws -> Any { try JSONSerialization.jsonObject(with: JSONEncoder().encode(tune)) }
 
     static func ask<T: Decodable>(_ type: T.Type, _ name: String, _ argument: [String: Any], slot: Int) async throws -> T {
+        // Only the phone's own files work without a connection.
+        if name != "local", await Offline.shared.isOn {
+            throw await Downloader.Problem(message: Offline.shared.isChosen ? "Offline mode is on, so only what's on this iPhone plays." : "You're offline. Songs that are on this iPhone still play.")
+        }
         var argument = argument
         argument["country"] = Locale.current.region?.identifier ?? ""
         let data = try await Downloader.call("music-" + name, argument, slot: slot)

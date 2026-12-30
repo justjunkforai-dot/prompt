@@ -222,10 +222,10 @@ final class Library: ObservableObject {
     }
 
     /// Saves songs into Documents/Music, where the Files app sees them too. Albums and playlists get a folder.
-    func keep(_ tunes: [Tune], as format: SongFormat, height: Int = 0, folder name: String? = nil) {
+    func keep(_ tunes: [Tune], as format: SongFormat, height: Int = 0, folder name: String? = nil, quietly: Bool = false, done: (() -> Void)? = nil) {
         let store = MusicStore.shared
         let wanted = tunes.filter { $0.plays && !$0.isLive && $0.source != "file" && store.file(of: $0)?.kind != format.rawValue }
-        guard !wanted.isEmpty else { return Player.shared.say(tunes.count == 1 ? "You already have this one." : "You already have all of these.") }
+        guard !wanted.isEmpty else { done?(); return quietly ? () : Player.shared.say(tunes.count == 1 ? "You already have this one." : "You already have all of these.") }
         let id = UUID()
         enqueue(wanted.count == 1 ? "Saving \(wanted[0].title)" : "Saving \(wanted.count) songs", name: "", lane: .music, id: id) { [weak self] _ in
             var home = Paths.documents.appendingPathComponent("Music", isDirectory: true)
@@ -235,6 +235,7 @@ final class Library: ObservableObject {
             }
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
             var saved: [URL] = [], failed: [String] = [], reason = ""
+            defer { if let done { Task { @MainActor in done() } } }
             for (n, tune) in wanted.enumerated() {
                 try Task.checkCancellation()
                 await self?.step(id, n, wanted.count)
@@ -249,12 +250,16 @@ final class Library: ObservableObject {
                         store.downloaded(tune, to: target, format: made.format, kind: format)
                         if made.item.id != tune.id { store.downloaded(made.item, to: target, format: made.format, kind: format) }
                     }
+                    // So that everything about it is there without internet.
+                    await Covers.keep(tune)
+                    if format != .mp4 { _ = try? await Music.lyrics(tune) }
                 } catch is CancellationError { throw CancellationError() } catch {
-                    if wanted.count == 1 { throw error }
+                    if wanted.count == 1, !quietly { throw error }
                     failed.append(tune.title)
                     reason = error.localizedDescription
                 }
             }
+            if quietly { return Made(urls: []) }
             guard let first = saved.first else { throw AppError.message(reason) }
             let note = failed.isEmpty ? nil : "\(saved.count) saved. \(failed.count) didn't work: \(failed.prefix(5).joined(separator: ", "))\(failed.count > 5 ? "…" : "").\n\n\(reason)"
             return Made(urls: [wanted.count == 1 ? first : home], note: note)

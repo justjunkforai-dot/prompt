@@ -47,6 +47,7 @@ struct RootView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { bars }
                 .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
         }
+        .onAppear { Offline.shared.library = library; Offline.shared.sync() }
         .sheet(isPresented: $player.isOpen) { NowPlayingView().environmentObject(library).preferredColorScheme(.dark) }
         .modifier(PlayerSheets(active: !player.isOpen))
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }

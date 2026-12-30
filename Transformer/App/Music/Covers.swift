@@ -17,8 +17,10 @@ enum Covers {
     static func load(_ tune: Tune, _ size: Double) async -> UIImage? {
         if let image = ready(tune, size) { return image }
         var data: Data?
-        if let url = tune.cover(size) {
-            data = try? await session.data(from: url).0
+        if let art = tune.art { data = Beside.data("covers", art) }
+        if data != nil {} else if let url = tune.cover(size) {
+            let request = await URLRequest(url: url, cachePolicy: Offline.shared.isOn ? .returnCacheDataDontLoad : .returnCacheDataElseLoad)
+            data = try? await session.data(for: request).0
             // Not every picture exists in every size.
             if data.flatMap(UIImage.init) == nil, let plain = tune.art.flatMap({ URL(string: $0) }), plain != url { data = try? await session.data(from: plain).0 }
         } else if let file = tune.fileURL {
@@ -31,6 +33,12 @@ enum Covers {
         let small = await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
         memory.setObject(small, forKey: key(tune, size), cost: Int(pixels * pixels * 4))
         return small
+    }
+
+    /// For songs that are kept: their cover stays with them.
+    static func keep(_ tune: Tune) async {
+        guard let art = tune.art, let url = tune.cover(400), Beside.data("covers", art) == nil, let data = try? await session.data(from: url).0, UIImage(data: data) != nil else { return }
+        Beside.keep(data, "covers", art)
     }
 
     private static func key(_ tune: Tune, _ size: Double) -> NSString { "\(tune.art ?? tune.id) \(Int(size))" as NSString }

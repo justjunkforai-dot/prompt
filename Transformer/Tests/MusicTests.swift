@@ -182,6 +182,44 @@ final class MusicTests: XCTestCase {
         XCTAssertThrowsError(try store.restore(tone("not-a-backup.wav")))
     }
 
+    func testOfflineMode() async throws {
+        let offline = Offline.shared, player = Player.shared, here = tune("song.webm", "Here"), away = tune("song.m4a", "Away")
+        offline.isChosen = false
+        defer { offline.isChosen = false; player.close() }
+        player.play([here])
+        try await wait("it should play once with internet") { player.clock.time > 0.5 }
+        player.close()
+        offline.isChosen = true
+        await offline.lookNow()
+        XCTAssertTrue(offline.canPlay(here), "what was played is still here")
+        XCTAssertFalse(offline.canPlay(away))
+        XCTAssertTrue(offline.songs.contains { $0.id == here.id })
+        do { _ = try await Music.search("anything", "all"); XCTFail("no searching while offline") } catch { XCTAssertTrue(error.localizedDescription.contains("Offline mode"), error.localizedDescription) }
+        player.play([away])
+        XCTAssertNil(player.tune)
+        XCTAssertNotNil(player.notice)
+        player.play([away, here, away])
+        XCTAssertEqual(player.queue.map(\.tune.title), ["Here"])
+        try await wait("it should play without internet") { player.clock.time > 1 }
+        XCTAssertNil(player.problem)
+        XCTAssertTrue(player.format.contains("Opus"), player.format)
+    }
+
+    func testKeepingAPlaylistOnThePhone() async throws {
+        let offline = Offline.shared, store = MusicStore.shared, library = Library(), song = tune("song.webm", "Kept \(UUID().uuidString.prefix(5))")
+        let list = store.makePlaylist("Kept \(UUID().uuidString.prefix(5))", [song])
+        let before = offline.library
+        offline.library = library
+        defer { offline.keep(list.id.uuidString, false); offline.library = before; store.deletePlaylist(list.id); try? store.removeDownload(song) }
+        XCTAssertNil(store.file(of: song))
+        offline.keep(list.id.uuidString, true)
+        try await wait("the song should be downloaded by itself", 60) { store.file(of: song) != nil && library.jobs.isEmpty }
+        XCTAssertNil(library.failure)
+        XCTAssertNil(library.note)
+        XCTAssertEqual(offline.lists.first { $0.key == list.id.uuidString }?.tunes.count, 1)
+        print("CHECKED music kept offline: \(store.file(of: song)?.path ?? "")")
+    }
+
     /// Needs the real services. YouTube turns these computers away, so it can't be asked for more than names here.
     func testRealMusic() async throws {
         var worked = 0

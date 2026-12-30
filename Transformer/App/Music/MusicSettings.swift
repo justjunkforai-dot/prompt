@@ -31,6 +31,7 @@ struct MusicSettings: View {
                         .buttonStyle(.plain).accessibilityIdentifier("quality-" + choice.rawValue)
                     }
                 } header: { Text("Sound quality") } footer: { Text("Nothing is ever compressed again on the way. The player shows the format you're hearing.") }
+                OfflineSettings()
                 Section("Playing") {
                     Toggle("Autoplay similar songs", isOn: $autoplay)
                     Button { dismiss(); library.music.append(.taste) } label: { HStack { Text("Your taste"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()) }.buttonStyle(.plain)

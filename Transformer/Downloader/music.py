@@ -1063,7 +1063,8 @@ def trouble(e):
     if told['browser'] and ('signed-in' in told['error'] or 'human' in told['error']):
         why = told['error'].rsplit('\n\n', 1)[-1]
         return {'error': 'This site wants to check you’re human, or only plays this for signed-in people. Sign in once in the browser here, then try again.\n\n' + why, 'browser': True}
-    return {**told, 'error': told['error'].replace('This link didn’t work', 'This didn’t work').replace('The link may be wrong, or it was deleted.', 'It may have been deleted.')}
+    # Signing in brings nothing back that's gone.
+    return {'browser': False, 'error': told['error'].replace('This link didn’t work', 'This didn’t work').replace('The link may be wrong, or it was deleted.', 'It may have been deleted.')}
 
 
 # name -> (slot, function). Calls in one slot wait for each other; a new one can cancel the last.
@@ -1074,6 +1075,7 @@ CALLS = {
     'music-next': (5, following), 'music-lyrics': (5, lyrics),
     'music-suggest': (6, suggest),
     'music-ahead': (7, prepare),  # the song after this one
+    'music-stock': (10, prepare),  # songs for later
     'music-follow': (9, related),  # for the queue, which can't wait for the mixes
     'music-related': (8, related), 'music-releases': (8, releases), 'music-starters': (8, starters),
 }

@@ -177,7 +177,7 @@ struct Flow: Codable {
         let taken = Set(queue.suffix(200).map(Taste.song))
         var random = Dice(luck)
         let liked = downloads.filter { !taken.contains(Taste.song($0)) && !taste.isBlocked($0) }.map { ($0, tanh((profile.songs[Taste.song($0)] ?? 0) / 2) + random.next()) }.sorted { $0.1 > $1.1 }.prefix(count).map(\.0)
-        return apart(liked, luck: luck) { Taste.artists($0).first ?? "" }.map { Pick(tune: $0, reason: "From your downloads") }
+        return apart(liked, luck: luck) { Taste.artists($0).first ?? "" }.map { Pick(tune: $0, reason: "On this iPhone") }
     }
 
     /// A shuffle that feels random: real chance often plays one artist three times in a row.
