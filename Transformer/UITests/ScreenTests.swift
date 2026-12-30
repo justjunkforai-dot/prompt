@@ -511,7 +511,10 @@ extension ScreenTests {
         for _ in 0..<6 where !(haptics.exists && haptics.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssert(haptics.exists)
         haptics.switches.firstMatch.tap()
-        XCTAssert(app.sliders["haptics-strength"].waitForExistence(timeout: 5))
+        // What appears below it may be outside of the screen, and then it doesn't exist yet.
+        let strength = app.sliders["haptics-strength"]
+        for _ in 0..<4 where !strength.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        XCTAssert(strength.exists)
         sleep(1)
         snap("62-haptics-settings")
         app.buttons["Done"].firstMatch.tap()
