@@ -72,6 +72,7 @@ enum Downloader {
     private static let startProblem: String? = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("downloader", isDirectory: true)
         try? FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        dropOldUpdates()
         setenv("TRANSFORMER_CACHE", caches.path, 1)
         setenv("TRANSFORMER_DATA", support.path, 1)
         setenv("HOME", NSHomeDirectory(), 1)
@@ -94,6 +95,16 @@ enum Downloader {
         defer { free(problem) }
         return problem.map { String(cString: $0) }
     }()
+
+    /// What was updated before the app itself was would hide something newer.
+    private static func dropOldUpdates() {
+        func newest(_ folder: URL) -> String? {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            return names.filter { $0.hasPrefix("yt_dlp-") && $0.hasSuffix(".dist-info") }.max { $0.compare($1, options: .numeric) == .orderedAscending }
+        }
+        guard let ours = newest(bundle.appendingPathComponent("packages")), let updated = newest(updates) else { return }
+        if ours.compare(updated, options: .numeric) == .orderedDescending { forgetUpdates() }
+    }
 
     // MARK: Calling
 
@@ -214,6 +225,10 @@ enum Downloader {
         guard result.updated else { return "You already have the newest version.\n\n\(list)" }
         // Only the freshly downloaded packages are replaced.
         for item in try FileManager.default.contentsOfDirectory(at: fresh, includingPropertiesForKeys: nil) {
+            // The label with the version on it has another name each time.
+            if item.pathExtension == "dist-info", let name = item.lastPathComponent.components(separatedBy: "-").first {
+                for old in (try? FileManager.default.contentsOfDirectory(at: updates, includingPropertiesForKeys: nil)) ?? [] where old.pathExtension == "dist-info" && old.lastPathComponent.hasPrefix(name + "-") { try? FileManager.default.removeItem(at: old) }
+            }
             let target = updates.appendingPathComponent(item.lastPathComponent)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: item, to: target)

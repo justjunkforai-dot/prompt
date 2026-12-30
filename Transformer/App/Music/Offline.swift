@@ -43,6 +43,8 @@ final class Offline: ObservableObject {
 
     private func network(_ on: Bool, _ mobile: Bool) {
         losing?.cancel()
+        // What was left out on the way comes when there's Wi-Fi again.
+        if isMobile, !mobile { failed = [] }
         isMobile = mobile
         SoundQuality.isMobile = mobile
         if on {
@@ -94,13 +96,15 @@ final class Offline: ObservableObject {
         (kept.contains("liked") ? [("liked", "Liked songs", store.all.liked)] : []) + (kept.contains("fresh") ? [("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [])] : []) + store.all.playlists.filter { kept.contains($0.id.uuidString) }.map { ($0.id.uuidString, $0.name, $0.tunes) }
     }
     private var mayUseMobileData: Bool { UserDefaults.standard.bool(forKey: "mobile-downloads") }
+    /// Songs may be fetched without having been asked for right now.
+    var mayFetch: Bool { !isOn && (!isMobile || mayUseMobileData) }
 
     /// Fetches what's missing. Songs taken out of a list stay on the phone: deleting is up to the user.
     func sync(after seconds: Double = 2) {
         syncing?.cancel()
         syncing = Task {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
-            guard !Task.isCancelled, !isOn, !isMobile || mayUseMobileData, let library else { return }
+            guard !Task.isCancelled, mayFetch, let library else { return }
             let removed = store.removed
             for list in lists {
                 let missing = list.tunes.filter { $0.plays && !removed.contains($0.id) && !$0.isLive && $0.source != "file" && $0.source != "match" && !pending.contains($0.id) && !failed.contains($0.id) && store.file(of: $0) == nil }
@@ -134,7 +138,7 @@ final class Offline: ObservableObject {
         for tune in wanted {
             // One at a time and without hurry, so that what the user plays comes first.
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled, !isOn, !isMobile || mayUseMobileData, misses < 2 else { return }
+            guard !Task.isCancelled, mayFetch, misses < 2 else { return }
             do {
                 let ready = try await Music.stock(tune, into: SongCache.folder(tune, .original))
                 SongCache.remember(ready, as: tune, .original)

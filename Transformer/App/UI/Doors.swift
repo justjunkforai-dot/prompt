@@ -8,6 +8,8 @@ final class Doors: ObservableObject {
 
     enum Way: Equatable {
         case mix, liked, search, paste, download(String), listen(String)
+        /// It leads to another place. The first two only start music.
+        var isPlace: Bool { self != .mix && self != .liked }
 
         /// "mix", "listen:https://…", or just an address, which is something to download.
         init?(_ text: String) {
@@ -39,6 +41,9 @@ final class Doors: ObservableObject {
     func enter(_ way: Way, _ library: Library) {
         self.way = nil
         let player = Player.shared
+        // Whatever sheet was up is on its way out, and has to be gone before the next can come.
+        let wait = Sheets.shared.open.isEmpty ? 0 : 0.7
+        func download(_ address: String) { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { library.linking = .init(address: address) } }
         switch way {
         case .mix, .liked:
             let choice: MusicChoice = way == .mix ? .mix : .liked, tunes = choice.tunes
@@ -57,16 +62,40 @@ final class Doors: ObservableObject {
         case .paste:
             player.isOpen = false
             let text = UIPasteboard.general.hasStrings ? UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
-            library.linking = .init(address: text.lowercased().hasPrefix("http") ? text : "")
+            download(text.lowercased().hasPrefix("http") ? text : "")
         case .download(let address):
             player.isOpen = false
-            library.linking = .init(address: address)
+            download(address)
         case .listen(let address):
             player.isOpen = false
             library.tab = .music
             library.music = [.link(address)]
         }
     }
+}
+
+/// Which sheets are up. iOS shows no alert on top of them, and one that tries is lost.
+@MainActor
+final class Sheets: ObservableObject {
+    static let shared = Sheets()
+    @Published fileprivate(set) var open: Set<UUID> = []
+}
+
+private struct SheetManners: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { Sheets.shared.open.insert(id) }
+            .onDisappear { Sheets.shared.open.remove(id) }
+            .onReceive(Doors.shared.$way) { way in if way?.isPlace == true { dismiss() } }
+    }
+}
+
+extension View {
+    /// For what slides up over the app: alerts wait for it to go, and it makes room for whoever comes in through a door.
+    func asSheet() -> some View { modifier(SheetManners()) }
 }
 
 /// Hears what was chosen on the app's icon.

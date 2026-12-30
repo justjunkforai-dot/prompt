@@ -309,6 +309,12 @@ extension ScreenTests {
         sleep(2)
         app.buttons["now-close"].tap()
         XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 10))
+        // A swipe skips, and that's all it does.
+        sleep(1)
+        app.buttons["mini-player"].swipeLeft()
+        sleep(2)
+        XCTAssertFalse(app.buttons["now-close"].exists, "a swipe on the small player shouldn't open the big one")
+        XCTAssertFalse(app.buttons["mini-player"].label.contains("Harbour"), "a swipe to the left should skip")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let list = app.buttons["playlist-Evening"]
         XCTAssert(list.waitForExistence(timeout: 10), "the new playlist should be in the library")

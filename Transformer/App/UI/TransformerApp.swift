@@ -39,9 +39,12 @@ struct TransformerApp: App {
 struct RootView: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var player = Player.shared
+    @ObservedObject private var sheets = Sheets.shared
+    @Environment(\.verticalSizeClass) private var tall
     @State private var password = ""
+    @State private var isTyping = false
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { library.converting != nil || library.moving != nil || library.linking != nil }
+    private var sheetOpen: Bool { !sheets.open.isEmpty || library.converting != nil || library.moving != nil || library.linking != nil || library.filing != nil }
 
     var body: some View {
         ZStack {
@@ -59,9 +62,11 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await catchUp() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in Fresh.plan() }
         .modifier(PlayerSheets(active: true))
-        .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
-        .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
-        .sheet(item: $library.linking) { LinkView(address: $0.address) }
+        .sheet(item: $library.converting) { ConvertView(urls: $0.urls).asSheet() }
+        .sheet(item: $library.moving) { MoveView(urls: $0.urls).asSheet() }
+        .sheet(item: $library.linking) { LinkView(address: $0.address).asSheet() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = sheets.open.isEmpty }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
         .alert("Something went wrong", isPresented: .init(get: { library.failure != nil && !sheetOpen }, set: { if !$0 { library.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.failure ?? "") }
@@ -99,7 +104,13 @@ struct RootView: View {
 }
 
 private extension RootView {
-    var bars: some View { VStack(spacing: 6) { ActivityBar(); MiniPlayer() } }
+    /// They'd ride on the keyboard, where the room is needed for what's found. Lying down there's no room at all.
+    var bars: some View {
+        VStack(spacing: 6) {
+            if !isTyping { ActivityBar() }
+            if !isTyping || tall != .compact { MiniPlayer() }
+        }
+    }
 }
 
 /// Progress of what's running (a conversion and a download can run side by side), then a pointer to the result.

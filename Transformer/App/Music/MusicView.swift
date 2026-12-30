@@ -42,9 +42,15 @@ struct MusicView: View {
     @EnvironmentObject private var library: Library
     @AppStorage("music-part") private var part = "discover"
     @State private var settings = false
-    @State private var width: CGFloat = 390
+    @State private var room = CGSize(width: 390, height: 700)
     @ObservedObject private var offline = Offline.shared
     @Namespace private var space
+
+    /// How tall the picture on an artist's page is. Lying down, the name and the play button should still be on the screen.
+    private var heroHeight: CGFloat {
+        if room.width > room.height { return max(200, (room.height * 0.7).rounded()) }
+        return min(460, (room.width * 1.08).rounded())
+    }
 
     var body: some View {
         NavigationStack(path: $library.music) {
@@ -99,9 +105,9 @@ struct MusicView: View {
             }
         }
         .environment(\.zoomSpace, space)
-        .environment(\.heroHeight, min(460, (width * 1.08).rounded()))
-        .background { GeometryReader { room in Color.clear.onAppear { width = room.size.width }.onChange(of: room.size.width) { width = $0 } } }
-        .sheet(isPresented: $settings) { MusicSettings() }
+        .environment(\.heroHeight, heroHeight)
+        .background { GeometryReader { now in Color.clear.onAppear { room = now.size }.onChange(of: now.size) { room = $0 } } }
+        .sheet(isPresented: $settings) { MusicSettings().asSheet() }
         // Songs that were still being looked up when the app was closed.
         .task(id: offline.isOn) { try? await Task.sleep(nanoseconds: 3_000_000_000); if !Task.isCancelled { Transfer.shared.resume() } }
     }
@@ -408,7 +414,7 @@ struct PlaylistView: View {
                     }
                     .frame(maxWidth: .infinity).padding(24).plainRow()
                 }
-                ForEach(shown) { TuneRow(tune: $0, among: shown).cascades($0, in: shown, arrived, after: 1).plainRow() }
+                ForEach(shown) { TuneRow(tune: $0, among: shown).cascades($0, in: shown, arrived, after: 1).plainRow().moveDisabled(order != .own) }
                     .onDelete { places in let gone = Set(places.map { shown[$0].id }); store.change(id) { $0.tunes.removeAll { gone.contains($0.id) } } }
                     .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
                 if !list.tunes.isEmpty, !editing.isEditing { FittingSongs(list: list).plainRow() }

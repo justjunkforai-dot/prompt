@@ -308,7 +308,7 @@ struct ForYouView: View {
         }
         .task { await mine.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await mine.refresh() } }
-        .sheet(isPresented: $picking) { ArtistPicker() }
+        .sheet(isPresented: $picking) { ArtistPicker().asSheet() }
     }
 
     private var welcome: some View {
@@ -393,6 +393,9 @@ struct ArtistPicker: View {
     @State private var text = ""
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
+    @State private var isSearching = false
+    /// Why the last search brought nobody.
+    @State private var missed: String?
 
     var body: some View {
         NavigationStack {
@@ -401,8 +404,10 @@ struct ArtistPicker: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Search for an artist", text: $text).autocorrectionDisabled().submitLabel(.search).onSubmit(find)
+                        if isSearching { ProgressView() }
                     }
                     .padding(.horizontal, 16).frame(height: 46).pane(23)
+                    if let missed { Text(missed).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                     if shown.isEmpty { Waiting(problem: problem) { attempt += 1 } } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 14, alignment: .top)], spacing: 18) {
                             ForEach(shown) { artist in
@@ -449,11 +454,17 @@ struct ArtistPicker: View {
 
     private func find() {
         let wanted = text.trimmingCharacters(in: .whitespaces)
-        guard !wanted.isEmpty else { return }
+        guard !wanted.isEmpty, !isSearching else { return }
+        isSearching = true
+        missed = nil
         Task {
-            guard let found = try? await Music.search(wanted, "artists").shelves.first?.items.prefix(6) else { return }
-            withAnimation { shown = found + shown.filter { old in !found.contains { $0.id == old.id } } }
-            text = ""
+            defer { isSearching = false }
+            do {
+                let found = Array((try await Music.search(wanted, "artists").shelves.first?.items ?? []).prefix(6))
+                guard !found.isEmpty else { return missed = "Nobody called “\(wanted)” was found." }
+                withAnimation { shown = found + shown.filter { old in !found.contains { $0.id == old.id } } }
+                text = ""
+            } catch { missed = error.problem.message }
         }
     }
 }

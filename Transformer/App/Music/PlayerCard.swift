@@ -131,7 +131,7 @@ struct PlayerCard: View {
         }
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.white)
-        .sheet(isPresented: $equalizer) { EqualizerView() }
+        .sheet(isPresented: $equalizer) { EqualizerView().asSheet() }
         .onChange(of: player.tune) { if let new = $0 { last = new } }
         .task(id: isResting && down <= 0) {
             guard isResting, down <= 0 else { return card.covers = false }

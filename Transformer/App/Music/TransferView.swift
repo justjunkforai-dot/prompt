@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct TransferView: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var transfer = Transfer.shared
+    @ObservedObject private var sheets = Sheets.shared
     @Environment(\.openURL) private var openURL
     @State private var choosing = false
     @State private var pasting = false
@@ -67,9 +68,9 @@ struct TransferView: View {
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let files) = result, !files.isEmpty { transfer.read(files: files) }
         }
-        .sheet(isPresented: $pasting) { PasteSheet() }
-        .sheet(isPresented: .init(get: { transfer.haul != nil }, set: { if !$0 { transfer.haul = nil } })) { if let haul = transfer.haul { ChooseLists(haul: haul) } }
-        .alert("Transfer", isPresented: .init(get: { transfer.problem != nil }, set: { if !$0 { transfer.problem = nil } })) {
+        .sheet(isPresented: $pasting) { PasteSheet().asSheet() }
+        .sheet(isPresented: .init(get: { transfer.haul != nil }, set: { if !$0 { transfer.haul = nil } })) { if let haul = transfer.haul { ChooseLists(haul: haul).asSheet() } }
+        .alert("Transfer", isPresented: .init(get: { transfer.problem != nil && transfer.haul == nil && sheets.open.isEmpty }, set: { if !$0 { transfer.problem = nil } })) {
             if transfer.problem?.contains("Media & Apple Music") == true, let settings = URL(string: UIApplication.openSettingsURLString) { Button("Open Settings") { openURL(settings) } }
             Button("OK", role: .cancel) {}
         } message: { Text(transfer.problem ?? "") }

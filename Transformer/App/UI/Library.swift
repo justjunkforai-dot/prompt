@@ -259,6 +259,8 @@ final class Library: ObservableObject {
             defer { if let done { Task { @MainActor in done() } } }
             for (n, tune) in wanted.enumerated() {
                 try Task.checkCancellation()
+                // A long list may outlast the Wi-Fi.
+                if quietly, await !Offline.shared.mayFetch { break }
                 await self?.step(id, n, wanted.count)
                 do {
                     let folder = try Paths.temporary()

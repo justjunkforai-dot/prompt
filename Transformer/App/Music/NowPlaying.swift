@@ -44,20 +44,21 @@ struct MiniFace: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { player.isOpen = true } label: {
-                HStack(spacing: 11) {
-                    CatchingCover(tune: tune).frame(width: Self.coverSize, height: Self.coverSize).opacity(showsCover ? 1 : 0)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Marquee(text: tune.title, font: .subheadline.weight(.semibold)).modifier(Rising(song: tune.id, text: tune.title))
-                        if let by = tune.artist ?? tune.detail, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(1).modifier(Rising(song: tune.id, text: by, wait: 0.07)) }
-                    }
-                    .id(tune.id)
-                    .transition(.opacity)
-                    .offset(x: aside).opacity(1 - Double(min(1, abs(aside) / 150)))
+            HStack(spacing: 11) {
+                CatchingCover(tune: tune).frame(width: Self.coverSize, height: Self.coverSize).opacity(showsCover ? 1 : 0)
+                VStack(alignment: .leading, spacing: 1) {
+                    Marquee(text: tune.title, font: .subheadline.weight(.semibold)).modifier(Rising(song: tune.id, text: tune.title))
+                    if let by = tune.artist ?? tune.detail, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.62)).lineLimit(1).modifier(Rising(song: tune.id, text: by, wait: 0.07)) }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+                .id(tune.id)
+                .transition(.opacity)
+                .offset(x: aside).opacity(1 - Double(min(1, abs(aside) / 150)))
             }
-            .buttonStyle(.plain).accessibilityIdentifier("mini-player").accessibilityLabel("Now playing: \(tune.title)")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+            // Not a Button: that would also open the big player at the end of a swipe.
+            .onTapGesture { player.isOpen = true }
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("mini-player").accessibilityLabel("Now playing: \(tune.title)")
             .simultaneousGesture(DragGesture(minimumDistance: 12)
                 .onChanged { drag in if abs(drag.translation.width) > abs(drag.translation.height) { aside = drag.translation.width * 0.8 } }
                 .onEnded { drag in
@@ -148,9 +149,11 @@ struct NowPlayingFace: View {
                 .opacity(quiet && isLyrics ? 0 : 1).allowsHitTesting(!(quiet && isLyrics)).accessibilityHidden(quiet && isLyrics)
                 .offset(x: plan.controls.minX, y: plan.controls.minY)
             if quiet, isLyrics {
-                // A touch where the controls were brings them back.
-                Color.clear.contentShape(Rectangle()).frame(width: plan.size.width, height: 150).offset(y: plan.size.height - 150)
-                    .onTapGesture { wake() }.accessibilityLabel("Show the controls").accessibilityAddTraits(.isButton).accessibilityIdentifier("now-wake")
+                // A touch where the controls were brings them back, and so does pulling there.
+                let lies = plan.size.width > plan.size.height * 1.05
+                let room = lies ? plan.controls : CGRect(x: 0, y: plan.size.height - 150, width: plan.size.width, height: 150)
+                Color.clear.contentShape(Rectangle()).frame(width: room.width, height: room.height).offset(x: room.minX, y: room.minY)
+                    .gesture(DragGesture(minimumDistance: 0).onEnded { _ in wake() }).accessibilityLabel("Show the controls").accessibilityAddTraits(.isButton).accessibilityIdentifier("now-wake")
             }
         }
         .overlay(alignment: .top) { if let notice = player.notice, player.isOpen { NoticeText(text: notice).padding(.top, plan.insets.top + 8) } }
@@ -458,12 +461,14 @@ struct PlayerSheets: ViewModifier {
     let active: Bool
     @EnvironmentObject private var library: Library
     @ObservedObject private var player = Player.shared
+    @ObservedObject private var sheets = Sheets.shared
     @State private var signingIn = false
+    private var isFree: Bool { active && sheets.open.isEmpty && library.filing == nil }
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: Binding(get: { active ? library.filing : nil }, set: { library.filing = $0 })) { FilingView(tunes: $0.tunes) }
-            .alert("This didn't play", isPresented: Binding(get: { active && player.problem != nil }, set: { if !$0 { player.problem = nil } })) {
+            .sheet(item: Binding(get: { active ? library.filing : nil }, set: { library.filing = $0 })) { FilingView(tunes: $0.tunes).asSheet() }
+            .alert("This didn't play", isPresented: Binding(get: { isFree && player.problem != nil }, set: { if !$0 { player.problem = nil } })) {
                 if player.problem?.browser == true { Button("Sign in to YouTube") { signingIn = true } }
                 Button("Try again") { player.problem = nil; player.resume() }
                 Button("OK", role: .cancel) {}
