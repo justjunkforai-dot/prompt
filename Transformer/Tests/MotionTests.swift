@@ -65,7 +65,12 @@ final class MotionTests: XCTestCase {
             var pixels = [UInt8](repeating: 0, count: 20 * 40 * 4)
             let picture = try XCTUnwrap(shot.cgImage)
             pixels.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 20, height: 40, bitsPerComponent: 8, bytesPerRow: 80, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(picture, in: CGRect(x: 0, y: 0, width: 20, height: 40)) }
-            let light = stride(from: 0, to: pixels.count, by: 4).map { 0.299 * Double(pixels[$0]) + 0.587 * Double(pixels[$0 + 1]) + 0.114 * Double(pixels[$0 + 2]) }.max() ?? 0
+            var light = 0.0
+            for place in stride(from: 0, to: pixels.count, by: 4) {
+                let red = Double(pixels[place]), green = Double(pixels[place + 1]), blue = Double(pixels[place + 2])
+                let sum: Double = red * 0.299 + green * 0.587 + blue * 0.114
+                light = max(light, sum)
+            }
             XCTAssertLessThan(light, 130, "too bright for white text")
             window.isHidden = true
         }

@@ -188,12 +188,14 @@ private struct Streams: View {
         }
     }
     private static func along(_ time: Double, _ n: Int, _ row: Int) -> CGFloat {
-        let turn = time / 3.2 + Double(n) / 6 + Double(row) * 0.083
+        let ahead: Double = Double(n) / 6 + Double(row) * 0.083
+        let turn: Double = time / 3.2 + ahead
         return CGFloat(turn - turn.rounded(.down))
     }
     private static func dot(_ canvas: inout GraphicsContext, _ a: CGPoint, _ b: CGPoint, _ t: CGFloat, big: Bool) {
         let place = point(a, b, t), size: CGFloat = big ? 7 : 4.5
-        let shown = Double(min(1, min(t, 1 - t) * 6))
+        let edge: CGFloat = min(t, 1 - t) * 6
+        let shown = Double(min(edge, 1))
         let halo = CGRect(x: place.x - size * 1.6, y: place.y - size * 1.6, width: size * 3.2, height: size * 3.2)
         canvas.fill(Path(ellipseIn: halo), with: .radialGradient(Gradient(colors: [.white.opacity(0.32 * shown), .clear]), center: place, startRadius: 0, endRadius: size * 1.6))
         canvas.fill(Path(ellipseIn: CGRect(x: place.x - size / 2, y: place.y - size / 2, width: size, height: size)), with: .color(.white.opacity(0.95 * shown)))
@@ -246,7 +248,12 @@ private struct ChooseLists: View {
     }
 
     private var isAll: Bool { chosen.count == haul.lists.count }
-    private var isEmpty: Bool { chosen.isEmpty && !(albums && !haul.albums.isEmpty) && !(artists && !haul.artists.isEmpty) && !(history && !haul.listens.isEmpty) }
+    private var isEmpty: Bool {
+        if !chosen.isEmpty { return false }
+        if albums, !haul.albums.isEmpty { return false }
+        if artists, !haul.artists.isEmpty { return false }
+        return !history || haul.listens.isEmpty
+    }
     private var label: String {
         let songs = haul.lists.reduce(0) { $0 + (chosen.contains($1.id) ? $1.tunes.count : 0) }
         return songs == 0 ? "Transfer" : songs == 1 ? "Transfer 1 song" : "Transfer \(songs.formatted()) songs"
