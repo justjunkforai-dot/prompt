@@ -168,6 +168,8 @@ final class Player: NSObject, ObservableObject {
 
     func resume() {
         guard entry != nil else { return }
+        began = Date()
+        pushes = 0
         isPlaying = true
         isHeld = false
         if item == nil {

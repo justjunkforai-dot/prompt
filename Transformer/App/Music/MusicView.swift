@@ -20,8 +20,9 @@ final class MusicFront: ObservableObject {
     func load(again: Bool = false) async {
         // Whoever began may be stopped before it's done, and then it's up to the next one.
         if loading {
+            let before = date
             while loading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000) }
-            if Task.isCancelled || page != nil || problem != nil { return }
+            if Task.isCancelled || date != before || problem != nil { return }
         }
         guard !loading, !Offline.shared.isOn, again || Date().timeIntervalSince(date) > 3600 * 2 else { return }
         loading = true

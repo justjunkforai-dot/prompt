@@ -98,7 +98,7 @@ enum Downloader {
     // MARK: Calling
 
     /// Calls in one slot wait for each other; different slots run side by side. The numbers are the ones in grab.py and music.py.
-    private static let queues = (0..<16).map { DispatchQueue(label: "downloader-\($0)") }
+    fileprivate static let queues = (0..<16).map { DispatchQueue(label: "downloader-\($0)") }
 
     static func call(_ name: String, _ argument: [String: Any], slot: Int) async throws -> Data {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: argument), as: UTF8.self)
@@ -274,6 +274,6 @@ enum Browser {
     @MainActor static func signOutEverywhere() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        for name in ["cookies.txt"] + (1..<queues.count).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
+        for name in ["cookies.txt"] + (1..<Downloader.queues.count).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
     }
 }
