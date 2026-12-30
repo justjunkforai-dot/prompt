@@ -202,6 +202,8 @@ final class ScreenTests: XCTestCase {
         app.tabBars.buttons["Files"].firstMatch.tap()
         let link = app.buttons["empty-link"].firstMatch
         XCTAssert(link.waitForExistence(timeout: 20))
+        // It starts upright and turns then.
+        sleep(3)
         for _ in 0..<4 where !link.isHittable { app.swipeUp() }
         sleep(1)
         snap("74-lying-empty")
@@ -330,6 +332,8 @@ extension ScreenTests {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let list = app.buttons["playlist-Evening"]
         XCTAssert(list.waitForExistence(timeout: 10), "the new playlist should be in the library")
+        for _ in 0..<3 where list.frame.maxY > app.buttons["mini-player"].frame.minY { app.swipeUp(velocity: .slow) }
+        sleep(1)
         list.tap()
         XCTAssert(app.buttons["play-all"].waitForExistence(timeout: 10))
         sleep(1)

@@ -184,11 +184,12 @@ struct FolderView: View {
             if editMode.isEditing {
                 Button("Convert") { library.converting = .init(urls: chosen); editMode = .inactive; selection = [] }.disabled(chosen.isEmpty)
                 Spacer()
-                Button("Move") { library.moving = .init(urls: chosen); editMode = .inactive; selection = [] }.disabled(chosen.isEmpty)
+                // As words they don't all fit since iOS 27, and the last one was put away behind three dots.
+                Button { library.moving = .init(urls: chosen); editMode = .inactive; selection = [] } label: { Label("Move", systemImage: "folder") }.disabled(chosen.isEmpty)
                 Spacer()
-                ShareLink(items: chosen) { Text("Share") }.disabled(chosen.isEmpty)
+                ShareLink(items: chosen) { Label("Share", systemImage: "square.and.arrow.up") }.disabled(chosen.isEmpty)
                 Spacer()
-                Button("Delete", role: .destructive) { deleting = chosen }.disabled(chosen.isEmpty)
+                Button(role: .destructive) { deleting = chosen } label: { Label("Delete", systemImage: "trash") }.disabled(chosen.isEmpty)
             }
         }
     }
