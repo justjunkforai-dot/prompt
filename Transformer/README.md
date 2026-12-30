@@ -6,7 +6,7 @@ An iPhone app that streams music, and downloads, opens, unpacks and converts fil
 
 You need the `Transformer.ipa` file and a computer (Windows or Mac) once.
 
-1. **Get the file.** On GitHub open **Actions**, choose the latest green *Transformer iOS app* run, and download one of the **Transformer-ipa** files at the bottom. Unzip it to get `Transformer.ipa`.
+1. **Get the file.** On GitHub open **Actions**, choose the latest green *Transformer iOS app* run, and download **Transformer-ipa-xcode-27** at the bottom (the other **Transformer-ipa** files are the same app, built with older tools). Unzip it to get `Transformer.ipa`.
 2. **Install [Sideloadly](https://sideloadly.io)** on the computer and connect the iPhone with a cable. On Windows, also install iTunes from Apple's website (not the Microsoft Store version).
 3. **Drag `Transformer.ipa` into Sideloadly**, enter your Apple ID and press **Start**.
 4. On the iPhone: **Settings → General → VPN & Device Management**, tap your Apple ID, **Trust**.
