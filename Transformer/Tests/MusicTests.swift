@@ -27,7 +27,7 @@ final class MusicTests: XCTestCase {
     }
     private var state: String {
         let p = Player.shared
-        return "index \(p.index) of \(p.queue.count), playing \(p.isPlaying), loading \(p.isLoading), time \(p.clock.time) of \(p.clock.length), format \(p.format), engine \(p.engine.timeControlStatus.rawValue), waiting for \(p.engine.reasonForWaitingToPlay?.rawValue ?? "nothing"), item \(p.engine.currentItem?.status.rawValue ?? -1) \(p.engine.currentItem?.error?.localizedDescription ?? ""), problem \(p.problem?.message ?? "none")"
+        return "index \(p.index) of \(p.queue.count), playing \(p.isPlaying), loading \(p.isLoading), time \(p.clock.time) of \(p.clock.length), format \(p.format), engine \(p.engine.timeControlStatus.rawValue), waiting for \(p.engine.reasonForWaitingToPlay?.rawValue ?? "nothing"), item \(p.engine.currentItem?.status.rawValue ?? -1) \(p.engine.currentItem?.error?.localizedDescription ?? ""), problem \(p.problem?.message ?? "none"), stopped \(p.stopped)"
     }
 
     override func setUp() async throws {
@@ -63,6 +63,21 @@ final class MusicTests: XCTestCase {
         player.resume()
         try await wait("it should end and stop") { !player.isPlaying }
         XCTAssertNil(player.problem)
+    }
+
+    /// The system pauses a song before it's heard: it starts anyway. Later on, a pause from outside is a pause.
+    func testASongThatDoesNotStartIsStartedAgain() async throws {
+        let player = Player.shared
+        player.play([Tune.file(try tone("start.wav", seconds: 8))])
+        while player.engine.currentItem == nil { await Task.yield() }
+        player.engine.pause()
+        try await wait("it should start anyway") { player.clock.time > 1 }
+        XCTAssertTrue(player.isPlaying)
+        player.engine.pause()
+        try await wait("a pause from outside counts") { !player.isPlaying }
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(player.engine.timeControlStatus, .paused, "and stays one")
+        player.close()
     }
 
     func testTheQueue() async throws {

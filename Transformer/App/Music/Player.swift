@@ -86,6 +86,11 @@ final class Player: NSObject, ObservableObject {
     var askWhatFits: ([Tune]) async throws -> [[Tune]] = { try await Music.follow($0) }
     /// How much of the current song was really heard.
     private var hearing: (entry: Entry, seconds: Double, last: Double)?
+    /// Whether anything of the current song came out of the speaker.
+    private var hasSounded = false
+    private var pushing: Task<Void, Never>?
+    /// Why it stopped last, when it wasn't the user. For the tests.
+    private(set) var stopped = ""
 
     var entry: Entry? { queue.indices.contains(index) ? queue[index] : nil }
     var tune: Tune? { entry?.tune }
@@ -118,7 +123,7 @@ final class Player: NSObject, ObservableObject {
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak self] note in self?.interrupted(note) }.store(in: &watching)
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] note in
             // Headphones pulled out: nobody wants the speaker to go on.
-            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.pause() }
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.stopped = "headphones"; self?.pause() }
         }.store(in: &watching)
         center.publisher(for: UIApplication.didEnterBackgroundNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.save(); self?.store.save() }.store(in: &watching)
         store.likeChanged = { [weak self] tune, on in
@@ -564,6 +569,9 @@ final class Player: NSObject, ObservableObject {
         }
         if hearing?.entry.id != entry.id { listen() }
         Beat.shared.play(showsVideo || isLive ? nil : ready.file ?? ownFile)
+        hasSounded = false
+        pushing?.cancel()
+        pushing = nil
         let known = ready.length ?? 0
         clock.length = isLive ? 0 : known > 0 ? known : tune?.duration ?? 0
         itemWatching = []
@@ -586,6 +594,7 @@ final class Player: NSObject, ObservableObject {
     /// Now the engine knows how long it is.
     private func settle(_ item: AVPlayerItem, _ known: Double) {
         failures = 0
+        if isPlaying, !isHeld, engine.currentItem === item, engine.timeControlStatus == .paused { push(item) }
         let measured = item.duration.seconds
         guard measured.isFinite, measured > 0 else { return }
         if known > 1, measured > known * 1.5 {
@@ -925,6 +934,7 @@ final class Player: NSObject, ObservableObject {
     private func tick(_ time: Double) {
         guard time.isFinite, !seeking, !isHeld, !isLoading, item != nil, engine.currentItem === item else { return }
         clock.time = clock.length > 0 ? min(time, clock.length) : time
+        if engine.timeControlStatus == .playing { hasSounded = true }
         // A song that came from an address may have been saved to the phone since it started.
         if Beat.shared.isDeaf, !isLive, !showsVideo, Int(time * 2) % 20 == 7, let file = ownFile { Beat.shared.play(file) }
         Beat.shared.check()
@@ -942,12 +952,33 @@ final class Player: NSObject, ObservableObject {
 
     private func statusChanged() {
         let status = engine.timeControlStatus  // the news may be old by the time it gets here
-        // Paused from outside, like by the picture-in-picture window.
-        if status == .paused, isPlaying, !isHeld, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 { isPlaying = false }
-        if status == .playing, !isPlaying { isPlaying = true }
+        if status == .paused, isPlaying, !isHeld, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 {
+            // Paused from outside, like by the picture-in-picture window. But nobody pauses what they haven't heard yet: then it only didn't start.
+            if hasSounded { isPlaying = false; stopped = "from outside" } else { push(item) }
+        }
+        if status == .playing { hasSounded = true; if !isPlaying { isPlaying = true } }
         Beat.shared.check()
         objectWillChange.send()
         tellSystem()
+    }
+
+    /// The system can be too busy to start a song, for example right after a call. It's asked again before giving up.
+    private func push(_ new: AVPlayerItem) {
+        guard pushing == nil else { return }
+        pushing = Task {
+            defer { if !Task.isCancelled { pushing = nil } }
+            for wait in [0.15, 0.4, 0.9, 1.6] {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+                guard isPlaying, !isHeld, !isLoading, new === item, engine.currentItem === new, engine.timeControlStatus == .paused else { return }
+                activate()
+                engine.playImmediately(atRate: speed)
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard isPlaying, !isHeld, new === item, engine.timeControlStatus == .paused else { return }
+            isPlaying = false
+            stopped = "it wouldn't start"
+            tellSystem()
+        }
     }
 
     /// The current song as a file, if there is one apart from what the engine plays.
@@ -981,7 +1012,7 @@ final class Player: NSObject, ObservableObject {
 
     private func interrupted(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-        if type == .began { resumeAfterCall = isPlaying; if isPlaying { pause() } } else {
+        if type == .began { resumeAfterCall = isPlaying; if isPlaying { stopped = "interrupted"; pause() } } else {
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             if resumeAfterCall, options.contains(.shouldResume) { resume() }
             resumeAfterCall = false
