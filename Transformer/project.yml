@@ -17,8 +17,9 @@ targets:
   Transformer:
     type: application
     platform: iOS
-    sources: [App, Native]
+    sources: [App, Native, Shared]
     dependencies:
+      - target: TransformerWidgets
       - package: Yams
       - framework: build/python/Python.xcframework
         embed: true
@@ -64,6 +65,9 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.data, public.content, public.item, public.archive]
+    entitlements:
+      path: build/App.entitlements
+      properties: { com.apple.security.application-groups: [group.com.transformer.anyformat] }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.transformer.anyformat
@@ -80,6 +84,28 @@ targets:
           -lmp3lame -lopus -lvpx -lwebpmux -lwebp -lsharpyuv -llzma -lzstd
           -lz -lbz2 -liconv -lxml2 -lsqlite3 -lc++
           -framework MediaToolbox -framework JavaScriptCore -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework Security
+  # Home Screen, Lock Screen and Control Center. iOS 18 brought what they're made of; before that the app comes without them.
+  TransformerWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Widgets, Shared]
+    info:
+      path: build/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: Transformer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: build/Widgets.entitlements
+      properties: { com.apple.security.application-groups: [group.com.transformer.anyformat] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.transformer.anyformat.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGETS
+        APPLICATION_EXTENSION_API_ONLY: true
   TransformerTests:
     type: bundle.unit-test
     platform: iOS

@@ -126,11 +126,12 @@ extension View {
 /// Pictures of a mix, fanned out over their own colours.
 struct MixCover: View {
     let mix: Mix
+    private var symbol: String { Self.symbol(of: mix) }
     private static let turns: [Double] = [-5, 7, 16]
     private static let places = [CGPoint(x: -0.07, y: 0.02), CGPoint(x: 0.10, y: -0.03), CGPoint(x: 0.24, y: 0)]
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous), front = pictures
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous), front = Self.pictures(of: mix)
         GeometryReader { box in
             let side = box.size.width, small = side * 0.46
             ZStack(alignment: .bottomLeading) {
@@ -156,12 +157,12 @@ struct MixCover: View {
     }
 
     /// Every mix starts somewhere else, so that two mixes with the same songs don't look the same.
-    private var pictures: [Tune] {
+    static func pictures(of mix: Mix) -> [Tune] {
         var seen = Set<String>()
         let all = mix.tunes.prefix(24).filter { $0.art != nil && seen.insert($0.art ?? "").inserted }
         guard all.count > 3 else { return Array(all.prefix(3)) }
         let start = mix.id.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } & 0xffff
         return (0..<3).map { all[(start + $0) % all.count] }
     }
-    private var symbol: String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "fresh" ? "bolt.fill" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
+    static func symbol(of mix: Mix) -> String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "fresh" ? "bolt.fill" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
 }

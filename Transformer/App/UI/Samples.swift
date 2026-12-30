@@ -120,12 +120,27 @@ enum Samples {
         }
     }
 
+    /// Mixes and new songs without internet and without having listened for weeks.
+    @MainActor private static func mixes() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let songs = LocalMusic.known.values.sorted { $0.title < $1.title }
+        func turned(_ n: Int) -> [Tune] { Array(songs[n...] + songs[..<n]) }
+        var page = ForYou.Page(), memory = Fresh.Memory()
+        page.mixes = [Mix(id: "daily-1", title: "Daily Mix 1", detail: "Paper Boats and more", tunes: turned(1)), Mix(id: "daily-2", title: "Daily Mix 2", detail: "Mila Storm and more", tunes: turned(0))]
+        page.weekly = Mix(id: "weekly", title: "Discover Weekly", detail: "New to you", tunes: turned(2))
+        memory.songs = turned(1).map { Fresh.Arrival(tune: $0, date: Date()) }
+        memory.checked = Date()
+        try? JSONEncoder().encode(page).write(to: support.appendingPathComponent("for-you.json"))
+        try? JSONEncoder().encode(memory).write(to: support.appendingPathComponent("fresh.json"))
+    }
+
     @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
         watchForHangs()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         for name in ["music.json", "queue.json", "taste.json", "for-you.json", "fresh.json", "transfer.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
+        try? FileManager.default.removeItem(at: WidgetFeed.file)
         Equalizer.shared.sings = false
         UserDefaults.standard.set(true, forKey: "cover-hint")
         FrameLog.shared.begin()
@@ -154,6 +169,7 @@ enum Samples {
             LocalMusic.known[tune.id] = tune
             if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }
+        if arguments.contains("-mixes") { mixes() }
         try? fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
         let jpg = photo.jpegData(compressionQuality: 0.7) ?? Data()
         try? Archive.zip(home.appendingPathComponent("Holiday.zip"), entries: (1...6).map { ("Holiday/Day \($0)/IMG_\(1000 + $0 * 7).jpg", jpg, true) } + [("Holiday/itinerary.txt", Data("Day 1".utf8), false)])

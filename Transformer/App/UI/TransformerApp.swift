@@ -9,7 +9,10 @@ struct TransformerApp: App {
         Paths.cleanTemporary()
         #if DEBUG
         Samples.prepareIfAsked()
+        // Unit tests live in this app, too, and count what it does.
+        guard NSClassFromString("XCTestCase") == nil else { return }
         #endif
+        WidgetFeed.shared.start()
     }
 
     var body: some Scene {

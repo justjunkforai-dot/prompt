@@ -8,6 +8,8 @@ final class Doors: ObservableObject {
 
     enum Way: Equatable {
         case mix, liked, search, paste, download(String), listen(String)
+        /// Where widgets lead: the big player, the tabs, lists, and mixes to look at.
+        case player, music, files, likes, downloads, show(String)
         /// It leads to another place. The first two only start music.
         var isPlace: Bool { self != .mix && self != .liked }
 
@@ -20,7 +22,13 @@ final class Doors: ObservableObject {
             case "liked": self = .liked
             case "search": self = .search
             case "paste": self = .paste
+            case "player": self = .player
+            case "music": self = .music
+            case "files": self = .files
+            case "likes": self = .likes
+            case "downloads": self = .downloads
             default:
+                if text.lowercased().hasPrefix("show:") { self = .show(String(text.dropFirst(5))); return }
                 for (word, isMusic) in [("listen:", true), ("download:", false)] where text.lowercased().hasPrefix(word) {
                     let address = String(text.dropFirst(word.count))
                     guard !address.isEmpty else { return nil }
@@ -59,6 +67,16 @@ final class Doors: ObservableObject {
             player.isOpen = false
             library.tab = .music
             library.music = [.search]
+        case .player:
+            // Without a song there's no player to open.
+            if player.tune != nil { player.isOpen = true } else { library.tab = .music }
+        case .files:
+            player.isOpen = false
+            library.tab = .files
+        case .music, .likes, .downloads, .show:
+            player.isOpen = false
+            library.tab = .music
+            if case .show(let id) = way { library.music = [.mix(id)] } else { library.music = way == .likes ? [.liked] : way == .downloads ? [.downloads] : [] }
         case .paste:
             player.isOpen = false
             let text = UIPasteboard.general.hasStrings ? UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""

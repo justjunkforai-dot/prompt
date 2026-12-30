@@ -48,3 +48,26 @@ final class DoorsTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class WidgetDoorsTests: XCTestCase {
+    /// Where the widgets lead.
+    func testWaysFromWidgets() {
+        XCTAssertEqual(Doors.Way("player"), .player)
+        XCTAssertEqual(Doors.Way("show:Daily-1"), .show("Daily-1"))
+        for quick in Quick.allCases { if case .download = Doors.Way(quick.door) { XCTFail("“\(quick.door)” leads nowhere") } }
+        let library = Library(), doors = Doors.shared
+        library.tab = .files
+        doors.enter(.show("fresh"), library)
+        XCTAssertEqual(library.tab, .music)
+        XCTAssertEqual(library.music, [.mix("fresh")])
+        doors.enter(.files, library)
+        XCTAssertEqual(library.tab, .files)
+        doors.enter(.likes, library)
+        XCTAssertEqual(library.music, [.liked])
+        doors.enter(.downloads, library)
+        XCTAssertEqual(library.music, [.downloads])
+        doors.enter(.music, library)
+        XCTAssertEqual(library.music, [])
+    }
+}

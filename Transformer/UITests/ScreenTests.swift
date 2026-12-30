@@ -2,7 +2,7 @@ import XCTest
 
 /// Walks through the app like a person would, saving a picture of each screen.
 final class ScreenTests: XCTestCase {
-    private let app = XCUIApplication()
+    fileprivate let app = XCUIApplication()
 
     override func setUpWithError() throws { step("-") }
 
@@ -12,7 +12,7 @@ final class ScreenTests: XCTestCase {
         try? Data(name.utf8).write(to: URL(fileURLWithPath: folder).appendingPathComponent("step"))
     }
 
-    private func snap(_ name: String) {
+    fileprivate func snap(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("screens")
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -668,6 +668,141 @@ extension ScreenTests {
         XCTAssert(app.switches["fresh-news"].waitForExistence(timeout: 10))
         sleep(3)
         snap("56-just-out")
+    }
+}
+
+/// The widgets, on a real Home Screen.
+extension ScreenTests {
+    private var home: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    /// Writes down what's on the Home Screen: every iOS calls its buttons something else.
+    private func tell(_ what: String) {
+        let lines = home.debugDescription.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains("label: '") || $0.contains("identifier: '") }
+        let short = lines.map { $0.replacingOccurrences(of: "0x[0-9a-f]+, ", with: "", options: .regularExpression).prefix(150) }
+        for start in stride(from: 0, to: min(short.count, 72), by: 8) { print("CHECKED tree \(what): " + short[start..<min(start + 8, short.count)].joined(separator: " | ")) }
+    }
+
+    private func any(_ label: String, in place: XCUIApplication) -> XCUIElement { place.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch }
+
+    /// Taps the first of these that comes.
+    @discardableResult private func tapFirst(_ choices: [XCUIElement], _ what: String, timeout: TimeInterval = 15) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if let found = choices.first(where: { $0.exists && $0.isHittable }) { found.tap(); return true }
+            usleep(300_000)
+        } while Date() < end
+        tell("without \(what)")
+        snap("80-without-" + what.filter(\.isLetter))
+        XCTFail("the Home Screen should have \(what)")
+        return false
+    }
+
+    /// Like a person: hold the Home Screen, Edit, Add Widget, search, choose the size, add.
+    private func addWidget(_ page: Int, _ picture: String? = nil) {
+        let board = home
+        if !board.buttons["Edit"].exists, !board.buttons["Done"].exists {
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.5)
+            if board.buttons["Edit Home Screen"].waitForExistence(timeout: 2) { board.buttons["Edit Home Screen"].tap() }
+        }
+        tapFirst([board.buttons["Edit"].firstMatch, board.buttons["Add Widget"].firstMatch, board.buttons["Add"].firstMatch], "Edit")
+        if board.buttons["Add Widget"].firstMatch.waitForExistence(timeout: 4), !board.searchFields.firstMatch.exists { board.buttons["Add Widget"].firstMatch.tap() }
+        let search = board.searchFields.firstMatch
+        XCTAssert(search.waitForExistence(timeout: 30), "the gallery should open")
+        search.tap()
+        search.typeText("Transformer")
+        sleep(2)
+        let gallery = board.collectionViews.containing(NSPredicate(format: "label CONTAINS[c] 'Transformer'")).firstMatch
+        tapFirst([gallery.cells.matching(NSPredicate(format: "label BEGINSWITH[c] 'Transformer'")).firstMatch, board.cells.staticTexts["Transformer"].firstMatch, board.cells.containing(NSPredicate(format: "label ==[c] 'Transformer'")).firstMatch,
+                  board.buttons.matching(NSPredicate(format: "label ==[c] 'Transformer' AND identifier != 'Transformer'")).firstMatch], "the app in the gallery", timeout: 20)
+        let add = board.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add Widget'")).firstMatch
+        if !add.waitForExistence(timeout: 20) { tell("the gallery page"); snap("80-gallery-page"); XCTFail("the page with the widgets should open") }
+        for _ in 0..<page { board.swipeLeft(); usleep(700_000) }
+        sleep(1)
+        if let picture { snap(picture) }
+        add.tap()
+        sleep(2)
+        tapFirst([board.buttons["Done"].firstMatch], "Done")
+        sleep(2)
+    }
+
+    func testWidgets() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        continueAfterFailure = false
+        app.launchArguments = ["-samples", "-mixes"]
+        app.launch()
+        XCTAssert(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        app.buttons["tune-Harbour"].tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssert(app.buttons["Music settings"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Music settings"].firstMatch.tap()
+        let row = app.buttons["widgets"].firstMatch
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+        row.tap()
+        XCTAssert(app.navigationBars["Widgets"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("80-widgets-page")
+        XCTAssertFalse(app.staticTexts["no-widgets"].exists, "the app should bring its widgets along")
+        app.swipeUp(velocity: .slow)
+        sleep(1)
+        snap("81-widgets-page")
+        app.swipeUp(velocity: .slow)
+        sleep(1)
+        snap("82-widgets-page")
+        app.swipeUp()
+        sleep(1)
+        snap("83-widgets-page")
+        print("CHECKED widgets: \(app.staticTexts["widgets-state"].label)")
+
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let board = home
+        addWidget(1, "84-gallery")
+        snap("85-now-playing")
+        tell("now playing")
+        let song = board.staticTexts.matching(NSPredicate(format: "label == 'Harbour'")).firstMatch
+        XCTAssert(song.waitForExistence(timeout: 20), "the widget should show the song")
+        let pause = any("Pause", in: board), play = any("Play", in: board)
+        XCTAssert(pause.waitForExistence(timeout: 10), "and that it's playing")
+        pause.tap()
+        XCTAssert(play.waitForExistence(timeout: 15), "the button should pause")
+        sleep(4)
+        XCTAssert(play.exists, "and it stays like that once the app has answered")
+        any("Next song", in: board).tap()
+        XCTAssert(song.waitToVanish(timeout: 20), "the next song should come")
+        sleep(3)
+        snap("86-next-song")
+
+        // The app isn't running. The button wakes it, and the music plays without it being seen.
+        app.terminate()
+        sleep(3)
+        if pause.exists { print("CHECKED widgets: still says that it's playing after the app was closed") }
+        any(play.exists ? "Play" : "Pause", in: board).tap()
+        sleep(8)
+        snap("87-woken")
+        print("CHECKED widgets: after a button on a closed app its state is \(app.state.rawValue), 3 is in the background")
+        XCTAssertNotEqual(app.state, .runningForeground, "the app stays out of sight")
+        XCTAssertNotEqual(app.state, .notRunning, "but it runs")
+        XCTAssert(pause.exists, "and plays")
+
+        // The other kinds. Four pages each: small, medium, large.
+        addWidget(4)
+        addWidget(9)
+        snap("88-home")
+        tell("home")
+        let mix = any("Daily Mix 1", in: board)
+        XCTAssert(mix.waitForExistence(timeout: 20), "the mixes should be there")
+        mix.tap()
+        sleep(5)
+        snap("89-mix")
+        any("Search", in: board).tap()
+        XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
+        XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "at the search")
+        snap("90-search")
     }
 }
 

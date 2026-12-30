@@ -1110,6 +1110,7 @@ final class Player: NSObject, ObservableObject {
     func nextRepeat() { repeats = repeats == .off ? .all : repeats == .all ? .one : .off }
 
     func tellSystem() {
+        WidgetFeed.shared.soon()
         guard let tune else { return }
         let center = MPNowPlayingInfoCenter.default()
         var info: [String: Any] = [

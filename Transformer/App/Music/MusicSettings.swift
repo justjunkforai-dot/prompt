@@ -47,6 +47,7 @@ struct MusicSettings: View {
                     NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
                 }
                 HapticsSettings()
+                Section { NavigationLink { WidgetsPage() } label: { Label("Widgets", systemImage: "square.grid.2x2.fill") }.accessibilityIdentifier("widgets") } footer: { Text("For the Home Screen, the Lock Screen and Control Center.") }
                 FrameSettings()
                 Section {
                     Picker("Keep played songs", selection: $room) { Text("200 MB").tag(200); Text("500 MB").tag(500); Text("1 GB").tag(1000); Text("2 GB").tag(2000); Text("5 GB").tag(5000) }

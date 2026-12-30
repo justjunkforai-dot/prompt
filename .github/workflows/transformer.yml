@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 27]') && '["xcode-27"]' || '["xcode-27", "macos-26", "macos-15-intel"]') }}
+        runner: ${{ fromJSON((contains(github.event.head_commit.message, '[iOS 27]') || contains(github.event.head_commit.message, '[quick]')) && '["xcode-27"]' || '["xcode-27", "macos-26", "macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@v4
       - id: cache
@@ -82,10 +82,16 @@ jobs:
         with:
           name: Transformer-ipa-${{ matrix.runner }}
           path: Transformer/build/Transformer.ipa
+      # The same app for when the tool that installs it can't deal with widgets.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transformer-without-widgets-${{ matrix.runner }}
+          path: Transformer/build/Transformer-without-widgets.ipa
 
   # The newest iOS is on the Macs called "xcode-27". iOS 26 is tested on both kinds of Macs for the reason above,
   # iOS 18 on the older Intel ones. "[iOS 27]" or "[iOS 26]" in a commit message runs only that one,
   # "[quick]" the newest iOS and iOS 26 on Intel, where there's usually a free Mac.
+  # Tests that are named with "[tests: …]" aren't shared between two Macs.
   # "[screens only]" leaves the engine and the app file out, "[engine only]" the screens and the app file, "[app only]" all of these tests.
   test:
     if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[app only]')"
@@ -95,7 +101,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 27]') && '["xcode-27"]' || contains(github.event.head_commit.message, '[quick]') && '["xcode-27", "macos-26-intel"]' || contains(github.event.head_commit.message, '[iOS 26]') && '["macos-26", "macos-26-intel"]' || '["xcode-27", "macos-26-intel", "macos-15-intel", "macos-26"]') }}
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[screens only]') && '["screens-1", "screens-2"]' || contains(github.event.head_commit.message, '[engine only]') && '["engine"]' || '["engine", "screens-1", "screens-2"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[tests:') && (contains(github.event.head_commit.message, '[screens only]') && '["screens-1"]' || contains(github.event.head_commit.message, '[engine only]') && '["engine"]' || '["engine", "screens-1"]') || contains(github.event.head_commit.message, '[screens only]') && '["screens-1", "screens-2"]' || contains(github.event.head_commit.message, '[engine only]') && '["engine"]' || '["engine", "screens-1", "screens-2"]') }}
     steps:
       - uses: actions/checkout@v4
       - id: cache
