@@ -1,0 +1,944 @@
+"""Music: finds songs anywhere, and gets them ready to play or keep.
+
+Called through grab.call with names starting "music-". Everything on screen is an "item":
+kind (song, video, station, artist, album, playlist, mood), source, id, title, and what else is known.
+Sources: youtube, soundcloud, radio, link (any address yt-dlp understands) and match (known by name only,
+from an imported playlist; it is looked up when it's played).
+
+Sound is never re-encoded unless somebody asks for another format: the best version a site has is
+passed on as it is.
+"""
+import base64
+import concurrent.futures
+import json
+import os
+import re
+import struct
+import threading
+import time
+import types
+import urllib.parse
+
+import grab
+from grab import Cancelled, Problem, check, host
+
+# What iPhones play straight from the internet. Anything else (Opus, mostly) is fetched first and rewrapped.
+NATIVE = ('mp4a', 'aac', 'mp3', 'alac', 'flac', 'pcm')
+NATIVE_FILES = ('m4a', 'mp3', 'mp4', 'aac', 'flac', 'wav', 'aiff', 'aif', 'caf')
+LONGEST = 500  # songs shown from one playlist
+
+
+# MARK: Items
+
+def seconds(text):
+    if isinstance(text, (int, float)):
+        return int(text)
+    parts = re.findall(r'\d+', text or '')
+    return sum(int(p) * 60 ** i for i, p in enumerate(reversed(parts))) if ':' in (text or '') else None
+
+
+def names(people):
+    if isinstance(people, str):
+        return people
+    if isinstance(people, dict):
+        people = [people]
+    return ', '.join(p['name'] for p in people or [] if p.get('name') and p['name'].strip() not in ('', '•', '&', ','))
+
+
+def first_id(people):
+    people = [people] if isinstance(people, dict) else people
+    return next((p['id'] for p in people if isinstance(p, dict) and p.get('id')), None) if isinstance(people, list) else None
+
+
+def art_of(t):
+    pictures = t.get('thumbnails') or t.get('thumbnail') or []
+    if isinstance(pictures, str):
+        return pictures
+    if isinstance(pictures, dict):
+        pictures = pictures.get('thumbnails') or [pictures]
+    pictures = [p for p in pictures if p and p.get('url')]
+    return max(pictures, key=lambda p: p.get('width') or 0)['url'] if pictures else None
+
+
+def tidy(item):
+    return {k: v for k, v in item.items() if v not in (None, '', [], 0, False)}
+
+
+def song(t):
+    """A song or video, as ytmusicapi describes it."""
+    if not t.get('videoId') or t.get('isAvailable') is False:
+        return None
+    album = t.get('album')
+    album = {'name': album} if isinstance(album, str) else album or {}
+    video = (t.get('resultType') == 'video' or t.get('videoType') in ('MUSIC_VIDEO_TYPE_OMV', 'MUSIC_VIDEO_TYPE_UGC', 'MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC')
+             or not album.get('name') and bool(t.get('views')))
+    twin = t.get('counterpart') or {}
+    return tidy({
+        'kind': 'video' if video else 'song', 'source': 'youtube', 'id': t['videoId'], 'title': t.get('title') or 'Untitled',
+        'artist': names(t.get('artists') or t.get('artist') or t.get('author')), 'artistId': first_id(t.get('artists') or t.get('author')),
+        'album': album.get('name'), 'albumId': album.get('id'), 'art': art_of(t), 'explicit': t.get('isExplicit'),
+        'duration': t.get('duration_seconds') or seconds(t.get('duration') or t.get('length')),
+        'detail': '%s views' % t['views'].replace(' views', '') if isinstance(t.get('views'), str) and video else None,
+        'twin': twin.get('videoId')})
+
+
+def thing(t):
+    """Whatever it is: search results and shelves mix everything."""
+    if not isinstance(t, dict):
+        return None
+    kind, browse = t.get('resultType'), t.get('browseId') or ''
+    if kind in ('podcast', 'episode', 'profile', 'station') or t.get('podcast'):
+        return None
+    if kind in (None, 'song', 'video') and t.get('videoId'):
+        return song(t)
+    if kind == 'album' or not kind and (browse.startswith('MPRE') or t.get('audioPlaylistId')):
+        about = [t.get('type') if t.get('type') != 'Album' else None, names(t.get('artists')), str(t.get('year') or '')]
+        return browse and tidy({'kind': 'album', 'source': 'youtube', 'id': browse, 'title': t.get('title'), 'art': art_of(t),
+                                'artist': names(t.get('artists')), 'artistId': first_id(t.get('artists')), 'explicit': t.get('isExplicit'),
+                                'detail': ' · '.join(filter(None, about))}) or None
+    if kind == 'artist' or not kind and browse.startswith('UC'):
+        who = t.get('artist') or t.get('title') or names(t.get('artists'))
+        key = browse or first_id(t.get('artists'))
+        fans = t.get('subscribers')
+        return tidy({'kind': 'artist', 'source': 'youtube', 'id': key, 'title': who, 'art': art_of(t),
+                     'detail': '%s subscribers' % fans if fans and 'subscri' not in str(fans) and 'audience' not in str(fans) else fans}) if key and who else None
+    key = t.get('playlistId') or browse.removeprefix('VL')
+    if not key or not t.get('title'):
+        return None
+    count = t.get('itemCount') or t.get('count')
+    about = t.get('description') if isinstance(t.get('description'), str) else None
+    return tidy({'kind': 'playlist', 'source': 'youtube', 'id': key.removeprefix('VL'), 'title': t['title'], 'art': art_of(t),
+                 'detail': about or ' · '.join(filter(None, [names(t.get('author')), '%s songs' % count if count else None]))})
+
+
+def things(found):
+    seen, out = set(), []
+    for t in found or []:
+        item = thing(t)
+        if item and (item['kind'], item['id']) not in seen:
+            seen.add((item['kind'], item['id']))
+            out.append(item)
+    return out
+
+
+def shelf(title, items, **more):
+    return {'title': title or '', 'items': items, **more}
+
+
+def flat(e, source=None):
+    """An entry from one of yt-dlp's lists."""
+    url = e.get('webpage_url') or e.get('original_url') or e.get('url')
+    if not url:
+        return None
+    key = str(e.get('id') or url)
+    if 'youtu' in url and re.fullmatch(r'[\w-]{11}', key):
+        source = 'youtube'
+    elif 'soundcloud.com' in url:
+        source = 'soundcloud'
+    return tidy({'kind': 'video' if source == 'youtube' else 'song', 'source': source or 'link', 'id': key if source else url, 'title': e.get('track') or e.get('title') or grab.site_name(url),
+                 'artist': e.get('artist') or e.get('uploader') or e.get('channel') or e.get('creator'), 'album': e.get('album'),
+                 'artistId': e.get('channel_id') if source == 'youtube' else None,
+                 'art': grab.picture_of(e), 'duration': int(e.get('duration') or 0), 'url': url})
+
+
+# MARK: YouTube Music
+
+_clients = {}
+_starting = threading.Lock()
+
+
+def catalogue(arg):
+    """One client per kind of call: it isn't made to be shared between threads."""
+    key = (getattr(grab._here, 'slot', 1), arg.get('country') or '')
+    with _starting:
+        if key not in _clients:
+            import ytmusicapi.ytmusic
+            from ytmusicapi.constants import SUPPORTED_LOCATIONS
+            # It would change the language settings of the whole app, which the other engines rely on.
+            ytmusicapi.ytmusic.locale = types.SimpleNamespace(setlocale=lambda *a: None, LC_ALL=0, Error=ValueError)
+            s = grab.session({})
+            s.headers.clear()
+            ask = s.request
+
+            def request(*args, **options):
+                check()
+                options.setdefault('timeout', 15)
+                return ask(*args, **options)
+
+            s.request = request
+            _clients[key] = ytmusicapi.ytmusic.YTMusic(requests_session=s, location=key[1] if key[1] in SUPPORTED_LOCATIONS else '')
+        return _clients[key]
+
+
+class _Attentive(grab._Quiet):
+    """yt-dlp reports every request it makes, which is a good moment to notice that nobody is waiting any more."""
+
+    def debug(self, message):
+        check()
+
+    info = warning = error = debug
+
+
+def ytdl(arg, **options):
+    return grab.ytdl(arg, **{'logger': _Attentive(), 'socket_timeout': 15, **options})
+
+
+def listed(arg, address, limit=50):
+    """What yt-dlp finds at an address or search, without opening every entry."""
+    with ytdl(arg, playlistend=limit, noplaylist=False) as y:
+        info = y.extract_info(address, download=False, process=False)
+        entries = info.get('entries')
+        if entries is None:
+            info = y.sanitize_info(y.extract_info(address, download=False))
+            return info, [info]
+        found = []
+        for e in entries:
+            check()
+            if e:
+                found.append(e)
+            if len(found) >= limit:
+                break
+    return info, found
+
+
+# MARK: Finding
+
+def suggest(arg):
+    text = arg['text'].strip()
+    return {'words': [w for w in catalogue(arg).get_search_suggestions(text) if isinstance(w, str)][:10] if text else []}
+
+
+FILTERS = {'songs': 'Songs', 'videos': 'Videos', 'albums': 'Albums', 'artists': 'Artists', 'playlists': 'Playlists'}
+
+
+def search(arg):
+    """arg: text, filter (all, songs, videos, albums, artists, playlists, soundcloud, stations)"""
+    text, what = arg['text'].strip(), arg.get('filter') or 'all'
+    if re.match(r'https?://', text) or re.match(r'[\w.-]+\.(com|net|org|be|fm|io|link)/\S+$', text):
+        return link({**arg, 'url': text})
+    if what == 'stations':
+        return {'shelves': [shelf('', stations(name=text))]}
+    if what == 'soundcloud':
+        _, found = listed(arg, 'scsearch30:' + text, 30)
+        return {'shelves': [shelf('', [i for i in map(flat, found) if i])]}
+    try:
+        yt = catalogue(arg)
+        if what != 'all':
+            return {'shelves': [shelf('', things(yt.search(text, filter=what, limit=40)))]}
+        shelves = {}
+        for t in yt.search(text):
+            item = thing(t)
+            if item:
+                shelves.setdefault(t.get('category') or FILTERS.get(item['kind'] + 's', 'More'), []).append(item)
+        order = ['Top result', 'Songs', 'Artists', 'Albums', 'Videos']
+        return {'shelves': [shelf(name, shelves[name]) for name in sorted(shelves, key=lambda n: order.index(n) if n in order else 9)]}
+    except Cancelled:
+        raise
+    except Exception:
+        if what not in ('all', 'songs', 'videos'):
+            raise
+        # YouTube Music changed something, or isn't offered in this country. Ordinary YouTube has the same songs.
+        _, found = listed(arg, 'ytsearch30:' + text, 30)
+        return {'shelves': [shelf('', [i for i in map(flat, found) if i])]}
+
+
+RADIO = ('all.api.radio-browser.info', 'de1.api.radio-browser.info', 'de2.api.radio-browser.info', 'fi1.api.radio-browser.info')
+
+
+def stations(limit=40, **query):
+    query = {k: v for k, v in query.items() if v}
+    query.update(limit=limit, hidebroken='true', order='clickcount', reverse='true')
+    s, error, found = grab.session({}), None, None
+    for server in RADIO:
+        check()
+        try:
+            r = s.get('https://%s/json/stations/search' % server, params=query, timeout=10, headers={'User-Agent': 'Transformer/1.0'})
+            r.raise_for_status()
+            found = r.json()
+            break
+        except Exception as e:
+            error = e
+    if found is None:
+        raise error
+    out, seen = [], set()
+    for t in found:
+        url = t.get('url_resolved') or t.get('url')
+        if not url or url in seen or not t.get('name', '').strip():
+            continue
+        seen.add(url)
+        about = [t.get('country') or '', ', '.join((t.get('tags') or '').split(',')[:2]), '%s %s kbps' % (t.get('codec') or '', t['bitrate']) if t.get('bitrate') else '']
+        out.append(tidy({'kind': 'station', 'source': 'radio', 'id': t.get('stationuuid') or url, 'title': t['name'].strip(), 'artist': 'Live radio', 'url': url,
+                         'art': t.get('favicon') if str(t.get('favicon')).startswith('http') else None, 'detail': ' · '.join(p.strip() for p in about if p.strip())}))
+    return out
+
+
+def home(arg):
+    """The front page: each part on its own, so that one that fails doesn't take the rest with it."""
+    country = arg.get('country') or 'ZZ'
+    yt, slot = catalogue(arg), getattr(grab._here, 'slot', 1)
+
+    def feed():
+        return [shelf(s.get('title'), things(s.get('contents'))) for s in yt.get_home(limit=5)]
+
+    def charts():
+        try:
+            found = yt.get_charts(country)
+        except Cancelled:
+            raise
+        except Exception:
+            found = yt.get_charts('ZZ')
+        return [shelf('Charts', things((found.get('videos') or []) + (found.get('genres') or []))), shelf('Top artists', things(found.get('artists')))]
+
+    def fresh():
+        found = yt.get_explore()
+        moods = [{'kind': 'mood', 'source': 'youtube', 'id': m['params'], 'title': m['title']} for m in found.get('moods_and_genres') or [] if m.get('params')]
+        return [shelf('Trending', things((found.get('trending') or {}).get('items'))), shelf('New albums', things(found.get('new_releases'))),
+                shelf('New videos', things(found.get('new_videos'))), shelf('Moods and genres', moods)]
+
+    def radio():
+        return [shelf('Live radio', stations(limit=20, countrycode=country if country != 'ZZ' else ''))]
+
+    def run(part):
+        grab._here.slot = slot
+        return part()
+
+    yt.base_headers  # worked out once, before the parts share it
+    parts, errors = [], []
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for job in [pool.submit(run, p) for p in (feed, charts, fresh, radio)]:
+            try:
+                parts.append(job.result())
+            except Cancelled:
+                raise
+            except Exception as e:
+                errors.append(e)
+                parts.append([])
+    check()
+    feed, charts, fresh, radio = parts
+    shelves = [s for s in fresh[:1] + feed[:2] + charts + fresh[1:3] + feed[2:] + radio + fresh[3:] if len(s['items']) > 1]
+    if not shelves:
+        raise errors[0] if errors else Problem('Nothing came back. Try again in a moment.')
+    return {'shelves': shelves}
+
+
+# MARK: Opening
+
+def open_item(arg):
+    """arg: item. Gives a page: title, detail, art, about, shelves."""
+    item = arg['item']
+    kind, key = item['kind'], item['id']
+    if item['source'] != 'youtube':
+        return link({**arg, 'url': item.get('url') or key})
+    yt = catalogue(arg)
+    if kind == 'mood':
+        return {'title': item['title'], 'shelves': [s for s in (shelf(m.get('title'), things(m.get('contents'))) for m in yt.get_moods_genres(key)) if s['items']]}
+    if kind == 'album':
+        return album(yt, key)
+    if kind == 'artist':
+        return artist(arg, yt, item)
+    if kind == 'releases':  # all of an artist's albums or singles
+        return {'title': item['title'], 'shelves': [shelf('', things(yt.get_artist_albums(key, item['params'])))]}
+    return playlist(arg, yt, item)
+
+
+def album(yt, key):
+    if not key.startswith('MPRE'):
+        key = yt.get_album_browse_id(key)
+    found = yt.get_album(key)
+    art, songs = art_of(found), []
+    for n, t in enumerate(found.get('tracks') or []):
+        one = song({**t, 'videoType': None, 'views': None})
+        if one:
+            one.update(tidy({'kind': 'song', 'album': found['title'], 'albumId': key, 'art': art or one.get('art'), 'number': t.get('trackNumber') or n + 1,
+                             'artist': one.get('artist') or names(found.get('artists')), 'artistId': one.get('artistId') or first_id(found.get('artists'))}))
+            songs.append(one)
+    about = [found.get('type'), str(found.get('year') or ''), '%d songs' % len(songs) if len(songs) != 1 else '1 song', found.get('duration')]
+    shelves = [shelf('', songs)]
+    others = things(found.get('other_versions'))
+    if others:
+        shelves.append(shelf('Other versions', others))
+    return tidy({'title': found['title'], 'artist': names(found.get('artists')), 'artistId': first_id(found.get('artists')), 'art': art,
+                 'detail': ' · '.join(filter(None, about)), 'about': found.get('description'), 'shelves': shelves, 'radio': found.get('audioPlaylistId')})
+
+
+def artist(arg, yt, item):
+    key = item['id']
+    try:
+        found = yt.get_artist(key)
+    except Cancelled:
+        raise
+    except Exception:  # somebody who uploads to ordinary YouTube
+        info, videos = listed(arg, 'https://www.youtube.com/channel/%s/videos' % key, 100)
+        return tidy({'title': item['title'], 'art': item.get('art') or grab.picture_of(info), 'detail': 'YouTube channel', 'shelves': [shelf('Videos', [i for i in map(flat, videos) if i])]})
+    shelves = []
+    for part, title in (('songs', 'Songs'), ('albums', 'Albums'), ('singles', 'Singles and EPs'), ('videos', 'Videos'), ('related', 'Fans also like')):
+        section = found.get(part) or {}
+        items = things([{**t, 'resultType': 'artist'} if part == 'related' else {**t, 'resultType': 'video'} if part == 'videos' else t for t in section.get('results') or []])
+        for i in items:
+            if part in ('songs', 'videos', 'albums', 'singles') and not i.get('artist'):
+                i['artist'] = found['name']
+        if not items:
+            continue
+        more = None
+        if section.get('browseId'):
+            if part in ('songs', 'videos'):
+                more = {'kind': 'playlist', 'source': 'youtube', 'id': section['browseId'].removeprefix('VL'), 'title': '%s · %s' % (found['name'], title)}
+            elif section.get('params'):
+                more = {'kind': 'releases', 'source': 'youtube', 'id': section['browseId'], 'params': section['params'], 'title': '%s · %s' % (found['name'], title)}
+        shelves.append(shelf(title, items, **({'more': more} if more else {})))
+    listeners = found.get('monthlyListeners')
+    return tidy({'title': found['name'], 'art': art_of(found), 'about': found.get('description'), 'radio': found.get('radioId'), 'shelves': shelves,
+                 'detail': '%s monthly listeners' % listeners.split()[0] if listeners else '%s subscribers' % found['subscribers'] if found.get('subscribers') else None})
+
+
+def playlist(arg, yt, item):
+    key, error = item['id'].removeprefix('VL'), None
+    if key.startswith('OLAK'):
+        try:
+            return album(yt, key)
+        except Cancelled:
+            raise
+        except Exception as e:
+            error = e
+    try:
+        if key.startswith('RD') and not key.startswith('RDCL'):  # an endless mix
+            found = yt.get_watch_playlist(playlistId=key, limit=50)
+            songs = things(found.get('tracks'))
+            page = {'title': item['title'], 'art': item.get('art'), 'detail': item.get('detail')}
+        else:
+            found = yt.get_playlist(key, limit=LONGEST)
+            songs = things(found.get('tracks'))
+            count = found.get('trackCount') or len(songs)
+            about = [names(found.get('author')), '%s songs' % count, found.get('duration')]
+            page = {'title': found.get('title'), 'art': art_of(found), 'detail': ' · '.join(filter(None, about)), 'about': found.get('description')}
+        if songs:
+            return tidy({**page, 'art': page.get('art') or item.get('art') or songs[0].get('art'), 'shelves': [shelf('', songs)], 'radio': key})
+    except Cancelled:
+        raise
+    except Exception as e:
+        error = e
+    info, found = listed(arg, 'https://www.youtube.com/playlist?list=' + key, LONGEST)
+    songs = [i for i in map(flat, found) if i]
+    if not songs:
+        raise error or Problem('This playlist is empty, or private.')
+    return tidy({'title': info.get('title') or item.get('title'), 'art': item.get('art') or songs[0].get('art'), 'shelves': [shelf('', songs)]})
+
+
+def link(arg):
+    """Any address: a song, album, artist or playlist, from anywhere."""
+    url = grab.clean(arg['url'])
+    parts = urllib.parse.urlsplit(url)
+    site, query, path = grab.site_name(url), urllib.parse.parse_qs(parts.query), parts.path.strip('/')
+    page = lambda **item: open_item({**arg, 'item': {'source': 'youtube', 'title': '', **item}})
+    if site == 'open.spotify.com' or site == 'spotify.link':
+        return spotify(url)
+    if site in ('music.youtube.com', 'youtube.com', 'youtu.be'):
+        mixed, video = (query.get('list') or [''])[0], (query.get('v') or [''])[0] or (path.split('/')[-1] if site == 'youtu.be' or path.startswith(('shorts/', 'live/')) else '')
+        if mixed and not (video and mixed.startswith('RD')):
+            return page(kind='playlist', id=mixed)
+        if path.startswith('browse/MPRE'):
+            return page(kind='album', id=path[7:])
+        if path.startswith(('browse/UC', 'channel/UC')):
+            return page(kind='artist', id=path.split('/')[1])
+        if path.startswith('browse/VL'):
+            return page(kind='playlist', id=path[9:])
+        if video:
+            try:
+                found = things(catalogue(arg).get_watch_playlist(video, limit=1).get('tracks'))
+                if found and found[0]['id'] == video:
+                    return {'title': found[0]['title'], 'art': found[0].get('art'), 'shelves': [shelf('', found[:1])]}
+            except Cancelled:
+                raise
+            except Exception:
+                pass
+    info, found = listed(arg, url, LONGEST)
+    items = [i for i in map(flat, found) if i]
+    for i in items:
+        i.setdefault('artist', info.get('uploader') or info.get('artist') or site)
+        if not i.get('art') and grab.picture_of(info):
+            i['art'] = grab.picture_of(info)
+    items = [tidy(i) for i in items]
+    if not items:
+        raise Problem('No music was found at this link.')
+    return tidy({'title': info.get('title') or items[0]['title'], 'detail': '%d songs' % len(items) if len(items) > 1 else None, 'art': items[0].get('art'),
+                 'artist': info.get('uploader') if len(items) > 1 else None, 'shelves': [shelf('', items)]})
+
+
+def spotify(url):
+    """The names in a public Spotify playlist or album. The songs themselves are found elsewhere, one by one, when they play."""
+    s = grab.session({})
+    if grab.site_name(url) == 'spotify.link':
+        url = s.get(url, timeout=15).url
+    m = re.search(r'/(playlist|album|track|artist)/(\w+)', url)
+    if not m:
+        raise Problem('That Spotify link isn’t a playlist, album or song.')
+    r = s.get('https://open.spotify.com/embed/%s/%s' % m.groups(), timeout=15)
+    r.raise_for_status()
+    data = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
+    try:
+        entity = json.loads(data[1])['props']['pageProps']['state']['data']['entity']
+    except (TypeError, KeyError, ValueError):
+        raise Problem('Spotify didn’t show this list. It has to be public: in Spotify, open it, tap •••, and choose “Make public”.')
+    pictures = (entity.get('coverArt') or {}).get('sources') or (entity.get('visualIdentity') or {}).get('image') or []
+    art = pictures[-1]['url'] if pictures else None
+    rows, title = entity.get('trackList') or [], entity.get('name') or entity.get('title') or 'Spotify'
+    if not rows and m[1] == 'track':
+        rows = [{'uri': entity.get('uri'), 'title': title, 'subtitle': names(entity.get('artists')), 'duration': entity.get('duration')}]
+    items = [tidy({'kind': 'song', 'source': 'match', 'id': t.get('uri') or '%s %s' % (t['title'], t.get('subtitle')), 'title': t['title'], 'art': art if m[1] != 'playlist' else None,
+                   'artist': (t.get('subtitle') or '').replace('\xa0', ' '), 'duration': (t.get('duration') or 0) // 1000}) for t in rows if t.get('title')]
+    if not items:
+        raise Problem('There are no songs in this list.')
+    return tidy({'title': title, 'art': art, 'detail': '%d songs · from Spotify' % len(items), 'shelves': [shelf('', items)]})
+
+
+# MARK: What comes next
+
+def plain(title):
+    """A title without the "(Official Video)" kind of decoration."""
+    title = re.sub(r'\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|feat|ft|explicit)\b[^)\]]*[)\]]', '', title or '', flags=re.I)
+    return re.sub(r'\s+(feat|ft)\. .*$', '', title, flags=re.I).strip(' -|') or title
+
+
+def close(a, b):
+    """How alike two texts are, by the words they share."""
+    a, b = ({w for w in re.findall(r'\w+', (t or '').lower())} for t in (a, b))
+    return len(a & b) / max(1, min(len(a), len(b))) if a and b else 0
+
+
+def find_match(arg, item):
+    """The song an imported name stands for: same title and artist, nearly the same length."""
+    wanted = '%s %s' % (item['title'], item.get('artist') or '')
+    try:
+        found = things(catalogue(arg).search(wanted, filter='songs', limit=10))[:10]
+        found += [] if found and close(plain(found[0]['title']), plain(item['title'])) > 0.7 else things(catalogue(arg).search(wanted, filter='videos', limit=10))[:5]
+    except Cancelled:
+        raise
+    except Exception:
+        found = [i for i in map(flat, listed(arg, 'ytsearch8:' + wanted, 8)[1]) if i]
+    if not found:
+        raise Problem('“%s” wasn’t found anywhere.' % item['title'])
+
+    def score(pair):
+        n, i = pair
+        apart = abs((i.get('duration') or 0) - (item.get('duration') or 0)) if item.get('duration') and i.get('duration') else 10
+        return 3 * close(plain(i['title']), plain(item['title'])) + 2 * close(i.get('artist'), item.get('artist')) - min(apart, 60) / 20 - n / 10
+
+    best = max(enumerate(found), key=score)[1]
+    return {**best, 'art': best.get('art') or item.get('art')}
+
+
+def following(arg):
+    """Songs that go well after this one."""
+    item = arg['item']
+    if item['source'] == 'soundcloud' and item.get('url'):
+        with ytdl(arg) as y:
+            page = item['url'] if '/tracks/' not in item['url'] else y.extract_info(item['url'], download=False)['webpage_url']
+        found = [i for i in map(flat, listed(arg, page.split('?')[0].rstrip('/') + '/recommended', 25)[1]) if i]
+    else:
+        if item['source'] != 'youtube':
+            item = find_match(arg, item)
+        found = things(catalogue(arg).get_watch_playlist(videoId=item['id'], radio=True, limit=30).get('tracks'))
+    return {'items': [i for i in found if i['id'] != item['id']][:40]}
+
+
+def lyrics(arg):
+    """Timed lyrics when anybody has them, else plain ones."""
+    item, best = arg['item'], None
+    title, who, length = plain(item['title']), re.split(r', | & | x ', item.get('artist') or '')[0], item.get('duration') or 0
+    if ' - ' in title and item['kind'] == 'video':  # "Artist - Title", as videos are named
+        who, title = (p.strip() for p in title.split(' - ', 1))
+    s = grab.session({})
+    s.headers['User-Agent'] = 'Transformer/1.0'
+
+    def ask(path, **query):
+        check()
+        try:
+            r = s.get('https://lrclib.net/api/' + path, params=tidy(query), timeout=8)
+            return r.json() if r.ok else None
+        except Exception:
+            return None
+
+    found = ask('get', track_name=title, artist_name=who, album_name=item.get('album'), duration=length) if length and item.get('album') else None
+    if not (found and found.get('syncedLyrics')):
+        rows = [r for r in ask('search', track_name=title, artist_name=who) or [] if not length or abs((r.get('duration') or 0) - length) <= 4]
+        rows = [found, *rows] if found else rows
+        found = next((r for r in rows if r.get('syncedLyrics')), None) or next((r for r in rows if r.get('plainLyrics')), None)
+    if found and found.get('syncedLyrics'):
+        lines = [{'time': int(m[1]) * 60 + float(m[2]), 'text': m[3].strip()} for m in re.finditer(r'^\[(\d+):(\d+(?:\.\d+)?)\](.*)$', found['syncedLyrics'], re.M)]
+        if lines:
+            return {'lines': lines, 'timed': True, 'from': 'LRCLIB'}
+    if found and found.get('plainLyrics'):
+        best = {'lines': [{'text': t.strip()} for t in found['plainLyrics'].splitlines()], 'timed': False, 'from': 'LRCLIB'}
+    if item['source'] == 'youtube':
+        try:
+            yt = catalogue(arg)
+            page = yt.get_watch_playlist(item['id'], limit=1).get('lyrics')
+            words = page and yt.get_lyrics(page, timestamps=True)
+            if words and words['hasTimestamps']:
+                return {'lines': [{'time': w.start_time / 1000, 'text': w.text} for w in words['lyrics']], 'timed': True, 'from': words.get('source') or 'YouTube Music'}
+            if words and words['lyrics'] and not best:
+                best = {'lines': [{'text': t.strip()} for t in words['lyrics'].splitlines()], 'timed': False, 'from': words.get('source') or 'YouTube Music'}
+        except Cancelled:
+            raise
+        except Exception:
+            pass
+    return best or {'lines': [], 'timed': False}
+
+
+# MARK: Playing
+
+def address(item):
+    if item['source'] == 'youtube':
+        return 'https://www.youtube.com/watch?v=' + item['id']
+    return item.get('url') or item['id']
+
+
+def extract(arg, item):
+    """Everything yt-dlp knows about one song. An account is only used where there's no way without."""
+    signed = {k: arg[k] for k in ('cookies', 'agent') if arg.get(k)}
+    for attempt, who in enumerate([{}, signed] if signed else [{}, {}]):
+        try:
+            with ytdl(who, format='ba/b', extract_flat=False) as y:
+                info = y.sanitize_info(y.extract_info(address(item), download=False))
+            if info.get('entries') is not None:
+                info = next(e for e in info['entries'] if e)
+            return info, who
+        except Cancelled:
+            raise
+        except Exception as e:
+            again = grab.explain(e)['browser'] if signed else 'unable to extract' in str(e).lower()
+            if attempt or not again:
+                raise
+        check()
+
+
+def codec_of(f):
+    codec = str(f.get('acodec') or '').lower()
+    if codec in ('', 'none'):
+        codec = {'mp3': 'mp3', 'm4a': 'mp4a', 'aac': 'aac', 'flac': 'flac', 'wav': 'pcm', 'aiff': 'pcm', 'opus': 'opus', 'ogg': 'vorbis', 'webm': 'opus'}.get(str(f.get('ext')).lower(), '')
+    return codec.split('.')[0]
+
+
+def label(f):
+    codec, rate = codec_of(f), f.get('abr') or (f.get('tbr') if f.get('vcodec') in (None, 'none') else None)
+    name = {'mp4a': 'AAC', 'aac': 'AAC', 'opus': 'Opus', 'vorbis': 'Vorbis', 'mp3': 'MP3', 'flac': 'FLAC', 'alac': 'ALAC', 'pcm': 'WAV'}.get(codec, codec.upper())
+    lossless = codec in ('flac', 'alac', 'pcm')
+    return ' · '.join(filter(None, [name, 'lossless' if lossless else '%d kbps' % round(rate) if rate else None]))
+
+
+def streamable(f):
+    """Whether an iPhone can play it straight from its address."""
+    protocol = f.get('protocol') or ''
+    return codec_of(f) in NATIVE and (protocol in ('http', 'https') and f.get('ext') in NATIVE_FILES or protocol.startswith('m3u8'))
+
+
+def choose(info, quality):
+    """The sound to use. original: the best there is. quick: the best that starts at once. small: little data."""
+    videos, sounds = grab.split_formats(info)  # yt-dlp lists them from worst to best
+    sounds = sounds or [f for f in videos if f.get('acodec') != 'none']
+    if not sounds:
+        if any(f.get('has_drm') for f in info.get('formats') or []):
+            raise Problem('This song is copy-protected (DRM), so it can’t be played here.')
+        raise Problem('This link has no sound.')
+    top = max((f.get('language_preference') or -1) for f in sounds)
+    sounds = [f for f in sounds if (f.get('language_preference') or -1) == top]
+    if quality == 'small':
+        ready = [f for f in sounds if streamable(f)] or sounds
+        enough = [f for f in ready if (f.get('abr') or f.get('tbr') or 0) >= 45] or ready
+        return min(enough, key=lambda f: f.get('abr') or f.get('tbr') or 999)
+    if quality == 'quick':
+        return next((f for f in reversed(sounds) if streamable(f)), sounds[-1])
+    if quality == 'aac':
+        return next((f for f in reversed(sounds) if codec_of(f) in ('mp4a', 'aac')), sounds[-1])
+    best = sounds[-1]
+    # Between equals, the one that starts at once.
+    same = [f for f in sounds if codec_of(f) == codec_of(best) and abs((f.get('abr') or 0) - (best.get('abr') or 0)) < 1 and streamable(f)]
+    return same[-1] if same and not streamable(best) else best
+
+
+def facts(item, info):
+    """What's worth adding to an item once its page was read."""
+    live = bool(info.get('is_live'))
+    return tidy({**item, 'title': item.get('title') or info.get('title'), 'artist': item.get('artist') or info.get('artist') or info.get('uploader'),
+                 'art': item.get('art') or grab.picture_of(info), 'duration': 0 if live else item.get('duration') or int(info.get('duration') or 0)})
+
+
+def prepare(arg):
+    """Gets a song ready to play. arg: item, quality, folder (for what can't be played from its address)."""
+    item = arg['item']
+    if item['source'] == 'radio':
+        return {'url': item['url'], 'headers': {}, 'live': True, 'item': item, 'format': (item.get('detail') or '').rsplit(' · ', 1)[-1]}
+    if item['source'] == 'match':
+        item = {**find_match(arg, item)}
+    info, who = extract(arg, item)
+    f = choose(info, arg.get('quality') or 'original')
+    result = {'item': facts(item, info), 'format': label(f), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
+    if streamable(f) or info.get('is_live'):
+        headers = {k: v for k, v in (f.get('http_headers') or {}).items() if k.lower() in ('user-agent', 'referer', 'origin')}
+        return {**result, 'url': f['url'], 'headers': headers}
+    path = fetch(who, info, f['format_id'], arg['folder'], 'song', Meter(1))
+    return {**result, 'file': playable(path, codec_of(f))}
+
+
+class Meter:
+    """Progress over one or more parts."""
+
+    def __init__(self, parts):
+        self.parts, self.part, self.last = parts, 0, 0
+
+    def __call__(self, d):
+        check()
+        if d.get('status') != 'downloading' or time.monotonic() - self.last < 0.2:
+            return
+        self.last = time.monotonic()
+        done, total = d.get('downloaded_bytes') or 0, d.get('total_bytes') or d.get('total_bytes_estimate') or 0
+        text = '%.1f MB' % (done / 1e6) + (' of %.1f MB' % (total / 1e6) if total else '')
+        host.progress((self.part + (min(1, done / total) if total else 0)) / self.parts, text)
+
+
+def fetch(who, info, format_id, folder, name, meter):
+    """Downloads one format exactly as the site has it."""
+    os.makedirs(folder, exist_ok=True)
+    chosen = ('requested_formats', 'requested_downloads', 'requested_entries', 'url', 'manifest_url', 'format', 'format_id', 'format_note', 'protocol', 'fragments')
+    info = {k: v for k, v in info.items() if k not in chosen}
+    options = {'format': format_id, 'outtmpl': {'default': os.path.join(folder.replace('%', '%%'), name + '.%(ext)s')}, 'progress_hooks': [meter], 'extract_flat': False, 'overwrites': True}
+    with ytdl(who, **options) as y:
+        result = y.process_ie_result(json.loads(json.dumps(info)), download=True)
+    meter.part += 1
+    path = next((d['filepath'] for d in result.get('requested_downloads') or [] if d.get('filepath') and os.path.exists(d['filepath'])), None)
+    if not path or not os.path.getsize(path):
+        raise Problem('The song came out empty. Try again.')
+    return path
+
+
+def convert(source, target, *options):
+    """True when FFmpeg managed it."""
+    if host.ffmpeg(['-i', source, '-map', '0:a:0', '-vn', *options, target]) == 0 and os.path.exists(target) and os.path.getsize(target):
+        return True
+    if os.path.exists(target):
+        os.remove(target)
+    return False
+
+
+def playable(path, codec=''):
+    """The same sound in a wrapper iPhones understand. Opus goes into Apple's own container, bit for bit."""
+    stem, ext = path.rsplit('.', 1)
+    if ext.lower() in ('mp3', 'flac', 'wav', 'aiff', 'aif', 'caf'):
+        return path
+    # Fragmented files, as YouTube sends them, make iPhones show twice the length; rewrapping cures that.
+    tries = [(stem + '-1.caf', ['-c:a', 'copy'])] if codec == 'opus' else [(stem + '-1.m4a', ['-c:a', 'copy', '-movflags', '+faststart'])]
+    tries.append((stem + '-1.flac', ['-c:a', 'flac']))  # other codecs are unpacked without loss
+    for target, options in tries:
+        if convert(path, target, *options):
+            os.remove(path)
+            return target
+    return path
+
+
+def local(arg):
+    """Makes one of the user's own files playable. arg: path, folder, codec"""
+    os.makedirs(arg['folder'], exist_ok=True)
+    stem = os.path.join(arg['folder'], 'local')
+    if arg.get('codec') == 'opus' and convert(arg['path'], stem + '.caf', '-c:a', 'copy'):
+        return {'file': stem + '.caf'}
+    if convert(arg['path'], stem + '.flac', '-c:a', 'flac'):
+        return {'file': stem + '.flac'}
+    raise Problem('There’s no sound in this file that can be played.')
+
+
+def watch(arg):
+    """The video of a song, as picture and sound addresses. arg: item, small"""
+    item = with_video(arg)
+    info, _ = extract(arg, item)
+    videos, sounds = grab.split_formats(info)
+    limit = 480 if arg.get('small') else 1080
+    fits = [f for f in videos if grab.shape(f) <= limit] or videos
+    direct = [f for f in fits if f.get('protocol') in ('http', 'https') and f.get('ext') in ('mp4', 'mov', 'm4v') and grab.rank(f.get('vcodec')) == 3]
+    sound = next((f for f in reversed(sounds) if streamable(f) and f.get('protocol') in ('http', 'https')), None)
+    streams = [f for f in fits if (f.get('protocol') or '').startswith('m3u8') and grab.rank(f.get('vcodec')) >= 2]
+    best = lambda found: max(found, key=lambda f: (grab.shape(f), f.get('acodec') != 'none', f.get('tbr') or 0), default=None)
+    apart, joined = best([f for f in direct if f.get('acodec') == 'none']), best([f for f in direct if f.get('acodec') != 'none'])
+    headers = lambda f: {k: v for k, v in (f.get('http_headers') or {}).items() if k.lower() in ('user-agent', 'referer', 'origin')}
+    result = {'item': facts(item, info), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
+    if apart and sound and grab.shape(apart) > (grab.shape(joined) if joined else 0):
+        return {**result, 'url': apart['url'], 'sound': sound['url'], 'headers': headers(apart), 'format': '%dp' % grab.shape(apart)}
+    if joined and grab.shape(joined) >= (grab.shape(best(streams)) if streams else 0):
+        return {**result, 'url': joined['url'], 'headers': headers(joined), 'format': '%dp' % grab.shape(joined)}
+    if streams:
+        # The list of all qualities lets the phone adapt; a single one would have its sound elsewhere.
+        f = best(streams)
+        return {**result, 'url': f.get('manifest_url') or f['url'], 'headers': headers(f), 'format': 'up to %dp' % grab.shape(f)}
+    if joined:
+        return {**result, 'url': joined['url'], 'headers': headers(joined), 'format': '%dp' % grab.shape(joined)}
+    raise Problem('This has no video that can be played here. You can still download it as MP4.')
+
+
+def with_video(arg):
+    """The music video that belongs to a song."""
+    item = arg['item']
+    if item['source'] == 'match':
+        item = find_match(arg, item)
+    if item['source'] != 'youtube' or item['kind'] == 'video':
+        return item
+    twin = item.get('twin')
+    if not twin:
+        try:
+            tracks = catalogue(arg).get_watch_playlist(item['id'], limit=1).get('tracks') or [{}]
+            twin = (tracks[0].get('counterpart') or {}).get('videoId')
+        except Cancelled:
+            raise
+        except Exception:
+            pass
+    if twin:
+        return {**item, 'kind': 'video', 'id': twin, 'twin': item['id']}
+    return item  # shows the cover as a still picture
+
+
+# MARK: Keeping
+
+def keep(arg):
+    """Saves a song as a file with its name, artist and cover in it.
+
+    arg: item, folder, format (original, mp3, m4a, mp4), height (mp4: 0 = best that plays everywhere, -1 = the largest there is)"""
+    item, how, folder = arg['item'], arg.get('format') or 'original', arg['folder']
+    if item['source'] == 'radio':
+        raise Problem('Live radio can’t be saved.')
+    if item['source'] == 'match':
+        item = {**find_match(arg, item), 'number': item.get('number')}
+    if how == 'mp4':
+        item = with_video({**arg, 'item': item})
+    host.progress(0, 'Finding “%s”…' % item['title'])
+    info, who = extract(arg, item)
+    if info.get('is_live'):
+        raise Problem('This is live, so it can’t be saved.')
+    item = facts(item, info)
+    name = grab.safe(' - '.join(filter(None, [item.get('artist'), item['title']]))) or 'Song'
+    if arg.get('numbered') and item.get('number'):
+        name = '%02d %s' % (item['number'], grab.safe(item['title']))
+    if how == 'mp4':
+        path, shown = keep_video(arg, who, info, folder)
+    else:
+        f = choose(info, 'aac' if how == 'm4a' else 'original')
+        raw, shown = fetch(who, info, f['format_id'], folder, 'raw', Meter(1)), label(f)
+        host.progress(-1, 'Finishing…')
+        path, changed = finish(raw, codec_of(f), how, item, folder)
+        shown = changed or shown
+    target = os.path.join(folder, name.replace('/', '-') + '.' + path.rsplit('.', 1)[-1])
+    os.replace(path, target)
+    return {'file': target, 'format': shown, 'item': item}
+
+
+def cover(item, folder):
+    """The cover as a JPEG or PNG file, or nothing."""
+    if not item.get('art'):
+        return None
+    url = re.sub(r'=w\d+-h\d+', '=w800-h800', item['art'])
+    url = url.replace('-large.', '-t500x500.') if 'sndcdn' in url else url
+    for link in dict.fromkeys((url, item['art'])):
+        try:
+            r = grab.session({}).get(link, timeout=15)
+            data = r.content if r.ok else b''
+        except Exception:
+            continue
+        ext = 'jpg' if data[:2] == b'\xff\xd8' else 'png' if data[:4] == b'\x89PNG' else 'webp' if data[8:12] == b'WEBP' else None
+        if not ext:
+            continue
+        path = os.path.join(folder, 'cover.' + ext)
+        with open(path, 'wb') as f:
+            f.write(data)
+        if ext == 'webp':  # music players want JPEG
+            better = os.path.join(folder, 'cover.jpg')
+            if host.ffmpeg(['-i', path, '-frames:v', '1', '-q:v', '2', '-update', '1', better]) != 0:
+                return None
+            path = better
+        return path
+    return None
+
+
+def tags(item):
+    known = {'title': item['title'], 'artist': item.get('artist'), 'album': item.get('album'), 'album_artist': (item.get('artist') or '').split(', ')[0] if item.get('album') else None,
+             'track': item.get('number')}
+    return [x for k, v in known.items() if v for x in ('-metadata', '%s=%s' % (k, v))]
+
+
+def finish(raw, codec, how, item, folder):
+    """Wraps the sound up as a proper music file. Returns its path, and its format if it had to change."""
+    picture, about = cover(item, folder), tags(item)
+    kind = {'mp4a': 'm4a', 'aac': 'm4a', 'alac': 'm4a', 'mp3': 'mp3', 'flac': 'flac', 'opus': 'opus', 'vorbis': 'ogg'}.get(codec, raw.rsplit('.', 1)[-1].lower())
+    changed, sound = None, ['-c:a', 'copy']
+    if how == 'mp3' and kind != 'mp3':
+        kind, sound, changed = 'mp3', ['-c:a', 'libmp3lame', '-b:a', '320k'], 'MP3 · 320 kbps'
+    elif how == 'm4a' and kind != 'm4a':
+        kind, sound, changed = 'm4a', ['-c:a', 'aac', '-b:a', '256k'], 'AAC · 256 kbps'
+    target, pictured = os.path.join(folder, 'finished.' + kind), []
+    if kind in ('opus', 'ogg'):
+        if picture:
+            about += ['-metadata', 'METADATA_BLOCK_PICTURE=' + picture_block(picture)]
+        extra = []
+    elif kind in ('mp3', 'm4a', 'flac'):
+        extra = {'mp3': ['-id3v2_version', '3'], 'm4a': ['-movflags', '+faststart'], 'flac': []}[kind]
+        if picture:
+            pictured = ['-i', picture, '-map', '0:a:0', '-map', '1:v:0', '-c:v', 'copy', '-disposition:v:0', 'attached_pic']
+    else:
+        return raw, changed  # WAV and the like: the untouched original
+    for inside in ([*pictured], ['-map', '0:a:0']) if pictured else (['-map', '0:a:0'],):
+        if host.ffmpeg(['-i', raw, *inside, '-map_metadata', '-1', *sound, *about, *extra, target]) == 0 and os.path.getsize(target):
+            os.remove(raw)
+            return target, changed
+    if how in ('mp3', 'm4a') and changed:
+        raise Problem('This song couldn’t be turned into %s.' % how.upper())
+    return raw, changed
+
+
+def picture_block(path):
+    """How Ogg files carry their cover: a FLAC picture block, as text."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    mime = b'image/png' if data[:4] == b'\x89PNG' else b'image/jpeg'
+    return base64.b64encode(struct.pack('>II', 3, len(mime)) + mime + struct.pack('>IIIIII', 0, 0, 0, 0, 0, len(data)) + data).decode()
+
+
+def keep_video(arg, who, info, folder):
+    plan, height = {}, arg.get('height') or 0
+    choices = [c for c in (grab.qualities(info, plan) or {'choices': []})['choices'] if c['kind'] == 'video']
+    if not choices:
+        raise Problem('There’s no video for this one. Save it as MP3 or in its original format instead.')
+    if height > 0:
+        choices = [c for c in choices if int(c['id'][1:]) <= height] or choices[-1:]
+    pick = choices[0] if height < 0 else next((c for c in choices if c.get('friendly')), choices[0])
+    ids = [i for i in plan[pick['id']][2] if i]
+    meter = Meter(len(ids))
+    paths = [fetch(who, info, one, folder, 'raw%d' % n, meter) for n, one in enumerate(ids)]
+    host.progress(-1, 'Finishing…')
+    return grab.finish(paths, True, folder), pick['label']
+
+
+# MARK: Bridge
+
+def trouble(e):
+    """Why a song didn't work, for people."""
+    told = grab.explain(e)
+    if told['browser'] and ('signed-in' in told['error'] or 'human' in told['error']):
+        why = told['error'].rsplit('\n\n', 1)[-1]
+        return {'error': 'This site wants to check you’re human, or only plays this for signed-in people. Sign in once in the browser here, then try again.\n\n' + why, 'browser': True}
+    return {**told, 'error': told['error'].replace('This link didn’t work', 'This didn’t work').replace('The link may be wrong, or it was deleted.', 'It may have been deleted.')}
+
+
+# name -> (slot, function). Calls in one slot wait for each other; a new one can cancel the last.
+CALLS = {
+    'music-search': (2, search), 'music-home': (2, home), 'music-open': (2, open_item), 'music-link': (2, link),
+    'music-prepare': (3, prepare), 'music-watch': (3, watch), 'music-local': (3, local),
+    'music-keep': (4, keep),
+    'music-next': (5, following), 'music-lyrics': (5, lyrics),
+    'music-suggest': (6, suggest),
+    'music-ahead': (7, prepare),  # the song after this one
+}
+
+
+def call(name, arg):
+    try:
+        return CALLS[name][1](arg)
+    except (Cancelled, Problem):
+        raise
+    except Exception as e:
+        return trouble(e)

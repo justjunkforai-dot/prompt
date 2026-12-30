@@ -36,6 +36,6 @@ char *tf_python_start(const char *executable, const char *home, const char *byte
                       tf_progress_callback progress, tf_ffmpeg_callback ffmpeg);
 /// Calls grab.call(name, argument). Returns JSON, or an error text when `failed` is set (free either).
 char *tf_python_call(const char *name, const char *argument, int *failed);
-/// Slot 0 is looking up a link, slot 1 is everything else.
+/// Slot 0 is looking up a link, slot 1 downloading; 2 to 7 are for music (see Downloader/music.py).
 void tf_python_cancel(int slot, int on);
 #endif

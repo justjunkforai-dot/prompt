@@ -1,4 +1,4 @@
-// Runs the link downloader (Downloader/grab.py) on the built-in Python.
+// Runs the link downloader and the music finder (Downloader/*.py) on the built-in Python.
 #include "engines.h"
 #include <CommonCrypto/CommonCryptor.h>
 #include <JavaScriptCore/JavaScriptCore.h>
@@ -9,7 +9,8 @@
 
 static tf_progress_callback on_progress;
 static tf_ffmpeg_callback on_ffmpeg;
-static atomic_int cancelled[2];
+#define SLOTS 8
+static atomic_int cancelled[SLOTS];
 
 // MARK: The `_transformer` module
 
@@ -23,7 +24,7 @@ static PyObject *host_progress(PyObject *self, PyObject *args) {
 static PyObject *host_cancelled(PyObject *self, PyObject *args) {
     int slot;
     if (!PyArg_ParseTuple(args, "i", &slot)) return NULL;
-    return PyBool_FromLong(atomic_load(&cancelled[slot & 1]));
+    return PyBool_FromLong(atomic_load(&cancelled[slot & (SLOTS - 1)]));
 }
 
 static PyObject *host_aes_cbc(PyObject *self, PyObject *args) {
@@ -186,4 +187,4 @@ char *tf_python_call(const char *name, const char *argument, int *failed) {
     return out;
 }
 
-void tf_python_cancel(int slot, int on) { atomic_store(&cancelled[slot & 1], on); }
+void tf_python_cancel(int slot, int on) { atomic_store(&cancelled[slot & (SLOTS - 1)], on); }

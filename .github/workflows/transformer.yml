@@ -20,13 +20,19 @@ jobs:
       - run: python3 -W ignore test_grab.py
         working-directory: Transformer/Downloader/tests
         env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages', ONLINE: '1', FFPROBE: '1' }
+      - run: python3 -W ignore real_music.py 2>&1 | grep -v "^MUSICLOG" | cut -c1-900
+        if: "!contains(github.event.head_commit.message, '[no real sites]')"
+        working-directory: Transformer/Downloader/tests
+        env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages' }
       - run: python3 -W ignore real_sites.py 2>/dev/null
+        if: "!contains(github.event.head_commit.message, '[music only]')"
         working-directory: Transformer/Downloader/tests
         env: { PACKAGES: '${{ github.workspace }}/Transformer/build/python/packages' }
 
   # GitHub is often short of Apple-silicon Macs and drops jobs after 15 minutes of waiting. Building the
   # app is pure cross-compiling, so an Intel Mac does it just as well: first one to finish wins.
   ipa:
+    if: "!contains(github.event.head_commit.message, '[no mac]')"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -58,6 +64,7 @@ jobs:
           path: Transformer/build/Transformer.ipa
 
   test:
+    if: "!contains(github.event.head_commit.message, '[no mac]')"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:

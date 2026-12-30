@@ -13,7 +13,7 @@ rsync -a --delete --exclude test --exclude tests --exclude idlelib --exclude tki
   --exclude pydoc_data --exclude __pycache__ --exclude 'config-*' --exclude lib-dynload "$XC/lib/python3.13/" "$LIB/"
 rsync -a --exclude 'libpython*' --exclude '_test*' --exclude '_xx*' --exclude 'xx*' --exclude '_ctypes_test*' --exclude __pycache__ "$SLICE/lib-$ARCH/python3.13/" "$LIB/"
 rsync -a --delete --exclude __pycache__ --exclude '*.data' "$FROM/packages/" "$APP/python/packages/"
-cp "$PROJECT_DIR/Downloader/grab.py" "$APP/python/app/"
+cp "$PROJECT_DIR"/Downloader/*.py "$APP/python/app/"
 
 find "$LIB/lib-dynload" -name '*.so' | while read -r so; do
   name=$(basename "$so" | cut -d. -f1)

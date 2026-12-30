@@ -3,7 +3,7 @@
 Runs inside the app on the built-in Python. The app calls `call(name, json)` and gets JSON back.
 `_transformer` is the app's own module: progress(slot, fraction, text), cancelled(slot), js(code),
 aes_cbc(data, key, iv), ffmpeg(arguments). Slot 0 is looking, slot 1 is everything else, so a new
-link can be looked up while something is downloading.
+link can be looked up while something is downloading. Music has slots of its own, see music.py.
 
 A link is tried as, in order: a plain file, somebody's profile, a site yt-dlp or gallery-dl knows,
 a page yt-dlp can find a player on, and finally any page with pictures or files on it.
@@ -70,7 +70,12 @@ _found = {}  # what the last looks turned up: token -> (look arguments, {choice 
 
 
 def call(name, argument):
-    _here.slot = 0 if name == 'look' else 1
+    musical = name.startswith('music-')
+    if musical:
+        import music
+        _here.slot = music.CALLS[name][0]
+    else:
+        _here.slot = 0 if name == 'look' else 1
     if name == 'fetch':
         fetch_all.last = None
     if os.environ.get('TRANSFORMER_DEBUG'):
@@ -78,7 +83,11 @@ def call(name, argument):
         print('CHECKED call', name, argument[:120], file=sys.__stderr__, flush=True)
         faulthandler.dump_traceback_later(45, repeat=True, file=sys.__stderr__)
     try:
-        result = {'look': look, 'fetch': fetch, 'update': update, 'versions': versions, 'selftest': selftest}[name](json.loads(argument))
+        argument = json.loads(argument)
+        if musical:
+            result = music.call(name, argument)
+        else:
+            result = {'look': look, 'fetch': fetch, 'update': update, 'versions': versions, 'selftest': selftest}[name](argument)
     except Cancelled:
         result = {'cancelled': True, **(getattr(fetch_all, 'last', None) or {})}
     except Problem as e:
@@ -348,9 +357,16 @@ def ytdl(arg, **options):
 
 def apple_javascript():
     """Lets yt-dlp use the phone's own JavaScript engine where it would otherwise want Deno or Node."""
-    if getattr(apple_javascript, 'done', False):
-        return
-    apple_javascript.done = True
+    with _javascript_lock:  # a song can be prepared while something else downloads
+        if not getattr(apple_javascript, 'done', False):
+            register_javascript()
+            apple_javascript.done = True
+
+
+_javascript_lock = threading.Lock()
+
+
+def register_javascript():
     try:
         from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
         from yt_dlp.extractor.youtube.jsc.provider import register_preference, register_provider
@@ -1155,7 +1171,7 @@ def finish(paths, has_video, folder):
 
 # MARK: Updating
 
-ENGINES = ('yt-dlp', 'gallery-dl')
+ENGINES = ('yt-dlp', 'gallery-dl', 'ytmusicapi')
 
 
 def versions(arg):
@@ -1180,7 +1196,7 @@ def update(arg):
     for name in ENGINES:
         data = release(name)
         needs = re.search(r'>=\s*3\.(\d+)', data['info'].get('requires_python') or '')
-        if data['info']['version'] != have[name] and (not needs or int(needs[1]) <= sys.version_info.minor):
+        if data['info']['version'] != have.get(name) and (not needs or int(needs[1]) <= sys.version_info.minor):
             wanted[name] = data
             for requirement in data['info'].get('requires_dist') or []:
                 m = re.match(r'yt-dlp-ejs\s*==\s*([\w.]+)', requirement)  # must match yt-dlp exactly
