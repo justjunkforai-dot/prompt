@@ -112,7 +112,15 @@ static void tap_process(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudio
 }
 
 MTAudioProcessingTapRef tf_equalizer_tap(void) {
-    MTAudioProcessingTapCallbacks callbacks = {kMTAudioProcessingTapCallbacksVersion_0, NULL, tap_init, tap_finalize, tap_prepare, tap_unprepare, tap_process};
+    // Filled in step by step: Apple packs this struct so tightly that the linker refuses it as a constant.
+    MTAudioProcessingTapCallbacks callbacks;
+    memset(&callbacks, 0, sizeof callbacks);
+    callbacks.version = kMTAudioProcessingTapCallbacksVersion_0;
+    callbacks.init = tap_init;
+    callbacks.finalize = tap_finalize;
+    callbacks.prepare = tap_prepare;
+    callbacks.unprepare = tap_unprepare;
+    callbacks.process = tap_process;
     MTAudioProcessingTapRef tap = NULL;
     return MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap) == noErr ? tap : NULL;
 }
