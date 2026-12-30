@@ -71,7 +71,10 @@ final class MusicTests: XCTestCase {
         player.play([Tune.file(try tone("start.wav", seconds: 8))])
         while player.engine.currentItem == nil { await Task.yield() }
         player.engine.pause()
-        try await wait("it should start anyway") { player.clock.time > 1 }
+        try await wait("it should start anyway") { player.engine.timeControlStatus == .playing }
+        // Stopped again before anybody could have reacted to it.
+        player.engine.pause()
+        try await wait("it should go on anyway") { player.clock.time > 2.5 }
         XCTAssertTrue(player.isPlaying)
         player.engine.pause()
         try await wait("a pause from outside counts") { !player.isPlaying }

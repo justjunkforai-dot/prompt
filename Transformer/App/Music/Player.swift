@@ -86,8 +86,11 @@ final class Player: NSObject, ObservableObject {
     var askWhatFits: ([Tune]) async throws -> [[Tune]] = { try await Music.follow($0) }
     /// How much of the current song was really heard.
     private var hearing: (entry: Entry, seconds: Double, last: Double)?
-    /// Whether anything of the current song came out of the speaker.
-    private var hasSounded = false
+    /// Whether more than a moment of the current song came out of the speaker.
+    private var hasSounded: Bool { soundsSince.map { abs(engine.currentTime().seconds - $0) > 0.7 } ?? false }
+    /// Where the current song was when it first really played.
+    private var soundsSince: Double?
+    private var pushes = 0
     private var pushing: Task<Void, Never>?
     /// Why it stopped last, when it wasn't the user. For the tests.
     private(set) var stopped = ""
@@ -569,7 +572,8 @@ final class Player: NSObject, ObservableObject {
         }
         if hearing?.entry.id != entry.id { listen() }
         Beat.shared.play(showsVideo || isLive ? nil : ready.file ?? ownFile)
-        hasSounded = false
+        soundsSince = nil
+        pushes = 0
         pushing?.cancel()
         pushing = nil
         let known = ready.length ?? 0
@@ -934,7 +938,7 @@ final class Player: NSObject, ObservableObject {
     private func tick(_ time: Double) {
         guard time.isFinite, !seeking, !isHeld, !isLoading, item != nil, engine.currentItem === item else { return }
         clock.time = clock.length > 0 ? min(time, clock.length) : time
-        if engine.timeControlStatus == .playing { hasSounded = true }
+        if engine.timeControlStatus == .playing, soundsSince == nil { soundsSince = time }
         // A song that came from an address may have been saved to the phone since it started.
         if Beat.shared.isDeaf, !isLive, !showsVideo, Int(time * 2) % 20 == 7, let file = ownFile { Beat.shared.play(file) }
         Beat.shared.check()
@@ -953,10 +957,13 @@ final class Player: NSObject, ObservableObject {
     private func statusChanged() {
         let status = engine.timeControlStatus  // the news may be old by the time it gets here
         if status == .paused, isPlaying, !isHeld, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 {
-            // Paused from outside, like by the picture-in-picture window. But nobody pauses what they haven't heard yet: then it only didn't start.
-            if hasSounded { isPlaying = false; stopped = "from outside" } else { push(item) }
+            // Paused from outside, like by the picture-in-picture window. But nobody pauses what they've hardly heard yet: then it only didn't start.
+            if hasSounded || pushes >= 4 { isPlaying = false; stopped = "from outside" } else { push(item) }
         }
-        if status == .playing { hasSounded = true; if !isPlaying { isPlaying = true } }
+        if status == .playing {
+            if soundsSince == nil { soundsSince = engine.currentTime().seconds }
+            if !isPlaying { isPlaying = true }
+        }
         Beat.shared.check()
         objectWillChange.send()
         tellSystem()
@@ -965,6 +972,7 @@ final class Player: NSObject, ObservableObject {
     /// The system can be too busy to start a song, for example right after a call. It's asked again before giving up.
     private func push(_ new: AVPlayerItem) {
         guard pushing == nil else { return }
+        pushes += 1
         pushing = Task {
             defer { if !Task.isCancelled { pushing = nil } }
             for wait in [0.15, 0.4, 0.9, 1.6] {
