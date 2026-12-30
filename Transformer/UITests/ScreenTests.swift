@@ -4,6 +4,8 @@ import XCTest
 final class ScreenTests: XCTestCase {
     private let app = XCUIApplication()
 
+    override func setUpWithError() throws { step("-") }
+
     /// Written down next to the measured frame times.
     private func step(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
@@ -260,6 +262,7 @@ extension ScreenTests {
         if artist.waitForExistence(timeout: 5) {
             film("pages")
             artist.tap()
+            sleep(4)  // A slow Mac can't draw the page and answer questions about it at the same time.
             _ = app.buttons["play-all"].waitForExistence(timeout: 60)
             sleep(5)
             snap("43-artist")
@@ -399,10 +402,9 @@ extension ScreenTests {
         sleep(1)
         step("previous song")
         // Once for the beginning of this song, and again for the one before, which has lyrics.
-        app.buttons["now-previous"].tap()
-        sleep(1)
-        app.buttons["now-previous"].tap()
+        app.buttons["now-previous"].doubleTap()
         sleep(2)
+        XCTAssertEqual(app.buttons["like"].label, "Remove from liked", "back at the song that was liked")
         step("lyrics")
         app.buttons["now-lyrics"].tap()
         sleep(3)
@@ -518,13 +520,17 @@ extension ScreenTests {
         sleep(1)
         snap("62-haptics-settings")
         app.buttons["Done"].firstMatch.tap()
-        // A Shortcut can bring the user straight to the search.
-        if #available(iOS 16.4, *), let search = URL(string: "transformer:search") {
-            app.open(search)
-            XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "links should lead into the app")
-            sleep(1)
-            snap("63-door")
-        }
+        // A link opens the app and leads to the right place, also when it wasn't running. The script around the tests hands it to
+        // iOS: what XCTest has for this starts the app, but often without the link.
+        guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
+        app.terminate()
+        try Data("transformer:search".utf8).write(to: URL(fileURLWithPath: folder).appendingPathComponent("link"))
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if ask.waitForExistence(timeout: 20) { ask.tap() }
+        XCTAssert(app.wait(for: .runningForeground, timeout: 40), "a link should open the app")
+        XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 40), "and lead to where it says")
+        sleep(1)
+        snap("63-door")
     }
 
     /// Choosing artists, the mixes made from them, and the queue that follows.

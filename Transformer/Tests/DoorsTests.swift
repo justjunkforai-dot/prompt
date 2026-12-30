@@ -4,6 +4,22 @@ import XCTest
 /// The ways into the app from its icon, from Shortcuts and from links.
 @MainActor
 final class DoorsTests: XCTestCase {
+    /// iOS hands links and files to the running app in the same way, so this also stands for "Open in Transformer".
+    func testLinksReachTheRunningApp() async throws {
+        let library = try XCTUnwrap(Offline.shared.library, "the app these tests live in has a screen")
+        library.tab = .files
+        library.music = []
+        let link = try XCTUnwrap(URL(string: "transformer:search"))
+        let isOpen = await UIApplication.shared.open(link)
+        XCTAssertTrue(isOpen)
+        let end = Date().addingTimeInterval(20)
+        while library.music != [.search], Date() < end { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(library.music, [.search])
+        XCTAssertEqual(library.tab, .music)
+        library.music = []
+        library.tab = .files
+    }
+
     func testWaysIntoTheApp() throws {
         XCTAssertEqual(Doors.Way("mix"), .mix)
         XCTAssertEqual(Doors.Way("//Search/"), .search)

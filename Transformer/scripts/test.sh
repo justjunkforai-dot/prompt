@@ -58,6 +58,14 @@ rm -f /tmp/results/film /tmp/results/filming /tmp/results/frames.txt /tmp/result
     kill -INT $camera; wait $camera
   done ) &
 FILMING=$!
+# A test that wants a link to be opened from outside writes it into this file.
+rm -f /tmp/results/link
+( while sleep 0.5; do
+    [ -s /tmp/results/link ] || continue
+    link=$(cat /tmp/results/link); rm -f /tmp/results/link
+    xcrun simctl openurl "$DEVICE" "$link"
+  done ) &
+LINKS=$!
 # When the app says that it's stuck, look at what it's doing.
 rm -f /tmp/results/hang
 ( while sleep 1; do
@@ -68,11 +76,11 @@ rm -f /tmp/results/hang
     rm -f /tmp/results/hang; sleep 20
   done ) &
 HANGS=$!
-trap 'kill $SITE $FILMING $HANGS 2>/dev/null' EXIT
+trap 'kill $SITE $FILMING $LINKS $HANGS 2>/dev/null' EXIT
 export TEST_RUNNER_RESULTS=/tmp/results
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
 # Smoothness is only worth measuring in code that's built like the real app.
-FAST=(); if [ "$(uname -m)" = arm64 ] && [ "${PART:-}" = screens ]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
+FAST=(); if [ "${PART:-}" = screens ]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 900 \
