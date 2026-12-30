@@ -1,6 +1,6 @@
 # Transformer
 
-An iPhone app that downloads, opens, unpacks and converts files. Everything happens on the phone: no account, no uploads, no ads.
+An iPhone app that downloads, opens, unpacks and converts files, and streams music. Everything happens on the phone: no account, no uploads, no ads.
 
 ## Install it on your iPhone
 
@@ -40,6 +40,17 @@ Tap the link button and paste a link. Transformer finds videos and music (yt-dlp
 
 Copy-protected services (Netflix, Spotify and the like) don't work, and only download what you're allowed to keep.
 
+### Music
+
+The Music tab finds songs, artists, albums, playlists and videos on YouTube Music and YouTube, uploads on SoundCloud, live radio stations from all over the world, and plays your own audio files from the Files tab. Paste a link in the search field to play it: Bandcamp, Internet Archive, a direct file, or an album or playlist from any of these.
+
+- **Sound quality.** *Original* plays the best version the site has, bit for bit; the player shows what it is (for example "Opus · 131 kbps"). YouTube and SoundCloud store compressed music themselves, so that is the most there is on those sites. *Fast start* takes the best version that can start at once, *Data saver* a small one.
+- **Playing.** In the background and on the lock screen, queue with reordering, shuffle, repeat, similar songs without end, synced lyrics, music videos with picture in picture, AirPlay, equalizer, speed, sleep timer.
+- **Saving.** Every song, album or playlist can be saved to *Files → Music*: in its original format, as MP3 (320 kbps), M4A or MP4 (the music video), with name, artist, album and cover. MP3 is a conversion; the original is not.
+- **Library.** Liked songs, playlists, history, saved albums and artists, with a backup you can keep in iCloud or send to another phone.
+- **Playlists from Spotify.** Library → Import, and paste the link of a public playlist or album. Only the names are read (Spotify's page lists the first 100 or so); each song is then found on YouTube Music.
+- **When songs stop playing:** Music settings → *Update the music engine*. If YouTube asks whether you're human, sign in there as well.
+
 ### What it can't do
 
 - Create `.rar` (only WinRAR's makers can), or invent content that isn't there: a song can't become a spreadsheet.
@@ -49,4 +60,4 @@ Copy-protected services (Netflix, Spotify and the like) don't work, and only dow
 
 ## How it's built
 
-SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). The downloader (`Downloader/grab.py`) runs on a built-in Python 3.13 with yt-dlp and gallery-dl. `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.
+SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). The downloader (`Downloader/grab.py`) and the music finder (`Downloader/music.py`, with ytmusicapi) run on a built-in Python 3.13 with yt-dlp and gallery-dl. `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.
