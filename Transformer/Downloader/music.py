@@ -799,6 +799,37 @@ def releases(arg):
     return {'lists': [[row[n] for row in lists if len(row) > n] for n in range(3)]}
 
 
+def arrivals(arg):
+    """arg: items (artists), each with the ids of the releases that are 'known', or without when nobody looked before.
+    Gives for each artist the ids of all recent releases, and the songs of those that weren't known. An artist who's
+    new here gives the latest release, so that there's something to start with."""
+    yt, year = catalogue(arg), time.gmtime().tm_year
+    yt.base_headers
+
+    def one(item):
+        def run():
+            try:
+                key, known = item['id'], item.get('known')
+                if not key.startswith('UC'):  # known by name only
+                    key = next(i['id'] for i in things(yt.search(item['title'], filter='artists')) if close(i['title'], item['title']) > 0.6)
+                page = yt.get_artist(key)
+                recent = [i for part in ('singles', 'albums') for i in things((page.get(part) or {}).get('results')) if re.search(r'\b(%d|%d)\b' % (year, year - 1), i.get('detail', ''))]
+                new = [i for i in recent if i['id'] not in known][:4] if known is not None else [i for i in recent if str(year) in i['detail']][:1]
+                songs = []
+                for release in new:
+                    songs += [{**s, 'detail': None} for s in album(yt, release['id'])['shelves'][0]['items'][:40 if known is not None else 1]]
+                return {'known': [i['id'] for i in recent], 'songs': list(map(tidy, songs))}
+            except Cancelled:
+                raise
+            except Exception:
+                return {'songs': []}  # without 'known', so that it's looked at again
+        return run
+
+    lists = side_by_side(*map(one, arg['items'][:24]))
+    grab.check()
+    return {'lists': lists}
+
+
 KNOWN = ('The Weeknd', 'Taylor Swift', 'Drake', 'Billie Eilish', 'Bad Bunny', 'Arijit Singh', 'Kendrick Lamar', 'Dua Lipa', 'Ed Sheeran', 'Travis Scott', 'BTS', 'Rihanna',
          'Eminem', 'Coldplay', 'Daft Punk', 'SZA', 'A.R. Rahman', 'Arctic Monkeys', 'Adele', 'Metallica', 'Burna Boy', 'Lana Del Rey', 'Queen', 'Karol G', 'Hans Zimmer', 'Linkin Park')
 
@@ -1233,6 +1264,7 @@ CALLS = {
     'music-stock': (10, prepare),  # songs for later
     'music-follow': (9, related),  # for the queue, which can't wait for the mixes
     'music-match': (11, matches),  # names from other services
+    'music-arrivals': (12, arrivals),  # looks for new songs by itself
     'music-related': (8, related), 'music-releases': (8, releases), 'music-starters': (8, starters),
 }
 

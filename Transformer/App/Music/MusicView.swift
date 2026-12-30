@@ -116,6 +116,7 @@ struct DiscoverView: View {
             }
         }
         .task { await front.load() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await front.load() } }
     }
 }
 
@@ -156,6 +157,7 @@ struct MusicLibraryView: View {
                     Text("Make a playlist, or bring yours from Apple Music, Spotify and other apps with Transfer.").font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
                 }
                 FindingCard()
+                FreshRow()
                 ForEach(store.all.playlists) { list in
                     Button { library.music.append(.playlist(list.id)) } label: {
                         HStack(spacing: 14) {
@@ -594,7 +596,7 @@ struct MusicPageView: View {
             if let page, page.songs.count > 1, art?.kind != "artist" {
                 HStack(spacing: 12) {
                     Menu { KeepButtons(tunes: page.songs, folder: folder) } label: { Label("Download", systemImage: "arrow.down.circle").frame(maxWidth: .infinity, minHeight: 44) }
-                    Button { store.makePlaylist(name, page.songs); Player.shared.say("Saved to your playlists") } label: { Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44) }
+                    Button { store.makePlaylist(name, page.songs); Player.shared.say("Saved to your playlists"); Transfer.shared.resume(again: true) } label: { Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44) }
                 }
                 .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 420)
             }

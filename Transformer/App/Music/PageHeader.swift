@@ -163,5 +163,5 @@ struct MixCover: View {
         let start = mix.id.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } & 0xffff
         return (0..<3).map { all[(start + $0) % all.count] }
     }
-    private var symbol: String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
+    private var symbol: String { mix.id == "weekly" ? "sparkles" : mix.id == "releases" ? "burst" : mix.id == "fresh" ? "bolt.fill" : mix.id == "repeat" ? "repeat" : mix.id == "rediscover" ? "clock.arrow.circlepath" : "square.stack.3d.up" }
 }

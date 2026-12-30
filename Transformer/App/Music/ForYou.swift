@@ -122,6 +122,8 @@ final class ForYou: ObservableObject {
     var cards: [Mix] {
         var cards = page.mixes
         if let weekly = page.weekly, !weekly.tunes.isEmpty { cards.insert(weekly, at: min(1, cards.count)) }
+        // First when there's something in it that wasn't seen yet.
+        if let fresh = Fresh.shared.mix { cards.insert(fresh, at: Fresh.shared.memory.unseen > 0 ? 0 : min(2, cards.count)) }
         if let releases = page.releases, !releases.tunes.isEmpty { cards.append(releases) }
         let often = onRepeat, once = rediscover
         if often.count >= 5 { cards.append(Mix(id: "repeat", title: "On Repeat", detail: "What you can't stop playing", tunes: often)) }
@@ -187,6 +189,7 @@ final class ForYou: ObservableObject {
                 page.day = stamp.day
             }
             try? JSONEncoder().encode(page).write(to: Self.pageFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Task { await Fresh.shared.check() }
         } catch is CancellationError {} catch { problem = error.localizedDescription }
     }
 
@@ -265,6 +268,7 @@ extension Music {
 /// The top of the Discover page.
 struct ForYouView: View {
     @EnvironmentObject private var library: Library
+    @ObservedObject private var fresh = Fresh.shared
     @ObservedObject private var mine = ForYou.shared
     @State private var picking = false
 
@@ -343,6 +347,7 @@ struct MixView: View {
     let id: String
     @ObservedObject private var mine = ForYou.shared
     @ObservedObject private var store = MusicStore.shared
+    @ObservedObject private var fresh = Fresh.shared
     @State private var isGone = false
 
     var body: some View {
@@ -359,6 +364,7 @@ struct MixView: View {
                         }
                         .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 420)
                     }
+                    if id == "fresh" { FreshOptions(tunes: mix.tunes) }
                 }
                 .padding(.horizontal, 24).padding(.top, 8)
                 if mix.isReleases {
@@ -369,6 +375,8 @@ struct MixView: View {
             }
             .namedPage(mix.title, $isGone, after: 210).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .refreshable { if id == "fresh" { await fresh.check(again: true) } }
+            .onDisappear { if id == "fresh" { fresh.look() } }
         } else { Text("This mix was replaced by a newer one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
     }
 }

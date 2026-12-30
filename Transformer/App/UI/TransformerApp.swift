@@ -25,6 +25,7 @@ struct TransformerApp: App {
                     else { library.add([url], thenOpen: true) }
                 }
         }
+        .backgroundTask(.appRefresh(Fresh.task)) { await Fresh.shared.wake() }
     }
 }
 
@@ -42,6 +43,10 @@ struct RootView: View {
             PlayerCard()
         }
         .onAppear { Offline.shared.library = library; Offline.shared.sync() }
+        // New songs, and what was added in other apps since, come in by themselves.
+        .task { try? await Task.sleep(nanoseconds: 6_000_000_000); await catchUp() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await catchUp() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in Fresh.plan() }
         .modifier(PlayerSheets(active: true))
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls) }
         .sheet(item: $library.moving) { MoveView(urls: $0.urls) }
@@ -57,6 +62,11 @@ struct RootView: View {
             Button("Open") { [request = library.passwordRequest] in request?.retry(password); password = "" }
             Button("Cancel", role: .cancel) { password = "" }
         } message: { Text(library.passwordRequest.map { ($0.wasWrong ? "That password didn't work. " : "") + "“\($0.name)” is locked." } ?? "") }
+    }
+
+    private func catchUp() async {
+        await Transfer.shared.sync()
+        await Fresh.shared.check()
     }
 
     private var tabs: some View {

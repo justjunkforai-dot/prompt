@@ -104,6 +104,12 @@ final class TransferTests: XCTestCase {
         store.found(Dictionary(uniqueKeysWithValues: list.tunes.map { ($0.id, song) }))
         XCTAssertEqual(store.playlist(list.id)?.tunes.map(\.title), ["One", "Three"])
 
+        // What the user takes out doesn't come back with the next look at the other app.
+        store.change(list.id) { $0.tunes.removeAll { $0.title == "Three" } }
+        try write(["One", "Two", "Three", "Four"])
+        try await bring()
+        XCTAssertEqual(store.playlist(list.id)?.tunes.map(\.title), ["One", "Four"])
+
         store.deletePlaylist(list.id)
         store.forget(Set(store.names.filter { $0.artist == mark }.map(\.id)))
         XCTAssertFalse(store.names.contains { $0.artist == mark })

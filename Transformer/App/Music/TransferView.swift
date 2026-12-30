@@ -9,6 +9,7 @@ struct TransferView: View {
     @State private var choosing = false
     @State private var pasting = false
     @State private var showsSpotify = false
+    @AppStorage("transfer-sync") private var syncs = true
 
     var body: some View {
         ScrollView {
@@ -44,6 +45,15 @@ struct TransferView: View {
                     .padding([.horizontal, .bottom], 14)
                 }
                 .pane(18)
+                if transfer.canSync {
+                    Toggle(isOn: $syncs) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Keep up to date").font(.subheadline.weight(.medium))
+                            Text("Songs you add in Apple Music, or to a playlist you brought by link, come over by themselves.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(14).pane(18).accessibilityIdentifier("transfer-sync")
+                }
                 Text("Songs come over by name and are then found again here, so a few may need a look. Songs that only exist in the other app can’t come along.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 12).padding(.top, 4)
             }

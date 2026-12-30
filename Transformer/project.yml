@@ -35,7 +35,8 @@ targets:
         UILaunchScreen: { UIColorName: LaunchBackground }
         UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.transformer.anyformat.fresh]
         # Animations at 120 frames a second on iPhones that can show them.
         CADisableMinimumFrameDurationOnPhone: true
         # The downloader follows links to any site, including old ones without encryption.

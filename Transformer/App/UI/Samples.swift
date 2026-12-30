@@ -87,9 +87,9 @@ enum Samples {
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
         watchForHangs()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        for name in ["music.json", "queue.json", "taste.json", "for-you.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
+        for name in ["music.json", "queue.json", "taste.json", "for-you.json", "fresh.json", "transfer.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
         Equalizer.shared.sings = false
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "offline-mode", "smart-downloads", "sound-quality", "equalizer"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
         guard arguments.contains("-samples") else { return }
@@ -110,7 +110,7 @@ enum Samples {
             try? tone(seconds: 200, pitch: song.1).write(to: file)
             try? cover(n).pngData()?.write(to: art)
             var tune = Tune.file(file)
-            (tune.artist, tune.album, tune.art, tune.duration) = (song.2, "First Songs", art.absoluteString, 40)
+            (tune.artist, tune.album, tune.art, tune.duration) = (song.2, "First Songs", art.absoluteString, 200)
             LocalMusic.known[tune.id] = tune
             if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }

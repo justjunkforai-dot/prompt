@@ -75,6 +75,10 @@ if one:
     print('      related:', [(len(l), l and brief(l[0])) for l in lists])
     lists = ask('releases', items=[{'kind': 'artist', 'source': 'youtube', 'id': 'the weeknd', 'title': 'The Weeknd'}, {'kind': 'artist', 'source': 'youtube', 'id': 'x', 'title': 'Taylor Swift'}]).get('lists') or []
     print('      releases:', [brief(i) for l in lists for i in l])
+    who = {'kind': 'artist', 'source': 'youtube', 'id': 'the weeknd', 'title': 'The Weeknd'}
+    known = (ask('arrivals', items=[who]).get('lists') or [{}])[0].get('known') or []
+    lists = ask('arrivals', items=[{**who, 'known': known}, {**who, 'known': known[1:]}]).get('lists') or []
+    print('      arrivals: %d releases known, new songs %s' % (len(known), [len(l['songs']) for l in lists]))
     found = ask('starters', country='IN').get('items') or []
     print('      starters: %d, %s, without a picture %d' % (len(found), [i['title'] for i in found][:14], sum(not i.get('art') for i in found)))
     words = ask('lyrics', item=one)

@@ -90,7 +90,7 @@ final class Offline: ObservableObject {
         sync(after: 0)
     }
     var lists: [(key: String, name: String, tunes: [Tune])] {
-        (kept.contains("liked") ? [("liked", "Liked songs", store.all.liked)] : []) + store.all.playlists.filter { kept.contains($0.id.uuidString) }.map { ($0.id.uuidString, $0.name, $0.tunes) }
+        (kept.contains("liked") ? [("liked", "Liked songs", store.all.liked)] : []) + (kept.contains("fresh") ? [("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [])] : []) + store.all.playlists.filter { kept.contains($0.id.uuidString) }.map { ($0.id.uuidString, $0.name, $0.tunes) }
     }
     private var mayUseMobileData: Bool { UserDefaults.standard.bool(forKey: "mobile-downloads") }
 
@@ -101,7 +101,7 @@ final class Offline: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled, !isOn, !isMobile || mayUseMobileData, let library else { return }
             for list in lists {
-                let missing = list.tunes.filter { $0.plays && !$0.isLive && $0.source != "file" && !pending.contains($0.id) && !failed.contains($0.id) && store.file(of: $0) == nil }
+                let missing = list.tunes.filter { $0.plays && !$0.isLive && $0.source != "file" && $0.source != "match" && !pending.contains($0.id) && !failed.contains($0.id) && store.file(of: $0) == nil }
                 guard !missing.isEmpty else { continue }
                 let ids = Set(missing.map(\.id))
                 pending.formUnion(ids)
@@ -186,7 +186,7 @@ struct OfflineView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your lists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(offline.lists, id: \.key) { list in
-                    Button { library.music.append(list.key == "liked" ? .liked : UUID(uuidString: list.key).map { .playlist($0) } ?? .liked) } label: {
+                    Button { library.music.append(list.key == "liked" ? .liked : list.key == "fresh" ? .mix("fresh") : UUID(uuidString: list.key).map { .playlist($0) } ?? .liked) } label: {
                         HStack(spacing: 14) {
                             PlaylistCover(tunes: list.tunes).frame(width: 54, height: 54)
                             VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(list.tunes.filter { offline.has($0) }.count) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }

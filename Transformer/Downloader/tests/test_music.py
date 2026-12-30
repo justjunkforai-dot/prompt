@@ -297,6 +297,20 @@ class Finding(unittest.TestCase):
             got = call('releases', items=[{'kind': 'artist', 'source': 'youtube', 'id': 'UCa', 'title': 'a'}, {'kind': 'artist', 'source': 'youtube', 'id': 'UCb', 'title': 'b'}])
         self.assertEqual([[i['title'] for i in l] for l in got['lists']], [['New UCa', 'New UCb'], [], []])
 
+    def test_arrivals(self):
+        year = music.time.gmtime().tm_year
+        single = lambda key, title, when: {'title': title, 'browseId': 'MPRE' + key, 'year': str(when), 'type': 'Single'}
+        page = lambda key: {'name': key, 'singles': {'results': [single('new', 'New', year), single('old', 'Old', 1999)]}, 'albums': {'results': [single('last', 'Last', year - 1)]}}
+        record = lambda key: {'title': key, 'year': str(year), 'artists': [{'name': 'A', 'id': 'UCa'}], 'tracks': [{'videoId': key + str(n), 'title': 'Song %d' % n, 'isAvailable': True} for n in range(3)]}
+        artist = lambda **more: {'kind': 'artist', 'source': 'youtube', 'id': 'UCa', 'title': 'A', **more}
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(get_artist=page, get_album=record)):
+            first, nothing, new = call('arrivals', items=[artist(), artist(known=['MPREnew', 'MPRElast']), artist(known=['MPRElast'])])['lists']
+        self.assertEqual((first['known'], len(first['songs'])), (['MPREnew', 'MPRElast'], 1))
+        self.assertEqual(nothing, {'known': ['MPREnew', 'MPRElast'], 'songs': []})
+        self.assertEqual([(s['id'], s['kind'], s['artist'], s['album']) for s in new['songs']], [('MPREnew%d' % n, 'song', 'A', 'MPREnew') for n in range(3)])
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(get_artist=mock.Mock(side_effect=ValueError))):
+            self.assertEqual(call('arrivals', items=[artist(known=[])])['lists'], [{'songs': []}])
+
     def test_lyrics(self):
         rows = [{'syncedLyrics': None, 'plainLyrics': 'x', 'duration': 200}, {'syncedLyrics': '[00:01.50] One\n[01:02.00]Two', 'duration': 201}, {'syncedLyrics': '[00:09.00] Wrong', 'duration': 90}]
         asked = []

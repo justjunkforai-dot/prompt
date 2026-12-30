@@ -18,6 +18,12 @@ enum AppleMusic {
         }.value
     }
 
+    /// Without asking, when it was allowed before.
+    static func again() async -> Haul? {
+        guard MPMediaLibrary.authorizationStatus() == .authorized else { return nil }
+        return await Task.detached(priority: .utility) { collect() }.value
+    }
+
     private static func collect() -> Haul {
         var haul = Haul()
         for case let list as MPMediaPlaylist in MPMediaQuery.playlists().collections ?? [] {
@@ -57,8 +63,11 @@ final class Transfer: ObservableObject {
     }
     private struct Memory: Codable {
         /// What came over before. Bringing the same list again only adds what's new in it.
-        struct List: Codable { var playlist: UUID?; var names: Set<String> }
+        struct List: Codable { var playlist: UUID?; var isLiked = false; var names: Set<String> = [] }
         var lists: [String: List] = [:]
+        /// Lists that were there to choose from but weren't wanted.
+        var refused: Set<String> = []
+        var synced = Date.distantPast
         var doubts: [Doubt] = []
     }
 
@@ -70,6 +79,7 @@ final class Transfer: ObservableObject {
     @Published private(set) var done = 0
     @Published private(set) var total = 0
     @Published private(set) var isFinding = false
+    private var isSyncing = false
     /// The last songs that were found, for the covers on the page.
     @Published private(set) var latest: [Tune] = []
     /// What the last transfer brought.
@@ -189,29 +199,11 @@ final class Transfer: ObservableObject {
     func bring(_ haul: Haul, _ chosen: Set<String>, albums: Bool, artists: Bool, history: Bool) {
         var next = memory, lists = 0, songs = 0
         for list in haul.lists.reversed() where chosen.contains(list.id) {
-            var seen = Set<String>()
-            let tunes = list.tunes.filter { seen.insert($0.id).inserted }
-            if list.isLiked {
-                let new = tunes.filter { next.lists["liked"]?.names.contains($0.id) != true }
-                store.like(new)
-                next.lists["liked", default: .init(names: [])].names.formUnion(seen)
-                songs += new.count
-            } else {
-                var kept = next.lists[list.id] ?? .init(names: [])
-                let new: [Tune]
-                if let id = kept.playlist, store.playlist(id) != nil {
-                    new = tunes.filter { !kept.names.contains($0.id) }
-                    store.add(new, to: id)
-                } else {
-                    new = tunes
-                    kept.playlist = store.makePlaylist(list.name, tunes).id
-                }
-                kept.names.formUnion(seen)
-                next.lists[list.id] = kept
-                songs += new.count
-            }
+            songs += take(list, &next)
             lists += 1
         }
+        for list in haul.lists { if chosen.contains(list.id) { next.refused.remove(list.id) } else { next.refused.insert(list.id) } }
+        next.synced = Date()
         memory = next
         if albums { store.keep(haul.albums) }
         if artists { store.keep(haul.artists) }
@@ -227,6 +219,52 @@ final class Transfer: ObservableObject {
         if history, !haul.listens.isEmpty { parts.append("what you’ve listened to") }
         report = parts.isEmpty ? nil : ListFormatter.localizedString(byJoining: parts)
         self.haul = nil
+        resume(again: true)
+    }
+
+    /// Adds what's new in a list since it was here last. Songs that the user has taken out since stay out.
+    private func take(_ list: Haul.List, _ memory: inout Memory) -> Int {
+        var kept = memory.lists[list.id] ?? .init(isLiked: list.isLiked), seen = Set<String>()
+        if !list.isLiked, kept.playlist.flatMap(store.playlist) == nil { kept.names = [] }
+        let tunes = list.tunes.filter { seen.insert($0.id).inserted }, new = tunes.filter { !kept.names.contains($0.id) }
+        if list.isLiked { store.like(new) } else if let id = kept.playlist, store.playlist(id) != nil { store.add(new, to: id) } else { kept.playlist = store.makePlaylist(list.name, tunes).id }
+        kept.names.formUnion(seen)
+        memory.lists[list.id] = kept
+        return new.count
+    }
+
+    // MARK: Staying the same as in the other app
+
+    /// Lists that can be looked at again without the user: those behind links, and those in the phone's library.
+    private var living: [String: Memory.List] {
+        memory.lists.filter { id, list in (id.hasPrefix("http") || id.hasPrefix("apple ")) && (list.isLiked || list.playlist.flatMap(store.playlist) != nil) }
+    }
+    var canSync: Bool { !living.isEmpty }
+    var synced: Date { memory.synced }
+
+    /// Gets what was added in the other apps since.
+    func sync(again: Bool = false) async {
+        guard again || (UserDefaults.standard.object(forKey: "transfer-sync") as? Bool ?? true) && Date().timeIntervalSince(memory.synced) > 3600 * 2 else { return }
+        let mine = living
+        guard !mine.isEmpty, !isSyncing, !Offline.shared.isOn, step == nil, haul == nil else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        var lists: [Haul.List] = []
+        if mine.keys.contains(where: { $0.hasPrefix("apple ") }), let haul = await AppleMusic.again() {
+            // Playlists that are new over there come along too.
+            lists += haul.lists.filter { mine[$0.id] != nil || memory.lists[$0.id] == nil && !memory.refused.contains($0.id) && $0.id != "apple library" }
+        }
+        for link in mine.keys.sorted() where link.hasPrefix("http") {
+            if let page = try? await Music.link(link), !page.songs.isEmpty { lists.append(.init(id: link, name: page.title ?? "Playlist", tunes: page.songs, isLiked: mine[link]?.isLiked == true)) }
+        }
+        // Nothing could be read: the next time the app opens is soon enough.
+        guard !lists.isEmpty, !Task.isCancelled else { return }
+        var next = memory, songs = 0
+        for list in lists { songs += take(list, &next) }
+        next.synced = Date()
+        memory = next
+        guard songs > 0 else { return }
+        Player.shared.say(songs == 1 ? "1 new song from your other app" : "\(songs) new songs from your other apps")
         resume(again: true)
     }
 

@@ -448,6 +448,20 @@ extension ScreenTests {
         XCTAssert(app.buttons["play-all"].waitForExistence(timeout: 10))
         sleep(3)
         snap("54-daily-mix")
+        // The list that fills itself with new songs.
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(2)
+        app.swipeDown()
+        app.segmentedControls.buttons["Library"].tap()
+        let fresh = app.buttons["fresh"]
+        XCTAssert(fresh.waitForExistence(timeout: 90), "the new songs didn't come")
+        sleep(1)
+        snap("55-library-just-out")
+        guard fresh.exists else { return }
+        fresh.tap()
+        XCTAssert(app.switches["fresh-news"].waitForExistence(timeout: 10))
+        sleep(3)
+        snap("56-just-out")
     }
 }
 

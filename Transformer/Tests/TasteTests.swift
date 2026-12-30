@@ -182,4 +182,41 @@ final class TasteTests: XCTestCase {
         player.dropPicks()
         XCTAssertTrue(player.comingUp.isEmpty)
     }
+
+    /// New songs come in by themselves; what was there when an artist was first looked at isn't news.
+    @MainActor func testNewSongsComeInByThemselves() {
+        func artist(_ name: String) -> Tune { Tune(kind: "artist", source: "youtube", key: "UC" + name, title: name) }
+        func song(_ title: String, _ artist: String) -> Tune { var tune = Tune(kind: "song", source: "youtube", key: artist + title, title: title); tune.artist = artist; return tune }
+        var memory = Fresh.Memory()
+        let start = Date(timeIntervalSince1970: 1_800_000_000), both = [artist("A"), artist("B")]
+        let first = memory.take(both, [.init(known: ["1"], songs: [song("Old", "A")]), .init(known: nil, songs: [])], now: start)
+        XCTAssertEqual(first, [])
+        XCTAssertEqual(memory.unseen, 0)
+        XCTAssertEqual(memory.songs.map(\.tune.title), ["Old"])
+        XCTAssertNil(memory.known["youtube:UCB"], "an artist that didn't answer is asked again")
+
+        _ = memory.take([both[1]], [.init(known: ["7"], songs: [])], now: start)
+        let later = start.addingTimeInterval(86400)
+        let new = memory.take(both, [.init(known: ["1", "2"], songs: [song("One", "A"), song("Two", "A"), song("Old (Remastered)", "A")]), .init(known: ["7", "8"], songs: [song("Three", "B")])], now: later)
+        XCTAssertEqual(new.map(\.title), ["One", "Three", "Two"])
+        XCTAssertEqual(memory.songs.map(\.tune.title), ["One", "Three", "Two", "Old"])
+        XCTAssertEqual(memory.unseen, 3)
+        XCTAssertEqual(memory.known["youtube:UCA"], ["1", "2"])
+        memory.seen = later
+        XCTAssertEqual(memory.unseen, 0)
+        XCTAssertEqual(memory.take(both, [.init(known: ["1", "2"], songs: []), .init(known: ["7", "8"], songs: [])], now: later), [])
+    }
+
+    /// The real thing, when it's reachable: an artist whose newest release isn't known yet.
+    func testNewSongsOfRealArtists() async throws {
+        let artist = Tune(kind: "artist", source: "youtube", key: "the weeknd", title: "The Weeknd")
+        do {
+            let first = try await Music.arrivals([artist], known: [:])
+            guard let known = first.first?.known, !known.isEmpty else { throw XCTSkip("nothing recent, or the site didn't answer") }
+            let again = try await Music.arrivals([artist], known: [artist.id: known]), new = try await Music.arrivals([artist], known: [artist.id: Array(known.dropFirst())])
+            print("CHECKED music arrivals \(known.count) releases, first \(first[0].songs.first?.title ?? "-"), again \(again[0].songs.count), new \(new[0].songs.map(\.title).prefix(5))")
+            XCTAssertEqual(again[0].songs.count, 0)
+            XCTAssertFalse(new[0].songs.isEmpty)
+        } catch let skip as XCTSkip { throw skip } catch { throw XCTSkip("the site didn't answer: \(error.localizedDescription)") }
+    }
 }
