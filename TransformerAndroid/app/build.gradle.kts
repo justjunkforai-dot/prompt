@@ -55,7 +55,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging {
-        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")
+        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES", "org/bouncycastle/pqc/**", "org/bouncycastle/x509/**")
         // Python looks for its own libraries as files.
         jniLibs.useLegacyPackaging = false
     }
