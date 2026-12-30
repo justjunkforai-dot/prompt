@@ -67,6 +67,8 @@ android {
             it.systemProperty("java.library.path", rootProject.file("build/linux").path)
             it.systemProperty("fixtures", rootProject.file("../Transformer/Tests/Fixtures").path)
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true; events("failed", "skipped") }
+            // Java loads a library only once, so tests with and without a phone share the engines.
+            it.systemProperty("org.robolectric.packagesToNotAcquire", "com.transformer.anyformat.core.Native,com.transformer.anyformat.core.MediaInfo")
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("shots", rootProject.file("build/shots").path)

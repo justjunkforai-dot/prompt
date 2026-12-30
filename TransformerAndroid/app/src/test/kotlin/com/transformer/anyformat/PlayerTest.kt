@@ -7,6 +7,7 @@ import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.music.SongCache
 import com.transformer.anyformat.music.SoundQuality
 import com.transformer.anyformat.music.Tune
 import java.io.File
@@ -67,6 +68,7 @@ class PlayerTest {
         Prefs.set("autoplay", false)
         MusicStore.replace(MusicStore.Contents())
         ForYou.forget()
+        SongCache.clear()
         File(Paths.support, "queue.json").delete()
         player.reset()
         player.start()
