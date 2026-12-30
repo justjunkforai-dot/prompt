@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -156,8 +155,9 @@ private class Ring(private val at: Offset, private val half: Float, private val 
 
 /** A heart where the finger was, a shower of small ones, and the big one flies into the button that remembers it. */
 internal object Hearts {
-    /** Where the button is. */
-    var target: Offset? = null
+    /** The button they fly to. */
+    var button: LayoutCoordinates? = null
+    fun goal(): Offset? = button?.takeIf { it.isAttached }?.let { it.localToWindow(Offset(it.size.width / 2f, it.size.height / 2f)) }
     private const val POP = 0.5f
     private const val FLIGHT = 0.48f
     private const val SIDE = 104f

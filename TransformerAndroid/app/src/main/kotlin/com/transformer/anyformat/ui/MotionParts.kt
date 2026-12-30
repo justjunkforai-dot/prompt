@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.music.Beat
 import com.transformer.anyformat.music.Player
@@ -273,7 +275,7 @@ private val PASSING = Brush.horizontalGradient(listOf(Color.Transparent, Color.W
 @Suppress("EnumEntryName") enum class SkeletonKind { shelves, rows }
 /** The shape of what's coming, instead of a wheel. */
 @Composable fun Skeleton(kind: SkeletonKind, modifier: Modifier = Modifier) =
-    Spacer(modifier.fillMaxWidth().height(if (kind == SkeletonKind.shelves) 3 * 226.dp + 2 * 30.dp else 9 * 48.dp + 8 * 14.dp).semantics { contentDescription = "Loading" }.shimmer().drawBehind {
+    Spacer(modifier.fillMaxWidth().height(if (kind == SkeletonKind.shelves) 738.dp else 544.dp).semantics { contentDescription = "Loading" }.shimmer().drawBehind {
         val u = 1.dp.toPx()
         fun bone(x: Float, y: Float, wide: Float, high: Float, round: Float = 6f) { if (x * u < size.width) drawRoundRect(Color.White.copy(0.075f), Offset(x * u, y * u), Size(wide * u, high * u), CornerRadius(round * u)) }
         val across = ceil((size.width / u - 20) / 162).toInt()
