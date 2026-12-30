@@ -170,6 +170,9 @@ final class Player: NSObject, ObservableObject {
         guard entry != nil else { return }
         began = Date()
         pushes = 0
+        // It has to be heard again before a pause counts as somebody's wish, or a call would end the music.
+        soundsSince = nil
+        heardOnce = false
         isPlaying = true
         isHeld = false
         if item == nil {
@@ -540,7 +543,10 @@ final class Player: NSObject, ObservableObject {
                     }
                 }
                 var ready: Music.Ready
-                if !whole, let ahead, ahead.entry == entry.id { ready = try await ahead.task.value } else { ready = try await prepare(tune, ahead: false, whole: whole) }
+                if !whole, let ahead, ahead.entry == entry.id {
+                    // Whoever changes what comes next may stop this. Then it's fetched anew, or it would be waited for forever.
+                    do { ready = try await ahead.task.value } catch is CancellationError where !Task.isCancelled { ready = try await prepare(tune, ahead: false) }
+                } else { ready = try await prepare(tune, ahead: false, whole: whole) }
                 try Task.checkCancellation()
                 install(makeItem(ready), ready, entry)
             } catch is CancellationError {
@@ -702,6 +708,8 @@ final class Player: NSObject, ObservableObject {
 
     /// Gets the next song ready and hands it to the engine, so that it follows without a gap.
     private func lookAhead() {
+        // The song that's loading may be the one that was being got ready. When it plays, this is asked again.
+        guard !isLoading else { return }
         let next = following
         if let next, upcoming?.entry == next.id { return updateEnding() }
         dropUpcoming(except: next?.id)

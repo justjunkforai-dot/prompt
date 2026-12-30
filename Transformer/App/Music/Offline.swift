@@ -123,7 +123,10 @@ final class Offline: ObservableObject {
         guard UserDefaults.standard.bool(forKey: "smart-downloads"), !isStocking else { return }
         let mine = ForYou.shared
         var wanted: [Tune] = []
-        for tune in mine.onRepeat.prefix(20) + (mine.page.mixes.first?.tunes ?? []).prefix(30) where !wanted.contains(tune) && !has(tune) && tune.source != "file" { wanted.append(tune) }
+        for tune in mine.onRepeat.prefix(20) + (mine.page.mixes.first?.tunes ?? []).prefix(30) where !wanted.contains(tune) && !has(tune) {
+            // What's only known by name is found when it's played.
+            if tune.source != "file", tune.source != "match" { wanted.append(tune) }
+        }
         guard !wanted.isEmpty else { return }
         isStocking = true
         defer { isStocking = false; look() }
