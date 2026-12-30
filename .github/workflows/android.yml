@@ -115,7 +115,9 @@ jobs:
           pip install -q pillow
       # [walk: FilesWalk#moving,MusicWalk] in the message of a commit walks only there.
       - env: { MESSAGE: '${{ github.event.head_commit.message }}' }
-        run: ONLY=$(sed -nE 's/.*\[walk: ([A-Za-z#, ]+)\].*/\1/p' <<< "$MESSAGE" | head -1) TransformerAndroid/scripts/walk.sh ${{ matrix.api }} walkers/app-walk.apk walkers/walk-walk.apk out
+        run: |
+          export ONLY=$(sed -nE 's/.*\[walk: ([A-Za-z#, ]+)\].*/\1/p' <<< "$MESSAGE" | head -1)
+          TransformerAndroid/scripts/walk.sh ${{ matrix.api }} walkers/app-walk.apk walkers/walk-walk.apk out
       # Small copies in the log, for whoever can't download files from here.
       - if: always()
         run: |
