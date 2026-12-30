@@ -3,6 +3,25 @@ import XCTest
 @testable import Transformer
 
 final class MotionTests: XCTestCase {
+    /// A page opens with the cover that was touched, however large it's needed there.
+    func testCoversAreKnownInEverySize() async throws {
+        func tune(_ art: String) -> Tune { var tune = Tune(kind: "album", source: "youtube", key: art, title: "A"); tune.art = art; return tune }
+        XCTAssertEqual(Covers.name(tune("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj")), Covers.name(tune("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj")))
+        XCTAssertNotEqual(Covers.name(tune("https://a.b/c?x=w1")), Covers.name(tune("https://a.b/c?x=w2")))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cover-\(UUID().uuidString).png")
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 900)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 900, height: 900)) }
+        try XCTUnwrap(picture.pngData()).write(to: file)
+        let one = tune(file.absoluteString)
+        XCTAssertNil(Covers.rough(one))
+        let card = await Covers.load(one, 148)
+        XCTAssertNotNil(card)
+        XCTAssertNotNil(Covers.rough(one), "the page can show this right away")
+        // From here on the file isn't needed for smaller ones.
+        try FileManager.default.removeItem(at: file)
+        let small = await Covers.load(one, 48)
+        XCTAssertEqual(small.map { $0.size.width * $0.scale } ?? 0, 144, accuracy: 3)
+    }
+
     func testLyricsBecomeLines() {
         let lines = LyricLine.from(Lyrics(lines: [.init(time: 9, text: "One"), .init(time: 12, text: "Two"), .init(time: 15, text: ""), .init(time: 16, text: "Three"), .init(time: 20, text: "♪"), .init(time: 28, text: "Four"), .init(time: 33, text: "")], timed: true))
         XCTAssertEqual(lines.map(\.text), ["", "One", "Two", "Three", "", "Four"])

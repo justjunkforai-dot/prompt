@@ -352,7 +352,7 @@ enum Sky {
 
     /// Whatever size is here already. This is no moment to load anything.
     private static func picture(_ tune: Tune) -> CGImage? {
-        for size in [148.0, 208, 220, 256, 360, 96, 54, 48, 46] { if let image = Covers.ready(tune, size)?.cgImage { return image } }
+        if let image = (Covers.ready(tune, 148) ?? Covers.rough(tune) ?? Covers.ready(tune, 48))?.cgImage { return image }
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { c in
             UIColor(white: 0.13, alpha: 1).setFill()
             c.fill(CGRect(x: 0, y: 0, width: side, height: side))

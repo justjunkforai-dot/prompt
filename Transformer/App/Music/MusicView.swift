@@ -446,6 +446,7 @@ private struct FittingSongs: View {
     @ObservedObject private var store = MusicStore.shared
     @State private var found: [Tune] = []
     @State private var round = 0
+    @State private var shown = -1
     @State private var isLooking = true
 
     var body: some View {
@@ -468,10 +469,13 @@ private struct FittingSongs: View {
         }
         .buttonStyle(.plain).padding(.top, 18)
         .task(id: round) {
+            // Coming back from another page isn't a reason to look again.
+            guard shown != round else { return }
             isLooking = true
             let new = (try? await ForYou.shared.fitting(list.tunes, round: round)) ?? []
             guard !Task.isCancelled else { return }
             found = new
+            if !new.isEmpty { shown = round }
             isLooking = false
         }
     }
@@ -593,7 +597,7 @@ struct MusicPageView: View {
 
     private var header: some View {
         VStack(spacing: 16) {
-            LivelyCover(side: 256) { CoverView(tune: cover, radius: 14) }.measuresScrolling()
+            LivelyCover(side: 256) { CoverView(tune: cover, radius: 14, before: art) }.measuresScrolling()
             VStack(spacing: 5) {
                 Text(name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                 if let artist = page?.artist {
@@ -653,6 +657,8 @@ struct SearchView: View {
     @State private var filter = "all"
     @State private var words: [String] = []
     @State private var page: MusicPage?
+    /// What the page answers.
+    @State private var answered: Question?
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
     @State private var arrived: Date?
@@ -679,8 +685,11 @@ struct SearchView: View {
             words = found
         }
         .task(id: Question(text: asked, filter: filter, attempt: attempt)) {
-            guard !asked.isEmpty else { return }
+            let question = Question(text: asked, filter: filter, attempt: attempt)
+            // Coming back from a song or an album, everything is where it was.
+            guard !asked.isEmpty, answered != question else { return }
             page = nil
+            answered = nil
             problem = nil
             if Offline.shared.isOn {
                 // What's here can still be found.
@@ -689,7 +698,7 @@ struct SearchView: View {
                 page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
                 return
             }
-            do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { arrived = Date(); page = new } } catch { if !Task.isCancelled { problem = error.problem } }
+            do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { arrived = Date(); page = new; answered = question } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 

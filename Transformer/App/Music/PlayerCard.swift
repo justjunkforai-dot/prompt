@@ -346,7 +346,7 @@ struct SongCover: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
         .task(id: tune.art ?? tune.id) {
-            if image == nil { image = Covers.ready(tune, 360) ?? Covers.ready(tune, 48) }
+            if image == nil { image = Covers.ready(tune, 360) ?? Covers.rough(tune) }
             let found = await Covers.load(tune, 360)
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.38)) { image = found }

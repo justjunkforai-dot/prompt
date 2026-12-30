@@ -275,6 +275,7 @@ extension ScreenTests {
                 sleep(2)
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssert(artist.waitForExistence(timeout: 3), "coming back, the results should still be there")
             sleep(2)
             film(nil)
         }
@@ -310,8 +311,16 @@ extension ScreenTests {
     private func film(_ name: String?) {
         guard let folder = ProcessInfo.processInfo.environment["RESULTS"] else { return }
         let wish = URL(fileURLWithPath: folder).appendingPathComponent("film")
-        if let name { try? Data(name.utf8).write(to: wish) } else { try? FileManager.default.removeItem(at: wish) }
-        usleep(1_800_000)
+        guard let name else {
+            try? FileManager.default.removeItem(at: wish)
+            usleep(1_800_000)
+            return
+        }
+        try? Data(name.utf8).write(to: wish)
+        let rolling = URL(fileURLWithPath: folder).appendingPathComponent("filming").path, began = Date()
+        while !FileManager.default.fileExists(atPath: rolling), Date().timeIntervalSince(began) < 60 { usleep(200_000) }
+        print("CHECKED the camera for \(name): \(FileManager.default.fileExists(atPath: rolling) ? "rolling" : "not rolling") after \(Date().timeIntervalSince(began)) s")
+        sleep(1)
     }
 
     /// Everything that moves, one after the other.
@@ -389,12 +398,16 @@ extension ScreenTests {
         from.press(forDuration: 0.4, thenDragTo: to, withVelocity: 200, thenHoldForDuration: 0.8)
         sleep(1)
         step("previous song")
+        // Once for the beginning of this song, and again for the one before, which has lyrics.
         app.buttons["now-previous"].tap()
         sleep(1)
+        app.buttons["now-previous"].tap()
+        sleep(3)
         step("lyrics")
         app.buttons["now-lyrics"].tap()
-        sleep(3)
+        sleep(4)
         snap("74-lyrics")
+        XCTAssertFalse(app.staticTexts["No lyrics were found for this one."].exists, "the first song has lyrics")
         app.buttons["sing"].tap()
         sleep(1)
         snap("74b-sing")

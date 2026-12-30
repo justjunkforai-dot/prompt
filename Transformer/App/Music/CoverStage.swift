@@ -173,14 +173,14 @@ final class CoverStageView: UIView, TouchListener {
         let isFirst = shownKey == nil, way: CGFloat = place >= shownPlace ? 1 : -1
         (shownKey, shownPlace) = (key, place)
         changing?.cancel()
-        if isFirst || cuts, let ready = Covers.ready(tune, 360) ?? Covers.ready(tune, 48) { put(ready) }
+        if isFirst || cuts, let ready = Covers.ready(tune, 360) ?? Covers.rough(tune) { put(ready) }
         changing = Task { [weak self] in
             if !isFirst, !cuts {
                 // The old one waits a moment for the new one, so that they can flow into each other.
                 Task { _ = await Covers.load(tune, 360) }
                 for _ in 0..<8 where Covers.ready(tune, 360) == nil { try? await Task.sleep(nanoseconds: 45_000_000) }
                 guard !Task.isCancelled else { return }
-                await self?.become(Covers.ready(tune, 360) ?? Covers.ready(tune, 48), way)
+                await self?.become(Covers.ready(tune, 360) ?? Covers.rough(tune), way)
             }
             guard !Task.isCancelled else { return }
             let found = await Covers.load(tune, 360)

@@ -43,13 +43,18 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 . scripts/get-xcodegen.sh
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
-# A test that wants to be filmed writes a name into this file, and removes it when it's done.
-rm -f /tmp/results/film /tmp/results/frames.txt /tmp/results/step
+# A test that wants to be filmed writes a name into this file, waits for "filming", and removes the name when it's done.
+rm -f /tmp/results/film /tmp/results/filming /tmp/results/frames.txt /tmp/results/step
 ( while sleep 0.3; do
     [ -s /tmp/results/film ] || continue
     name=$(cat /tmp/results/film)
-    xcrun simctl io "$DEVICE" recordVideo --codec h264 --force "/tmp/results/$name.mov" >/dev/null 2>&1 & camera=$!
-    while [ -f /tmp/results/film ]; do sleep 0.2; done
+    xcrun simctl io "$DEVICE" recordVideo --codec h264 --force "/tmp/results/$name.mov" >/tmp/results/camera.txt 2>&1 & camera=$!
+    # On a busy Mac the camera can take half a minute until it has its first picture.
+    while [ -f /tmp/results/film ]; do
+      if [ ! -f /tmp/results/filming ] && grep -q "Recording started" /tmp/results/camera.txt; then touch /tmp/results/filming; fi
+      sleep 0.2
+    done
+    rm -f /tmp/results/filming
     kill -INT $camera; wait $camera
   done ) &
 FILMING=$!

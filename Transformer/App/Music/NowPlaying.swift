@@ -111,6 +111,14 @@ struct NoticeText: View {
     }
 }
 
+/// The name gives way while the cover flies past it, so that they never lie on top of each other.
+private struct StepsAside: ViewModifier, Animatable {
+    /// From the place under the cover (0) to the one beside it (1).
+    var way: Double
+    var animatableData: Double { get { way } set { way = newValue } }
+    func body(content: Content) -> some View { content.opacity(min(1, max(0, 1 - way / 0.3, (way - 0.8) / 0.18))) }
+}
+
 /// What the big player shows. The cover isn't in here: that one flies above it.
 struct NowPlayingFace: View {
     let plan: CardPlan
@@ -207,6 +215,7 @@ struct NowPlayingFace: View {
                 }
             }
             .id(tune.id).transition(.opacity)
+            .modifier(StepsAside(way: card.side == .cover ? 0 : 1))
             Button {
                 store.toggleLike(tune)
                 if store.likes(tune) { card.hearts += 1; Feel.land() } else { Feel.tap() }
