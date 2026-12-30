@@ -13,7 +13,7 @@ val signing = Properties().apply { rootProject.file("signing.properties").takeIf
 
 android {
     namespace = "com.transformer.anyformat"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "com.transformer.anyformat"
         minSdk = 28
@@ -51,11 +51,19 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             // The engines, built for this computer: scripts/build-native.sh linux
             it.systemProperty("java.library.path", rootProject.file("build/linux").path)
             it.systemProperty("fixtures", rootProject.file("../Transformer/Tests/Fixtures").path)
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true; events("failed", "skipped") }
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            it.systemProperty("shots", rootProject.file("build/shots").path)
+            it.systemProperty("documents", rootProject.file("build/test-files").path)
+            // Another copy of Maven Central, for machines that can't reach the original.
+            System.getenv("MAVEN_MIRROR")?.let { mirror -> it.systemProperty("robolectric.dependency.repo.url", mirror) }
+            it.jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED", "-Xss8m")
             it.maxHeapSize = "2g"
         }
     }
@@ -69,6 +77,8 @@ chaquopy {
     // Made by scripts/prepare-python.sh: the same downloader as on the iPhone, and what it needs.
     sourceSets.getByName("main") { srcDir("../build/python") }
 }
+
+kotlin { compilerOptions { freeCompilerArgs.addAll("-Xreturn-value-checker=disable", "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi,androidx.compose.material3.ExperimentalMaterial3Api,androidx.compose.animation.ExperimentalSharedTransitionApi,androidx.compose.foundation.layout.ExperimentalLayoutApi,androidx.compose.ui.text.ExperimentalTextApi") } }
 
 composeCompiler { stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("stable.txt")) }
 
@@ -99,6 +109,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(bom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }

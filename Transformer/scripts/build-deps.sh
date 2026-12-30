@@ -46,7 +46,7 @@ case $PLATFORM in
     TOOLS=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
     export CC="$TOOLS/$CPU-linux-android28-clang" CXX="$TOOLS/$CPU-linux-android28-clang++" AR="$TOOLS/llvm-ar" NM="$TOOLS/llvm-nm"
     export RANLIB="$TOOLS/llvm-ranlib" STRIP="$TOOLS/llvm-strip" STRINGS="$TOOLS/llvm-strings"
-    FLAGS="-O2 -fPIC"; HOST=(--host="$CPU-linux-android"); VPX=(--target="${CPU/aarch64/arm64}-linux-gcc")
+    FLAGS="-O2 -fPIC"; HOST=(--host="$CPU-linux-android"); VPX=(--target="${CPU/aarch64/arm64}-android-gcc")
     # Threads are part of Android's C library, but some build scripts insist on linking this.
     "$AR" rcs "$PREFIX/lib/libpthread.a"
     FF=(--enable-cross-compile --target-os=android --arch="$CPU" --nm="$NM") ;;
@@ -151,6 +151,10 @@ build_vpx() {
   if [ "${VPX[0]}" = --target=generic-gnu ]; then
     export CC="$CC $FLAGS" CXX="$CXX $FLAGS"; export LD="$CC"
     unset STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  elif [[ ${VPX[0]} = *-android-* ]]; then
+    export LD="$CC"  # the tools of the NDK are what it should use
+    unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+    [ "$CPU" = x86_64 ] || export AS="$CC"
   else
     unset CC CXX AR RANLIB STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
   fi
@@ -224,7 +228,7 @@ build_ffmpeg() {
 
 FFMPEG=ffmpeg-7.1.1
 case $PLATFORM in iphone*) ;; *)
-  FFMPEG=ffmpeg-7.1.1-x264-2
+  FFMPEG=ffmpeg-7.1.1-x264-3
   package bzip2-1.0.8 build_bzip2
   package x264-31e19f9 build_x264
   package dav1d-1.6.0 build_dav1d
@@ -237,7 +241,7 @@ package sevenzip-24.09-2 build_sevenzip
 package lame-3.100 build_lame
 package opus-1.5.2 build_opus
 package webp-1.5.0 build_webp
-package vpx-1.15.0 build_vpx
+case $PLATFORM in android-*) package vpx-1.15.0-ndk build_vpx ;; *) package vpx-1.15.0 build_vpx ;; esac
 if [ ${#FAILED[@]} -eq 0 ]; then package "$FFMPEG" build_ffmpeg; fi
 ls -lh "$PREFIX/lib"
 [ ${#FAILED[@]} -eq 0 ] || { echo "Failed: ${FAILED[*]}"; exit 1; }

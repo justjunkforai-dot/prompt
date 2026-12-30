@@ -65,17 +65,23 @@ object Theme {
     val third = Color.White.copy(0.38f)
 }
 
+/** Inter, which was drawn after the same models as the iPhone's letters. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val Letters = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700, 800).map { weight ->
+    androidx.compose.ui.text.font.Font(com.transformer.anyformat.R.font.inter, FontWeight(weight), variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(weight)))
+})
+
 /** The sizes of text, named as on the iPhone. */
 object Type {
-    val largeTitle = TextStyle(fontSize = 33.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-    val title = TextStyle(fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
-    val title2 = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
-    val title3 = TextStyle(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
-    val headline = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp)
-    val subheadline = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
-    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 17.sp)
-    val caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val largeTitle = TextStyle(fontFamily = Letters, fontSize = 33.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+    val title = TextStyle(fontFamily = Letters, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+    val title2 = TextStyle(fontFamily = Letters, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val title3 = TextStyle(fontFamily = Letters, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
+    val headline = TextStyle(fontFamily = Letters, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontFamily = Letters, fontSize = 16.sp, lineHeight = 22.sp)
+    val subheadline = TextStyle(fontFamily = Letters, fontSize = 14.sp, lineHeight = 19.sp)
+    val footnote = TextStyle(fontFamily = Letters, fontSize = 13.sp, lineHeight = 17.sp)
+    val caption = TextStyle(fontFamily = Letters, fontSize = 12.sp, lineHeight = 16.sp)
 }
 
 /** How things move. */

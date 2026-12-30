@@ -1,0 +1,14 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="mix" android:enabled="true" android:icon="@drawable/door_mix" android:shortcutShortLabel="@string/door_mix">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.transformer.anyformat" android:targetClass="com.transformer.anyformat.ui.MainActivity" android:data="transformer:mix"/>
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/door_search" android:shortcutShortLabel="@string/door_search">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.transformer.anyformat" android:targetClass="com.transformer.anyformat.ui.MainActivity" android:data="transformer:search"/>
+    </shortcut>
+    <shortcut android:shortcutId="liked" android:enabled="true" android:icon="@drawable/door_liked" android:shortcutShortLabel="@string/door_liked">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.transformer.anyformat" android:targetClass="com.transformer.anyformat.ui.MainActivity" android:data="transformer:liked"/>
+    </shortcut>
+    <shortcut android:shortcutId="paste" android:enabled="true" android:icon="@drawable/door_paste" android:shortcutShortLabel="@string/door_paste">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.transformer.anyformat" android:targetClass="com.transformer.anyformat.ui.MainActivity" android:data="transformer:paste"/>
+    </shortcut>
+</shortcuts>

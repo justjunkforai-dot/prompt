@@ -28,7 +28,7 @@ for file in "$SHARED"/Native/{media,pulse,loudness,sing,equalizer}.c "$ROOT"/nat
 done
 wait
 # Only what Java calls is visible from outside.
-printf '{ global: Java_*; JNI_OnLoad; local: *; };' > "$WORKING/visible.txt"
+printf '{ global: Java_*; local: *; };' > "$WORKING/visible.txt"
 "$CXX" -shared -o "$OUT/libtransformer.so" "$WORKING"/*.o -Wl,--start-group "$DEPS"/lib/{libfftools,libavfilter,libavformat,libavcodec,libswscale,libswresample,libavutil}.a \
   "$DEPS"/lib/{libarchive,lib7zz,liblzma,libzstd,libbz2,libmp3lame,libopus,libvpx,libwebpmux,libwebp,libsharpyuv,libx264,libdav1d,libquickjs}.a -Wl,--end-group \
   -Wl,--version-script="$WORKING/visible.txt" -Wl,--gc-sections -Wl,-Bsymbolic -Wl,--no-undefined -Wl,-soname,libtransformer.so "${LIBS[@]}" -lm

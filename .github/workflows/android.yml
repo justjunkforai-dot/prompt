@@ -42,3 +42,37 @@ jobs:
           path: |
             TransformerAndroid/app/src/main/jniLibs
             TransformerAndroid/build/linux
+  # Tests on a computer (with pictures of the screens), then the app itself.
+  app:
+    needs: engines
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - uses: actions/download-artifact@v4
+        with: { pattern: native-*, merge-multiple: true, path: TransformerAndroid }
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+          Transformer/scripts/get-downloader.sh
+          TransformerAndroid/scripts/prepare-python.sh
+      # The key that makes a new version install over the old one. It's a secret of the repository; without it the app gets a throwaway key.
+      - name: The key
+        env: { KEY: '${{ secrets.ANDROID_KEY }}', PASSWORD: '${{ secrets.ANDROID_KEY_PASSWORD }}' }
+        run: if [ -n "$KEY" ]; then cd TransformerAndroid; base64 -d <<< "$KEY" > own.keystore; echo "password=$PASSWORD" > signing.properties; fi
+      - run: cd TransformerAndroid && ./gradlew --console=plain :app:testDebugUnitTest :app:assembleRelease
+      - if: always()
+        run: |
+          grep -rhoE "(CHECKED|SHOT) .*" TransformerAndroid/app/build/test-results --include=*.xml | sort -u | head -200 || true
+          ls -lh TransformerAndroid/app/build/outputs/apk/*/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: TransformerAndroid/build/shots, if-no-files-found: ignore }
+      - run: cp TransformerAndroid/app/build/outputs/apk/release/app-release.apk Transformer.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Transformer-android, path: Transformer.apk }

@@ -1,0 +1,7 @@
+<paths>
+    <external-path name="phone" path="."/>
+    <external-files-path name="own" path="."/>
+    <files-path name="inside" path="."/>
+    <cache-path name="passing" path="."/>
+    <root-path name="cards" path="/storage/"/>
+</paths>

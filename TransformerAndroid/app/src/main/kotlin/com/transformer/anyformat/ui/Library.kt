@@ -1,0 +1,362 @@
+package com.transformer.anyformat.ui
+
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.AppError
+import com.transformer.anyformat.core.Archive
+import com.transformer.anyformat.core.ConvertOptions
+import com.transformer.anyformat.core.Converter
+import com.transformer.anyformat.core.Downloader
+import com.transformer.anyformat.core.FileKind
+import com.transformer.anyformat.core.NeedsPassword
+import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.WrongPassword
+import com.transformer.anyformat.core.told
+import com.transformer.anyformat.music.Music
+import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Offline
+import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.music.SongFormat
+import com.transformer.anyformat.music.Tune
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job as Running
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Keeps the screen on for as long as somebody has a reason for it. */
+object Awake {
+    private var reasons by mutableStateOf<Set<String>>(emptySet())
+    /** The activity looks at this. */
+    val isOn: Boolean get() = reasons.isNotEmpty()
+    fun set(reason: String, on: Boolean) { reasons = if (on) reasons + reason else reasons - reason }
+}
+
+/** The user's files plus the queue of work being done on them. Main thread only; the work itself runs elsewhere. */
+object Library {
+    class Made(val files: List<File>, /** Something the user should know even though it worked. */ val note: String? = null, /** Show the result straight away. */ val opens: Boolean = false)
+
+    /** Downloads wait for the internet, not for the processor, so they get their own line. */
+    @Suppress("EnumEntryName") enum class Lane { files, links, music }
+    @Suppress("EnumEntryName") enum class Tab { music, files }
+
+    data class Job(
+        val id: String, val lane: Lane, val title: String, val name: String, val retry: ((String) -> Unit)? = null, val work: suspend ((Double) -> Unit) -> Made,
+        val progress: Double = 0.0,
+        /** What's happening right now, like "12 of 25 · 3.1 MB/s". */
+        val detail: String = "",
+        /** For several songs in one job: which one, and how many. */
+        val part: Int = 0, val parts: Int = 1,
+    )
+    class PasswordRequest(val name: String, val wasWrong: Boolean, val retry: (String) -> Unit)
+
+    /** The app begins with music. */
+    var tab by mutableStateOf(Tab.music)
+    /** While files are being picked, the bottom of the screen belongs to the buttons for them. */
+    var isSelecting by mutableStateOf(false)
+    /** Where the files tab is: folders, and maybe a file at the end. */
+    var path by mutableStateOf<List<File>>(emptyList())
+    /** Where the music tab is. */
+    var music by mutableStateOf<List<MusicRoute>>(emptyList())
+    /** Songs on their way into a playlist. */
+    var filing by mutableStateOf<List<Tune>?>(null)
+    var jobs by mutableStateOf<List<Job>>(emptyList()); private set
+    var result by mutableStateOf<File?>(null)
+    var failure by mutableStateOf<String?>(null)
+    var note by mutableStateOf<String?>(null)
+    var passwordRequest by mutableStateOf<PasswordRequest?>(null); private set
+    private val waitingForPassword = ArrayDeque<PasswordRequest>()
+    var moving by mutableStateOf<List<File>?>(null)
+    /** The link screen, with what to look up straight away (empty: ask). */
+    var linking by mutableStateOf<String?>(null)
+    var converting by mutableStateOf<List<File>?>(null)
+    /** Bumped whenever files change, so open folders reload. */
+    var version by mutableIntStateOf(0); private set
+    fun changed() { version++ }
+
+    private val running = HashMap<String, Running>()
+
+    /** Where new files go: the folder on screen. */
+    val currentFolder: File get() {
+        val last = path.lastOrNull() ?: return Paths.documents
+        return if (last.isDirectory) last else last.parentFile ?: Paths.documents
+    }
+
+    fun open(file: File) {
+        result = null
+        tab = Tab.files
+        if (path.lastOrNull() != file) path = path + file
+    }
+
+    // MARK: Queue
+
+    fun enqueue(title: String, name: String = "", lane: Lane = Lane.files, id: String = UUID.randomUUID().toString(), retry: ((String) -> Unit)? = null, work: suspend ((Double) -> Unit) -> Made) {
+        jobs = jobs + Job(id, lane, title, name, retry, work)
+        startWaiting()
+    }
+
+    private fun startWaiting() {
+        for (lane in Lane.entries) { val job = jobs.firstOrNull { it.lane == lane } ?: continue; if (job.id !in running) start(job) }
+        Awake.set("work", jobs.isNotEmpty())
+        // Goes on when the user switches apps.
+        if (jobs.isNotEmpty() && App.hasPhone) WorkService.start()
+    }
+
+    private fun update(id: String, change: (Job) -> Job) { if (jobs.any { it.id == id }) jobs = jobs.map { if (it.id == id) change(it) else it } }
+
+    private fun start(job: Job) {
+        result = null
+        fun part(value: Double) = if (value.isFinite()) value.coerceIn(0.0, 1.0) else 0.0
+        if (job.lane == Lane.links) Downloader.progress.set(1) { fraction, text -> update(job.id) { it.copy(detail = text, progress = part(fraction)) } }
+        if (job.lane == Lane.music) Downloader.progress.set(4) { fraction, text ->
+            update(job.id) { it.copy(progress = (it.part + part(fraction)) / it.parts, detail = if (it.parts > 1) "${it.part + 1} of ${it.parts} · $text" else text) }
+        }
+        running[job.id] = App.scope.launch {
+            try {
+                val report: (Double) -> Unit = { value -> if (value.isFinite()) App.scope.launch(Dispatchers.Main) { update(job.id) { it.copy(progress = value.coerceIn(it.progress, 1.0)) } } }
+                val made = withContext(Dispatchers.IO) { Paths.cleaningUp { job.work(report) } }
+                if (made.note == null) Feel.success() else Feel.failure()
+                made.note?.let { text -> note = note?.let { "$it\n\n$text" } ?: text }
+                tell(made.files)
+                if (made.opens && made.files.isNotEmpty()) open(made.files[0]) else result = made.files.firstOrNull()
+            } catch (_: CancellationException) {
+            } catch (_: NeedsPassword) { askPassword(job, false)
+            } catch (_: WrongPassword) { askPassword(job, true)
+            } catch (e: Throwable) { Feel.failure(); fail(e.told, job.name) }
+            jobs = jobs.filter { it.id != job.id }
+            running.remove(job.id)
+            version++
+            startWaiting()
+        }
+    }
+
+    /** Other apps, like the gallery and music players, hear about new files. */
+    fun tell(files: List<File>) {
+        if (!App.hasPhone || files.isEmpty()) return
+        val all = files.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).take(500).toList() else listOf(it) }
+        MediaScannerConnection.scanFile(App.context, all.map { it.path }.toTypedArray(), null, null)
+    }
+
+    /** The job at the front of each line: what's running now. */
+    val active: List<Job> get() = Lane.entries.mapNotNull { lane -> jobs.firstOrNull { it.lane == lane } }
+
+    fun cancel(job: Job) { running[job.id]?.cancel() ?: run { jobs = jobs.filter { it.id != job.id } } }
+    fun cancelEverything() { val now = active; jobs = now; now.forEach(::cancel) }
+
+    /** Several files can fail in a row; none of the messages should get lost. */
+    fun fail(text: String, about: String = "") {
+        val line = if (about.isEmpty() || about in text) text else "$about: $text"
+        failure = failure?.let { "$it\n\n$line" } ?: line
+    }
+
+    private fun askPassword(job: Job, wasWrong: Boolean) {
+        val retry = job.retry ?: return fail(NeedsPassword().told, job.name)
+        val request = PasswordRequest(job.name, wasWrong, retry)
+        if (passwordRequest == null) passwordRequest = request else waitingForPassword += request
+    }
+    fun passwordAnswered() { passwordRequest = waitingForPassword.removeFirstOrNull() }
+
+    // MARK: Actions
+
+    /** Copies files in from other apps. */
+    fun add(uris: List<Uri>, thenOpen: Boolean = false) {
+        if (uris.isEmpty()) return
+        val folder = currentFolder
+        enqueue(if (uris.size == 1) "Adding ${nameOf(uris[0])}" else "Adding ${uris.size} files") { progress ->
+            Made(uris.mapIndexed { n, uri ->
+                currentCoroutineContext().ensureActive()
+                val target = Paths.unique(nameOf(uri), Paths.remaining(folder))
+                val input = App.context.contentResolver.openInputStream(uri) ?: throw AppError("This app didn't hand the file over.")
+                try { input.use { from -> target.outputStream().use { from.copyTo(it, 1 shl 18) } } } catch (e: Exception) { target.delete(); throw e }
+                progress((n + 1.0) / uris.size)
+                target
+            }, opens = thenOpen && uris.size == 1)
+        }
+    }
+    /** What a file from another app is called. */
+    fun nameOf(uri: Uri): String {
+        if (uri.scheme == "content") runCatching {
+            App.context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.let { name -> return withEnding(name, uri) } }
+        }
+        return withEnding(uri.lastPathSegment?.substringAfterLast('/') ?: "File", uri)
+    }
+    private fun withEnding(name: String, uri: Uri): String {
+        if ('.' in name) return name
+        val ending = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(runCatching { App.context.contentResolver.getType(uri) }.getOrNull())
+        return if (ending == null) name else "$name.$ending"
+    }
+
+    private fun folderName(name: String, spare: String) = name.replace('/', '-').trim('.', ' ').take(80).ifEmpty { spare }
+
+    /** Fetches picked things from a link. An [extent] means a whole part of a profile, which gets its own folder. */
+    fun download(found: Downloader.Found, ids: List<String>, name: String, extent: Downloader.Extent? = null) {
+        val here = currentFolder
+        enqueue("Downloading $name", lane = Lane.links) {
+            val clean = Paths.clean(folderName(name, "Download"))
+            if (extent != null) {
+                // The same folder every time, so "only new ones" adds to it.
+                val home = File(here, clean)
+                val isNew = !home.exists()
+                try {
+                    val done = Downloader.fetch(found, ids, home, extent)
+                    if (done.saved == 0 && isNew) home.deleteRecursively()
+                    return@enqueue Made(if (done.saved > 0 || !isNew) listOf(home) else emptyList(), summary(done))
+                } catch (e: Throwable) {
+                    if (isNew && home.list()?.isEmpty() == true) home.delete()
+                    throw e
+                }
+            }
+            val done = Downloader.fetch(found, ids, Paths.temporary())
+            val missing = if (done.failed > 0) "${done.files.size} downloaded, ${done.failed} didn't work: ${done.reason}" else null
+            Made(keep(done.files, clean, here), missing)
+        }
+    }
+
+    /** Saves songs into "Music", where other apps see them too. Albums and playlists get a folder. */
+    fun keep(tunes: List<Tune>, format: SongFormat, height: Int = 0, folder: String? = null, quietly: Boolean = false, done: (() -> Unit)? = null) {
+        val wanted = tunes.filter { it.plays && !it.isLive && it.source != "file" && MusicStore.file(it)?.kind != format.name }
+        if (wanted.isEmpty()) { done?.invoke(); if (!quietly) Player.say(if (tunes.size == 1) "You already have this one." else "You already have all of these."); return }
+        val id = UUID.randomUUID().toString()
+        enqueue(if (wanted.size == 1) "Saving ${wanted[0].title}" else "Saving ${wanted.size} songs", lane = Lane.music, id = id) {
+            var home = File(Paths.documents, "Music")
+            if (folder != null) home = File(home, Paths.clean(folderName(folder, "Songs")))
+            home.mkdirs()
+            val saved = ArrayList<File>()
+            val failed = ArrayList<String>()
+            var reason = ""
+            try {
+                for ((n, tune) in wanted.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    // A long list may outlast the Wi-Fi.
+                    if (quietly && !withContext(Dispatchers.Main) { Offline.mayFetch }) break
+                    withContext(Dispatchers.Main) { update(id) { it.copy(part = n, parts = wanted.size) } }
+                    val work = Paths.temporary()
+                    try {
+                        val made = Music.keep(tune, format, height, folder != null && tune.number != null, work)
+                        val file = File(made.file)
+                        val target = Paths.unique(file.name, home)
+                        Paths.move(file, target)
+                        saved += target
+                        withContext(Dispatchers.Main) {
+                            MusicStore.downloaded(tune, target, made.format, format)
+                            if (made.item.id != tune.id) MusicStore.downloaded(made.item, target, made.format, format)
+                        }
+                        // So that everything about it is there without internet.
+                        Covers.keep(tune)
+                        if (format != SongFormat.mp4) try { Music.lyrics(tune) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        if (wanted.size == 1 && !quietly) throw e
+                        failed += tune.title
+                        reason = e.told
+                    } finally { work.deleteRecursively() }
+                }
+            } finally { done?.let { App.scope.launch { it() } } }
+            tell(saved)
+            if (quietly) return@enqueue Made(emptyList())
+            val first = saved.firstOrNull() ?: throw AppError(reason)
+            val note = if (failed.isEmpty()) null else "${saved.size} saved. ${failed.size} didn't work: ${failed.take(5).joinToString(", ")}${if (failed.size > 5) "…" else ""}.\n\n$reason"
+            Made(listOf(if (wanted.size == 1) first else home), note)
+        }
+    }
+
+    private fun summary(done: Downloader.Fetched): String? {
+        val lines = ArrayList<String>()
+        if (done.stopped) lines += "Stopped. ${done.saved} were saved and are in the folder."
+        if (done.failed > 0) lines += "${done.failed} didn't work: ${done.reason}"
+        if (done.saved == 0 && done.skipped > 0) lines += "Nothing new: you already have all ${done.skipped}."
+        if (done.saved == 0 && done.skipped == 0 && done.failed == 0) lines += "There was nothing to download here."
+        if (lines.isNotEmpty() && done.saved > 0 && !done.stopped) lines.add(0, "${done.saved} saved.")
+        return lines.joinToString("\n\n").ifEmpty { null }
+    }
+
+    fun move(files: List<File>, folder: File) {
+        for (file in files) if (file.parentFile != folder) {
+            val target = Paths.unique(file.name, folder)
+            try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
+        }
+        result = null
+        version++
+    }
+
+    fun convert(files: List<File>, format: String, group: String, options: ConvertOptions) {
+        for (file in files) {
+            val folder = file.parentFile ?: Paths.documents
+            enqueue("Converting ${file.name} to $format", file.name, retry = { convert(listOf(file), format, group, options.copy(password = it)) }) { progress ->
+                val made = Converter.convert(file, FileKind.detect(file), format, group, options, Paths.temporary(), progress)
+                currentCoroutineContext().ensureActive()
+                Made(keep(made, Paths.stem(file.name), folder))
+            }
+        }
+    }
+
+    /** Moves finished files next to the original; several files get a folder of their own. */
+    fun keep(made: List<File>, name: String, folder: File): List<File> {
+        val here = Paths.remaining(folder)
+        if (made.size == 1) { val target = Paths.unique(made[0].name, here); Paths.move(made[0], target); return listOf(target) }
+        val home = Paths.unique(name, here)
+        home.mkdirs()
+        for (item in made) Paths.move(item, File(home, Paths.clean(item.name)))
+        return listOf(home)
+    }
+
+    fun extract(file: File, only: Set<String>? = null, password: String? = null) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Extracting ${file.name}", file.name, retry = { extract(file, only, it) }) { progress ->
+            val work = Paths.temporary()
+            val damage = Archive.extract(file, work, password, only, progress)
+            val items = work.listFiles().orEmpty().toList()
+            if (items.isEmpty()) throw AppError("This archive is empty.")
+            Made(keep(items, Paths.stem(file.name), folder), damage?.summary)
+        }
+    }
+
+    fun compress(files: List<File>, format: String, options: ConvertOptions) {
+        val first = files.firstOrNull() ?: return
+        val name = if (files.size == 1) Paths.stem(first.name) else "Archive"
+        enqueue("Compressing ${if (files.size == 1) first.name else "${files.size} items"}", name) { progress ->
+            val target = File(Paths.temporary(), "$name.$format")
+            Archive.create(target, files, format, options.newPassword, progress)
+            Made(keep(listOf(target), name, first.parentFile ?: Paths.documents))
+        }
+    }
+
+    fun combine(files: List<File>) {
+        val first = files.firstOrNull() ?: return
+        enqueue("Making one PDF") { progress ->
+            val target = File(Paths.temporary(), "Combined.pdf")
+            Converter.combine(files, target, progress)
+            Made(keep(listOf(target), "Combined", first.parentFile ?: Paths.documents))
+        }
+    }
+
+    fun delete(files: List<File>) {
+        for (file in files) if (file.deleteRecursively()) { MusicStore.deleted(file); tell(listOf(file)) } else fail("This couldn't be deleted.", file.name)
+        if (result in files) result = null
+        version++
+    }
+
+    fun rename(file: File, name: String) {
+        val clean = name.trim().replace('/', '-')
+        if (clean.isEmpty() || clean == file.name || clean.startsWith(".")) return
+        val target = Paths.unique(clean, file.parentFile ?: return)
+        try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(file, target)) } catch (e: Exception) { fail(e.told, file.name) }
+        version++
+    }
+
+    fun newFolder(): File? {
+        val folder = Paths.unique("New Folder", currentFolder)
+        if (!folder.mkdirs()) { fail("The folder couldn't be made here."); return null }
+        version++
+        return folder
+    }
+}
