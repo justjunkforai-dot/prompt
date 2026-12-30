@@ -7,7 +7,7 @@ SDK=${ANDROID_HOME:?}
 KIND=$([ "$API" -ge 30 ] && echo google_apis || echo default)
 IMAGE="system-images;android-$API;$KIND;x86_64"
 mkdir -p "$OUT"
-yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+{ yes 2>/dev/null || true; } | "$SDK/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
 export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
 mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd --force --name walk --package "$IMAGE" --device pixel_7 > /dev/null
