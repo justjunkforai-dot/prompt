@@ -93,6 +93,8 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false).build()
     private val discs = ArrayList<Disc>()
     private var cutting: PlayerMessage? = null
+    /** The engine says in two ways that a song is over, sometimes both. */
+    private var over: Disc? = null
 
     override var listener: Deck.Listener? = null
     override val screen get() = exo
@@ -113,7 +115,8 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     override fun put(new: Disc, at: Double) {
         discs.clear()
         discs += new
-        cutting = null
+        cutting?.cancel(); cutting = null
+        over = null
         // Pictures only cost time and battery when nobody looks at them.
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !new.shows).build()
         exo.setMediaSource(source(new), if (at > 0) (at * 1000).toLong() else C.TIME_UNSET)
@@ -121,14 +124,15 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     }
     override fun line(next: Disc) { discs += next; exo.addMediaSource(source(next)) }
     override fun drop(old: Disc) { val place = discs.indexOf(old); if (place >= 0) { discs.removeAt(place); exo.removeMediaItem(place) } }
-    override fun clear() { discs.clear(); cutting = null; exo.playWhenReady = false; exo.clearMediaItems(); exo.stop() }
+    override fun clear() { discs.clear(); cutting?.cancel(); cutting = null; over = null; exo.playWhenReady = false; exo.clearMediaItems(); exo.stop() }
     override fun step() { if (exo.hasNextMediaItem()) { exo.seekToNextMediaItem(); dropOld() } }
     override fun play() {
         if (exo.playbackState == androidx.media3.common.Player.STATE_IDLE && discs.isNotEmpty()) exo.prepare()
+        over = null
         exo.playWhenReady = true
     }
     override fun pause() { exo.playWhenReady = false }
-    override fun seek(to: Double) { exo.seekTo((to * 1000).toLong()) }
+    override fun seek(to: Double) { over = null; exo.seekTo((to * 1000).toLong()) }
     override fun release() { exo.release(); discs.clear() }
 
     private fun dropOld() { while (exo.currentMediaItemIndex > 0) { discs.removeAt(0); exo.removeMediaItem(0) } }
@@ -138,9 +142,10 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     override fun onPlaybackStateChanged(state: Int) {
         val disc = disc ?: return
         if (state == androidx.media3.common.Player.STATE_READY) look(disc)
-        if (state == androidx.media3.common.Player.STATE_ENDED) listener?.ended(this, disc)
+        if (state == androidx.media3.common.Player.STATE_ENDED) end(disc)
         listener?.changed(this)
     }
+    private fun end(disc: Disc) { if (over !== disc) { over = disc; listener?.ended(this, disc) } }
     private fun look(disc: Disc) {
         if (disc.isReady) return
         disc.isReady = true
@@ -150,10 +155,10 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     }
     /** The rest of this file is only silence. */
     private fun cut(disc: Disc) {
-        if (advances && exo.hasNextMediaItem()) { listener?.ended(this, disc); step(); this.disc?.let { look(it); listener?.arrived(this, it) } } else { exo.playWhenReady = false; listener?.ended(this, disc) }
+        if (advances && exo.hasNextMediaItem()) { listener?.ended(this, disc); step(); this.disc?.let { look(it); listener?.arrived(this, it) } } else { exo.playWhenReady = false; end(disc) }
     }
     override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) {
-        if (reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) disc?.let { listener?.ended(this, it) }
+        if (reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) disc?.let(::end)
         listener?.changed(this)
     }
     override fun onPlaybackSuppressionReasonChanged(reason: Int) { listener?.changed(this) }
