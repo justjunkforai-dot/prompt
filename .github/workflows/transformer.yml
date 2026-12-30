@@ -52,7 +52,7 @@ jobs:
   # GitHub is often short of Apple-silicon Macs and drops jobs after 15 minutes of waiting. Building the
   # app is pure cross-compiling, so an Intel Mac does it just as well: first one to finish wins.
   ipa:
-    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[screens only]') && !contains(github.event.head_commit.message, '[engine only]')"
+    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[screens only]') && (contains(github.event.head_commit.message, '[and the app]') || !contains(github.event.head_commit.message, '[engine only]'))"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:

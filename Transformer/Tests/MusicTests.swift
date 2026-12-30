@@ -185,6 +185,25 @@ final class MusicTests: XCTestCase {
         do { _ = try await second.value; XCTFail("it was stopped") } catch is CancellationError {}
     }
 
+    /// Every song asks who is signed in where. A browser that never answers mustn't keep the music waiting.
+    func testMusicDoesNotWaitForTheBrowser() async throws {
+        let ask = Browser.ask, known = Browser.known
+        defer { Browser.ask = ask; Browser.known = known }
+        Browser.ask = { _ in }
+        Browser.known = nil
+        let player = Player.shared, started = Date()
+        player.play([tune("song.webm", "Opus"), tune("song.m4a", "Next")])
+        try await wait("the song should play all the same", 60) { player.index == 0 && player.clock.time > 0.3 }
+        try await wait("and the one after it", 60) { player.index == 1 && player.clock.time > 0.3 }
+        print("CHECKED without an answer from the browser: two songs after \(Date().timeIntervalSince(started)) s")
+        XCTAssertNil(player.problem)
+        // Signed in before, and asleep now: what's known is used.
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name: "who", .value: "me", .domain: "127.0.0.1", .path: "/"]))
+        Browser.known = [cookie]
+        let found = await Browser.cookies(fresh: false)
+        XCTAssertEqual(found?.map(\.name), ["who"])
+    }
+
     func testTheQueue() async throws {
         let player = Player.shared
         let files = try [("one.wav", 330.0), ("two.wav", 440), ("three.wav", 550)].map { Tune.file(try tone($0.0, pitch: $0.1)) }

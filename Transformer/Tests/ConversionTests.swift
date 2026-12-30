@@ -415,7 +415,8 @@ final class ConversionTests: XCTestCase {
         let store = WKWebsiteDataStore.default().httpCookieStore
         let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: ".example.com", .path: "/", .name: "sessionid", .value: "abc123", .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 9999)]))
         await store.setCookie(cookie)
-        let file = try await Browser.exportCookies(to: Paths.temporary())
+        let known = await Browser.cookies(fresh: true)
+        let file = try Browser.export(XCTUnwrap(known), to: Paths.temporary())
         let text = try String(contentsOf: try XCTUnwrap(file), encoding: .utf8)
         XCTAssert(text.hasPrefix("# Netscape HTTP Cookie File\n"))
         let line = try XCTUnwrap(text.split(separator: "\n").first { $0.contains("sessionid") }).components(separatedBy: "\t")

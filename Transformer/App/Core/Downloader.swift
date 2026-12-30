@@ -168,13 +168,15 @@ enum Downloader {
     static func signIns(slot: Int) async throws -> [String: Any] {
         let folder = try Paths.temporary()
         defer { try? FileManager.default.removeItem(at: folder) }
-        guard let cookies = try await Browser.exportCookies(to: folder) else { return [:] }
         // Kept outside the temporary folder: fetching needs them later.
-        let kept = support.appendingPathComponent(slot == 0 ? "cookies.txt" : "cookies-\(slot).txt")
+        let kept = support.appendingPathComponent(slot == 0 ? "cookies.txt" : "cookies-\(slot).txt"), last: [String: Any] = ["cookies": kept.path, "agent": Browser.agent]
+        // Somebody who looks at a link may have signed in a moment ago; music mustn't wait that long.
+        guard let known = await Browser.cookies(fresh: slot == 0) else { return FileManager.default.fileExists(atPath: kept.path) ? last : [:] }
         try? FileManager.default.removeItem(at: kept)
+        guard let cookies = try Browser.export(known, to: folder) else { return [:] }
         try FileManager.default.moveItem(at: cookies, to: kept)
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: kept.path)
-        return ["cookies": kept.path, "agent": Browser.agent]
+        return last
     }
 
     /// Picks from what was found. Single things land in `folder`; an `extent` saves a whole part straight into it.
@@ -269,8 +271,7 @@ enum Browser {
     static let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " + agentSuffix
 
     /// Writes the browser's cookies in the format download tools read. Nil when there are none.
-    static func exportCookies(to folder: URL) async throws -> URL? {
-        let cookies = await cookies()
+    static func export(_ cookies: [HTTPCookie], to folder: URL) throws -> URL? {
         guard !cookies.isEmpty else { return nil }
         var text = "# Netscape HTTP Cookie File\n"
         for c in cookies where !c.name.contains("\t") && !c.value.contains("\t") && !c.value.contains("\n") {
@@ -283,12 +284,39 @@ enum Browser {
         return url
     }
 
-    @MainActor private static func cookies() async -> [HTTPCookie] {
-        await withCheckedContinuation { done in WKWebsiteDataStore.default().httpCookieStore.getAllCookies { done.resume(returning: $0) } }
+    /// WebKit answers from a program of its own, which can be slow to start, or put to sleep by iOS while music plays with the
+    /// screen off. Then what it said last has to do. Nil when it never said anything.
+    @MainActor static func cookies(fresh: Bool) async -> [HTTPCookie]? {
+        let began = Date(), patience: Double = fresh ? 10 : known != nil || isSlow ? 1 : 4
+        let answer: [HTTPCookie]? = await withCheckedContinuation { done in
+            let reply = Reply(done)
+            ask { list in known = list; isSlow = false; reply.give(list) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(patience * 1e9))
+                if reply.isOpen { isSlow = true; reply.give(known) }
+            }
+        }
+        if ProcessInfo.processInfo.environment["TRANSFORMER_DEBUG"] != nil, Date().timeIntervalSince(began) > 0.9 { print("CHECKED the browser's sign-ins took \(Date().timeIntervalSince(began)) s, answered: \(!isSlow)") }
+        return answer
+    }
+
+    /// The tests put a browser here that doesn't answer.
+    @MainActor static var ask: @MainActor (@escaping @MainActor ([HTTPCookie]) -> Void) -> Void = { answer in
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { list in Task { @MainActor in answer(list) } }
+    }
+    @MainActor static var known: [HTTPCookie]?
+    @MainActor private static var isSlow = false
+
+    @MainActor private final class Reply {
+        private var done: CheckedContinuation<[HTTPCookie]?, Never>?
+        var isOpen: Bool { done != nil }
+        init(_ done: CheckedContinuation<[HTTPCookie]?, Never>) { self.done = done }
+        func give(_ cookies: [HTTPCookie]?) { done?.resume(returning: cookies); done = nil }
     }
 
     @MainActor static func signOutEverywhere() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        known = nil
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         for name in ["cookies.txt"] + (1..<Downloader.queues.count).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
     }
