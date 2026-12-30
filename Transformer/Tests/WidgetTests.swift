@@ -21,9 +21,14 @@ final class WidgetTests: XCTestCase {
     func testTimeGoingByIsNoNews() {
         var one = Board.sample, two = one
         let start = Date()
-        (one.now?.isMoving, one.now?.began, one.now?.ends) = (true, start, start.addingTimeInterval(200))
+        one.now?.isMoving = true
+        one.now?.began = start
+        one.now?.ends = start.addingTimeInterval(200)
         two = one
-        (two.date, two.now?.time, two.now?.began, two.now?.ends) = (start.addingTimeInterval(30), 104, start.addingTimeInterval(0.4), start.addingTimeInterval(200.4))
+        two.date = start.addingTimeInterval(30)
+        two.now?.time = 104
+        two.now?.began = start.addingTimeInterval(0.4)
+        two.now?.ends = start.addingTimeInterval(200.4)
         XCTAssertTrue(two.says(theSameAs: one))
         two.now?.began = start.addingTimeInterval(-40)
         XCTAssertFalse(two.says(theSameAs: one), "somebody jumped to another place in the song")
