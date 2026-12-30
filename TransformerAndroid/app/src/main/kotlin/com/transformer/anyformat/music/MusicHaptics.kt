@@ -16,6 +16,7 @@ object MusicHaptics {
     /** Whether this phone's motor can do more than buzz. */
     val isPossible: Boolean get() = true
     fun refresh(anew: Boolean = false) {}
+    fun prepare() {}
     /** A few seconds to try the settings. */
     fun demonstrate() {}
 }

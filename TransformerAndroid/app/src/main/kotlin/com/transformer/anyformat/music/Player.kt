@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.util.UnstableApi
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.AppError
 import com.transformer.anyformat.core.Downloader
@@ -27,7 +26,6 @@ import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.random.nextULong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -43,7 +41,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** Plays the queue: in the app, on the lock screen, and in the background. Main thread only. */
-@androidx.annotation.OptIn(UnstableApi::class)
 object Player {
     @Serializable data class Entry(
         val id: String = UUID.randomUUID().toString().uppercase(), val tune: Tune,
@@ -188,11 +185,22 @@ object Player {
             tellSystem()
         }
         Beat.ask = { heard }
+        Equalizer.start()
         stage.listener = outside
         beginning = task { bringBack(withContext(io) { file.readJson<Memory>() }); tellSystem() }
     }
     /** Whoever comes from outside the app, like a widget, waits until the queue from last time is back. */
     suspend fun awake() { beginning?.join() }
+
+    /** For tests: as if the app had just been opened, without anything remembered. */
+    internal fun reset() {
+        close()
+        saving?.cancel(); noticing?.cancel()
+        decks.forEach { it.listener = null; it.release() }
+        decks = emptyList(); side = 0; engine = null
+        repeating = Repeat.off; isShuffled = false; pace = 1f; notice = null; problem = null; unshuffled = emptyList(); flow = Flow(); lessons = 0; failures = 0; stopped = ""; pausedOutside = -10_000
+        repairs.clear()
+    }
 
     private fun setUp() {
         if (decks.isNotEmpty()) return
@@ -623,9 +631,9 @@ object Player {
         }
         dropUpcoming(except = entry.id)
         endFade()
+        disc = null  // first, or the pause would look like somebody's wish
         deck.pause()
         deck.clear()
-        disc = null
         isHeld = false
         Beat.play(null)
         isLoading = true
@@ -960,7 +968,7 @@ object Player {
     private fun broke(error: Throwable) {
         val entry = entry ?: return
         val old = disc ?: return
-        val time = clock.time
+        val time = if (deck.disc === old) max(clock.time, deck.time) else clock.time
         if (showsVideo) {
             showsVideo = false
             say("The video stopped working, so this is the sound.")
@@ -968,7 +976,8 @@ object Player {
         }
         // Addresses run out: a new one may do, and what's here already isn't fetched again. Some sites cut streams off: having it whole gets around that.
         val tries = repairs[entry.id] ?: 0
-        if (!isLive && tries < 2) {
+        val most = if (entry.tune.file != null || MusicStore.file(entry.tune) != null) 1 else 2
+        if (!isLive && tries < most) {
             repairs[entry.id] = tries + 1
             val whole = tries > 0
             // A file that can't be played is no use, and neither is half of one.

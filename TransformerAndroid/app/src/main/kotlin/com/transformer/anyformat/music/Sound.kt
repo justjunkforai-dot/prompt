@@ -6,7 +6,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -16,7 +15,7 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /** The equalizer and the singer who steps back, see native/equalizer.c and sing.c. While both are off, every byte goes through as it is. */
-@UnstableApi class Sound : BaseAudioProcessor() {
+class Sound : BaseAudioProcessor() {
     private var sound = 0L
     private var made: AudioFormat? = null
     /** Whole numbers are worked on as floats in here. */
@@ -67,7 +66,7 @@ import kotlin.math.roundToInt
  * Puts [Sound] in front of the speaker. Media3's own place for this only takes whole numbers of sixteen bits; here it also works on the finer sound that good
  * decoders hand out. Switching it on takes effect with the next buffer, without a gap.
  */
-@UnstableApi class SoundSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+class SoundSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private val sound = Sound()
     private var isOurs = false
     /** What's on its way: a buffer from the decoder and what became of it. The speaker wants to see the same one until it has taken all of it. */
@@ -97,7 +96,7 @@ import kotlin.math.roundToInt
 }
 
 /** Decoders and a speaker for the player: floats all the way where the phone can, with [Sound] in between. */
-@UnstableApi class Renderers(context: Context) : DefaultRenderersFactory(context) {
+class Renderers(context: Context) : DefaultRenderersFactory(context) {
     init {
         setEnableAudioFloatOutput(true)
         // With floats, the speed is up to the speaker's side.

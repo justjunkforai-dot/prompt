@@ -8,8 +8,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -40,6 +40,8 @@ class Disc(val ready: Music.Ready, val tune: Tune, val stream: Stream? = null, /
     var length: Double? = null
     /** Where it has to end, when it claims to be longer than it is. */
     var cut: Double? = null
+    /** In LUFS, when it was only measured later. */
+    var loudness: Double? = null
 }
 
 /** What was found in a sound, for those who want to know. */
@@ -85,7 +87,7 @@ interface Deck {
 }
 
 /** The real one. */
-@UnstableApi class ExoDeck : Deck, androidx.media3.common.Player.Listener {
+class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     private val exo = ExoPlayer.Builder(App.context, Renderers(App.context)).setLooper(Looper.getMainLooper()).setLoadControl(Room()).setWakeMode(C.WAKE_MODE_NETWORK).setSeekParameters(SeekParameters.EXACT)
         // Two of these can play at the same time, so who may be heard is settled in Focus and not in here.
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false).build()
@@ -163,6 +165,10 @@ interface Deck {
         listener?.ended(this, before)
         dropOld()
         if (disc === after) { look(after); listener?.arrived(this, after) }
+    }
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        // The length may only become known after the sound.
+        disc?.let { if (it.isReady && it.length == null && exo.duration > 0) { it.isReady = false; look(it) } }
     }
     override fun onTracksChanged(tracks: Tracks) { listener?.changed(this) }
     override fun onMediaMetadataChanged(metadata: MediaMetadata) { if (disc?.ready?.live == true) listener?.changed(this) }
