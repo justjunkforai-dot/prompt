@@ -19,8 +19,8 @@ enum Samples {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        for name in ["music.json", "queue.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
-        for name in ["music-part", "autoplay", "sound-quality", "equalizer"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music.json", "queue.json", "taste.json", "for-you.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
+        for name in ["music-part", "autoplay", "flow-mood", "sound-quality", "equalizer"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
         guard arguments.contains("-samples") else { return }

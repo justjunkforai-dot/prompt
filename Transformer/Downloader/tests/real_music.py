@@ -70,6 +70,13 @@ one = next((i for i in everything if i['kind'] == 'song'), None)
 print('      a song to try:', one)
 if one:
     show({'shelves': [music.shelf('next', ask('next', item=one).get('items') or [])]})
+    lists = ask('related', items=[one, {'kind': 'artist', 'source': 'youtube', 'id': 'UCRr1xG_2WIDs18a6cIiCxeA', 'title': 'Daft Punk'},
+                                  {'kind': 'song', 'source': 'match', 'id': 'x', 'title': 'Blinding Lights', 'artist': 'The Weeknd', 'duration': 200}]).get('lists') or []
+    print('      related:', [(len(l), l and brief(l[0])) for l in lists])
+    lists = ask('releases', items=[{'kind': 'artist', 'source': 'youtube', 'id': 'the weeknd', 'title': 'The Weeknd'}, {'kind': 'artist', 'source': 'youtube', 'id': 'x', 'title': 'Taylor Swift'}]).get('lists') or []
+    print('      releases:', [brief(i) for l in lists for i in l])
+    found = ask('starters', country='IN').get('items') or []
+    print('      starters: %d, %s, without a picture %d' % (len(found), [i['title'] for i in found][:14], sum(not i.get('art') for i in found)))
     words = ask('lyrics', item=one)
     print('      lyrics: timed %s, %d lines, from %s: %s' % (words.get('timed'), len(words.get('lines') or []), words.get('from'), (words.get('lines') or [])[:2]))
     play('prepare', one)

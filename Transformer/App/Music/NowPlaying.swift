@@ -358,6 +358,7 @@ struct QueueView: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var player = Player.shared
     @AppStorage("autoplay") private var autoplay = true
+    @AppStorage("flow-mood") private var mood = Flow.Mood.balanced.rawValue
 
     var body: some View {
         let next = player.comingUp
@@ -379,6 +380,7 @@ struct QueueView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(entry.tune.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                     Text(entry.tune.artist ?? "").font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                                    if let reason = entry.reason { Text(reason).font(.caption2).foregroundStyle(.white.opacity(0.42)).lineLimit(1) }
                                 }
                                 Spacer(minLength: 0)
                             }
@@ -395,9 +397,14 @@ struct QueueView: View {
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
             .overlay { if next.isEmpty { Text("Nothing else is queued.").font(.subheadline).foregroundStyle(.white.opacity(0.55)) } }
-            Toggle(isOn: $autoplay) { Label("Autoplay similar songs", systemImage: "infinity").font(.subheadline) }.tint(Color(white: 0.55)).padding(.bottom, 10)
+            Toggle(isOn: $autoplay) { Label("Autoplay similar songs", systemImage: "infinity").font(.subheadline) }.tint(Color(white: 0.55))
+            if autoplay || player.flow.isRadio {
+                Picker("What to play next", selection: $mood) { ForEach(Flow.Mood.allCases) { Text($0.name).tag($0.rawValue) } }.pickerStyle(.segmented).padding(.bottom, 10).accessibilityIdentifier("flow-mood")
+            }
         }
         .accessibilityIdentifier("queue")
+        .onChange(of: mood) { _ in player.pickAgain() }
+        .onChange(of: autoplay) { on in if on { player.plan() } else { player.dropPicks() } }
     }
 }
 

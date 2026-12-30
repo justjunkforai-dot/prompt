@@ -9,7 +9,7 @@
 
 static tf_progress_callback on_progress;
 static tf_ffmpeg_callback on_ffmpeg;
-#define SLOTS 8
+#define SLOTS 16
 static atomic_int cancelled[SLOTS];
 
 // MARK: The `_transformer` module

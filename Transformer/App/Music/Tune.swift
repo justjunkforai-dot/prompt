@@ -188,7 +188,7 @@ enum Music {
 
     private static func plain(_ tune: Tune) throws -> Any { try JSONSerialization.jsonObject(with: JSONEncoder().encode(tune)) }
 
-    private static func ask<T: Decodable>(_ type: T.Type, _ name: String, _ argument: [String: Any], slot: Int) async throws -> T {
+    static func ask<T: Decodable>(_ type: T.Type, _ name: String, _ argument: [String: Any], slot: Int) async throws -> T {
         var argument = argument
         argument["country"] = Locale.current.region?.identifier ?? ""
         let data = try await Downloader.call("music-" + name, argument, slot: slot)

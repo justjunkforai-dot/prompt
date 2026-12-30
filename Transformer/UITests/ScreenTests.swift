@@ -284,6 +284,39 @@ extension ScreenTests {
     }
 }
 
+extension ScreenTests {
+    /// Choosing artists, the mixes made from them, and the queue that follows.
+    func testMadeForYou() throws {
+        continueAfterFailure = true
+        app.launchArguments = ["-empty"]
+        app.launch()
+        app.tabBars.buttons["Music"].tap()
+        XCTAssert(app.buttons["choose-artists"].waitForExistence(timeout: 30))
+        sleep(1)
+        snap("50-make-it-yours")
+        app.buttons["choose-artists"].tap()
+        let artists = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'artist-'"))
+        guard artists.firstMatch.waitForExistence(timeout: 90) else { snap("51-artists"); throw XCTSkip("the artists didn't come") }
+        for n in [0, 1, 3, 4] where artists.element(boundBy: n).exists { artists.element(boundBy: n).tap(); usleep(600_000) }
+        sleep(4)
+        snap("51-artists")
+        app.navigationBars.buttons["Done"].tap()
+        let mix = app.buttons["mix-daily-1"]
+        guard mix.waitForExistence(timeout: 120) else { snap("52-mixes"); throw XCTSkip("the mixes didn't come") }
+        sleep(25)
+        snap("52-mixes")
+        app.swipeUp()
+        sleep(3)
+        snap("53-more-mixes")
+        app.swipeDown()
+        sleep(1)
+        mix.tap()
+        XCTAssert(app.buttons["play-all"].waitForExistence(timeout: 10))
+        sleep(3)
+        snap("54-daily-mix")
+    }
+}
+
 private extension XCUIElement {
     func waitToVanish(timeout: TimeInterval) -> Bool {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: self)

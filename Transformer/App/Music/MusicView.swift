@@ -53,7 +53,7 @@ struct MusicView: View {
                 }
                 .padding(.vertical, 8)
             }
-            .refreshable { if part == "discover" { await MusicFront.shared.load(again: true) } }
+            .refreshable { if part == "discover" { async let mixes: Void = ForYou.shared.refresh(); await MusicFront.shared.load(again: true); await mixes } }
             .background(Backdrop())
             .navigationTitle("Music")
             .toolbar {
@@ -75,6 +75,8 @@ struct MusicView: View {
                     case .recent: SongList(title: "Recently played", kind: .recent)
                     case .most: SongList(title: "Most played", kind: .most)
                     case .saved: SongList(title: "Saved", kind: .saved)
+                    case .mix(let id): MixView(id: id)
+                    case .taste: TasteView()
                     }
                 }
                 .background(Backdrop())
@@ -90,6 +92,7 @@ struct DiscoverView: View {
 
     var body: some View {
         Group {
+            ForYouView()
             if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24)))) }
             if let page = front.page {
                 ForEach(page.shelves) { ShelfView(shelf: $0) }
@@ -337,6 +340,7 @@ struct PlaylistView: View {
                 ForEach(list.tunes) { TuneRow(tune: $0, among: list.tunes).plainRow() }
                     .onDelete { places in store.change(id) { $0.tunes.remove(atOffsets: places) } }
                     .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
+                if !list.tunes.isEmpty, !editing.isEditing { FittingSongs(list: list).plainRow() }
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
             .environment(\.editMode, $editing)
@@ -347,6 +351,7 @@ struct PlaylistView: View {
                         Menu {
                             Button { editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
                             Button { name = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                            Button { Player.shared.playWithDiscoveries(list.tunes) } label: { Label("Shuffle with new songs", systemImage: "sparkles") }
                             Button { Player.shared.playNext(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
                             Button { Player.shared.addToQueue(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
                             Menu { KeepButtons(tunes: list.tunes, folder: list.name) } label: { Label("Download all", systemImage: "arrow.down.circle") }
@@ -365,6 +370,43 @@ struct PlaylistView: View {
                 Button("Delete playlist", role: .destructive) { dismiss(); store.deletePlaylist(id) }
             } message: { Text("Downloaded songs stay on your iPhone.") }
         } else { Color.clear }
+    }
+}
+
+/// Songs that would go with a playlist, to add with one tap.
+private struct FittingSongs: View {
+    let list: MusicStore.Playlist
+    @ObservedObject private var store = MusicStore.shared
+    @State private var found: [Tune] = []
+    @State private var round = 0
+    @State private var isLooking = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Goes with this playlist").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if isLooking { ProgressView().controlSize(.small) } else {
+                    Button { round += 1 } label: { Image(systemName: "arrow.clockwise").frame(width: 40, height: 40).contentShape(Rectangle()) }.accessibilityLabel("Show others")
+                }
+            }
+            ForEach(found) { tune in
+                HStack(spacing: 8) {
+                    TuneRow(tune: tune, among: found)
+                    Button { store.add([tune], to: list.id); found.removeAll { $0.id == tune.id } } label: { Image(systemName: "plus.circle").font(.title3).frame(width: 40, height: 44).contentShape(Rectangle()) }
+                        .foregroundStyle(.white.opacity(0.8)).accessibilityLabel("Add \(tune.title)")
+                }
+            }
+            if !isLooking, found.isEmpty { Text("Nothing was found right now.").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .buttonStyle(.plain).padding(.top, 18)
+        .task(id: round) {
+            isLooking = true
+            let new = (try? await ForYou.shared.fitting(list.tunes, round: round)) ?? []
+            guard !Task.isCancelled else { return }
+            found = new
+            isLooking = false
+        }
     }
 }
 

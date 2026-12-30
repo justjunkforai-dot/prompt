@@ -11,8 +11,10 @@ final class Player: NSObject, ObservableObject {
     struct Entry: Codable, Identifiable, Equatable {
         var id = UUID()
         var tune: Tune
-        /// Added by autoplay, not by the user.
+        /// Picked by the app, not by the user.
         var automatic = false
+        /// Why it was picked.
+        var reason: String?
     }
     enum Repeat: String, Codable { case off, all, one }
     enum Sleep: Equatable { case at(Date), endOfSong }
@@ -49,7 +51,7 @@ final class Player: NSObject, ObservableObject {
     private var loading: Task<Void, Never>?
     private var ahead: (entry: UUID, task: Task<Music.Ready, Error>)?
     private var upcoming: (entry: UUID, item: AVPlayerItem, ready: Music.Ready)?
-    private var extending: Task<Void, Never>?
+    private var planning: Task<Void, Never>?
     private var watching: Set<AnyCancellable> = []
     private var itemWatching: Set<AnyCancellable> = []
     private var unshuffled: [UUID] = []
@@ -63,6 +65,13 @@ final class Player: NSObject, ObservableObject {
     private var seeking = false
     private var artwork: (id: String, art: MPMediaItemArtwork)?
     private var background = UIBackgroundTaskIdentifier.invalid
+    private(set) var flow = Flow()
+    /// Songs that were heard since the last time something was picked.
+    private var lessons = 0
+    /// Where the songs come from that go with others.
+    var askWhatFits: ([Tune]) async throws -> [[Tune]] = { try await Music.follow($0) }
+    /// How much of the current song was really heard.
+    private var hearing: (entry: Entry, seconds: Double, last: Double)?
 
     var entry: Entry? { queue.indices.contains(index) ? queue[index] : nil }
     var tune: Tune? { entry?.tune }
@@ -93,6 +102,11 @@ final class Player: NSObject, ObservableObject {
             if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.pause() }
         }.store(in: &watching)
         center.publisher(for: UIApplication.didEnterBackgroundNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.save(); self?.store.save() }.store(in: &watching)
+        store.likeChanged = { [weak self] tune, on in
+            guard let self, self.flow.steps.contains(where: { Taste.song($0.tune) == Taste.song(tune) }) || self.tune?.id == tune.id else { return }
+            self.flow.liked(tune, on)
+            self.plan()
+        }
         Equalizer.shared.changed = { [weak self] in self?.equalizerChanged() }
         connectRemote()
         bringBack()
@@ -105,8 +119,12 @@ final class Player: NSObject, ObservableObject {
         guard !playable.isEmpty else { return }
         var entries = playable.map { Entry(tune: $0.element) }
         var first = playable.firstIndex { $0.offset >= start } ?? 0
+        leave(skipped: false)
+        planning?.cancel()
+        planning = nil
+        flow.begin(entries.map(\.tune))
         unshuffled = entries.map(\.id)
-        if shuffled { entries.shuffle(); first = 0 }
+        if shuffled { entries = Self.shuffled(entries); first = 0 }
         isShuffled = shuffled
         queue = entries
         failures = 0
@@ -137,12 +155,18 @@ final class Player: NSObject, ObservableObject {
 
     func next() {
         failures = 0
-        if index + 1 < queue.count { load(index + 1) } else if repeats == .all, !queue.isEmpty { load(0) } else { seek(to: 0); pause() }
+        let skipped = leave(skipped: true)
+        // Before the next one starts: what's coming shouldn't be more of the same.
+        if skipped, flow.streak > 0 { replanNow() }
+        if index + 1 < queue.count { load(index + 1) } else if repeats == .all, !queue.isEmpty { load(0) } else { seek(to: 0); pause(); listen() }
     }
 
     func previous() {
         failures = 0
-        if clock.time > 3 || index == 0 { seek(to: 0) } else { load(index - 1) }
+        if clock.time > 3 || index == 0 {
+            if let hearing, share(hearing) > 0.5 { leave(skipped: false); listen() }  // once more: that's a good sign
+            seek(to: 0)
+        } else { load(index - 1) }
     }
 
     func jump(to entry: Entry) { if let i = queue.firstIndex(where: { $0.id == entry.id }) { failures = 0; load(i) } }
@@ -164,8 +188,7 @@ final class Player: NSObject, ObservableObject {
 
     func addToQueue(_ tunes: [Tune]) {
         // What the user picks comes before what autoplay picked.
-        let place = queue.indices.first { $0 > index && queue[$0].automatic } ?? queue.count
-        insert(tunes, at: place, word: "Added to the queue")
+        insert(tunes, at: tail, word: "Added to the queue")
     }
 
     private func insert(_ tunes: [Tune], at place: Int, word: String) {
@@ -181,11 +204,16 @@ final class Player: NSObject, ObservableObject {
     func move(_ from: IndexSet, to place: Int) {
         var rest = comingUp
         rest.move(fromOffsets: from, toOffset: place)
+        // What the user moves stays where it's put.
+        let moved = Set(from.compactMap { comingUp.indices.contains($0) ? comingUp[$0].id : nil })
+        for i in rest.indices where moved.contains(rest[i].id) { rest[i].automatic = false }
         queue = Array(queue[...index]) + rest
         queueChanged()
     }
     func remove(_ places: IndexSet) {
         var rest = comingUp
+        // Taking out something the app picked is a no to that song.
+        for place in places where rest.indices.contains(place) && rest[place].automatic { flow.heard(rest[place].tune, worth: -0.5, chosen: false) }
         rest.remove(atOffsets: places)
         queue = Array(queue[...index]) + rest
         queueChanged()
@@ -204,7 +232,8 @@ final class Player: NSObject, ObservableObject {
             index = queue.firstIndex { $0.id == entry.id } ?? 0
         } else {
             unshuffled = queue.map(\.id)
-            queue = [entry] + queue.filter { $0.id != entry.id }.shuffled()
+            let mine = queue[..<tail].filter { $0.id != entry.id }
+            queue = [entry] + Self.shuffled(Array(mine)) + queue[tail...].filter { $0.id != entry.id }
             index = 0
         }
         isShuffled.toggle()
@@ -215,14 +244,33 @@ final class Player: NSObject, ObservableObject {
     func startRadio(_ tune: Tune) {
         if self.tune?.id == tune.id, let entry { queue = [entry]; index = 0; if !isPlaying { resume() } } else { play([tune]) }
         isShuffled = false
+        flow.begin([tune], radio: true)
         say("Finding similar songs…")
-        extend(from: tune, asked: true)
+        plan(asked: true)
+    }
+
+    /// Plays a list in mixed order, with new songs in between that go with it.
+    func playWithDiscoveries(_ tunes: [Tune]) {
+        play(tunes, shuffled: true)
+        let started = queue.first?.id
+        say("Finding songs that go with these…")
+        Task {
+            guard let found = try? await ForYou.shared.fitting(tunes, round: Int.random(in: 0..<100_000), count: max(5, min(40, tunes.count / 3))), queue.first?.id == started, !found.isEmpty else { return }
+            var place = index + 3
+            for tune in found where place <= queue.count {
+                queue.insert(Entry(tune: tune, automatic: true, reason: "Goes with this playlist"), at: place)
+                place += 4
+            }
+            queueChanged()
+        }
     }
 
     /// Stops and empties everything.
     func close() {
+        leave(skipped: false)
         pause()
-        loading?.cancel(); ahead?.task.cancel(); extending?.cancel()
+        loading?.cancel(); ahead?.task.cancel(); planning?.cancel()
+        planning = nil
         ahead = nil; upcoming = nil
         engine.removeAllItems()
         item = nil
@@ -238,7 +286,7 @@ final class Player: NSObject, ObservableObject {
     private func queueChanged() {
         saveSoon()
         lookAhead()
-        extendIfNeeded()
+        planIfNeeded()
     }
 
     /// The song after this one, if it's already known.
@@ -248,26 +296,125 @@ final class Player: NSObject, ObservableObject {
         return repeats == .all && queue.count > 1 ? queue.first : nil
     }
 
-    private func extendIfNeeded() {
-        guard autoplays, repeats == .off, let tune = queue.last?.tune, index >= queue.count - 2, !tune.isLive, self.tune != nil, tune.source != "file" || tune.artist != nil else { return }
-        extend(from: tune, asked: false)
+    // MARK: What the app picks
+
+    /// Where the songs start that the app picked and may still change.
+    private var tail: Int {
+        var place = queue.count
+        while place > index + 1, queue[place - 1].automatic { place -= 1 }
+        return place
+    }
+    private var mayPick: Bool { (autoplays || flow.isRadio) && repeats == .off && !isLive && tune?.isLive == false }
+
+    /// Mixed so that artists don't come in rows.
+    private static func shuffled(_ entries: [Entry]) -> [Entry] { Flow.apart(entries, luck: .random(in: 0 ... .max)) { Taste.artists($0.tune).first ?? $0.tune.id } }
+
+    private func planIfNeeded() {
+        guard mayPick, tail - index <= 3 else { return }
+        let picks = queue.count - tail
+        // What the user can see coming up next stays; further back, the queue learns from what was heard.
+        if picks < 8 { plan(keep: picks) } else if flow.streak > 0, lessons > 0 { plan(keep: 1) } else if lessons >= 3 { plan(keep: 3) }
     }
 
-    private func extend(from tune: Tune, asked: Bool) {
-        if extending != nil, !asked { return }
-        extending?.cancel()
-        extending = Task {
-            defer { extending = nil }
+    /// Picks what follows, with what's known already and then with what the sites say about the newest songs.
+    func plan(asked: Bool = false, keep: Int = 0) {
+        guard mayPick, let entry else { return }
+        planning?.cancel()
+        lessons = 0
+        planning = Task {
+            defer { if !Task.isCancelled { planning = nil } }
+            let mine = ForYou.shared
+            let seeds = seeds(entry)
+            let missing = seeds.map(\.tune).filter { !flow.knows($0) }
             do {
-                let more = try await Music.next(tune)
-                guard !Task.isCancelled, !queue.isEmpty else { return }
-                let have = Set(queue.map(\.tune.id))
-                queue += more.filter { !have.contains($0.id) }.map { Entry(tune: $0, automatic: !asked) }
-                saveSoon()
-                lookAhead()
+                if !missing.isEmpty {
+                    let lists = try await askWhatFits(missing)
+                    guard !Task.isCancelled else { return }
+                    flow.learned(missing, lists)
+                }
+                if fill(seeds, keep: keep) == 0, asked { say("No similar songs were found.") }
             } catch is CancellationError {
-            } catch { if asked { say("No similar songs were found.") } }
+            } catch {
+                guard !Task.isCancelled, !queue.isEmpty else { return }
+                // No internet: go on with what's on the phone.
+                if comingUp.isEmpty {
+                    let picks = Flow.offline(25, from: store.downloads, queue: queue.map(\.tune), taste: mine.taste, profile: mine.profile, luck: .random(in: 0 ... .max))
+                    replaceTail(picks, keeping: 0)
+                }
+                if asked { say(comingUp.isEmpty ? "No similar songs were found." : "You're offline, so these are from your downloads.") }
+            }
         }
+    }
+
+    /// After a skip there's no time to ask anyone.
+    private func replanNow() {
+        guard mayPick, let entry, queue.count > tail else { return }
+        fill(seeds(entry), afterSkip: true)
+    }
+
+    private func seeds(_ entry: Entry) -> [(tune: Tune, weight: Double)] {
+        let mine = ForYou.shared
+        // Before the user's own songs run out, those at the end say where it goes.
+        let from = tail > index + 1 ? queue[tail - 1] : entry
+        let gone = flow.steps.last.map { $0.worth < 0 && Taste.song($0.tune) == Taste.song(from.tune) } ?? false
+        return flow.seeds(now: gone ? nil : from.tune, chosen: !from.automatic, else: flow.streak >= 3 || !Flow.isKnownToOthers(from.tune) ? mine.taste.seeds(mine.profile, count: 3, luck: .random(in: 0 ... .max)).map(\.tune) : [])
+    }
+
+    @discardableResult private func fill(_ seeds: [(tune: Tune, weight: Double)], keep: Int = 0, afterSkip: Bool = false) -> Int {
+        let mine = ForYou.shared, tail = tail
+        // The next song is loaded already. It stays, unless it's by the artist who was just skipped or nothing hits the mark.
+        var kept = min(keep, queue.count - tail)
+        if kept == 0, queue.count > tail, tail == index + 1, upcoming?.entry == queue[tail].id || ahead?.entry == queue[tail].id {
+            let skipped = afterSkip ? Taste.artists(flow.steps.last?.tune ?? queue[index].tune).first : nil
+            if !afterSkip || flow.streak < 2 && Taste.artists(queue[tail].tune).first != skipped { kept = 1 }
+        }
+        let firm = queue[..<(tail + kept)].map(\.tune)
+        let picks = flow.pick(25 - kept, after: seeds, queue: Array(firm.suffix(400)), taste: mine.taste, profile: mine.profile, mood: .chosen, luck: .random(in: 0 ... .max))
+        if !picks.isEmpty { replaceTail(picks, keeping: kept) }
+        return picks.count
+    }
+
+    private func replaceTail(_ picks: [Flow.Pick], keeping kept: Int) {
+        queue = Array(queue[..<(tail + kept)]) + picks.map { Entry(tune: $0.tune, automatic: true, reason: $0.reason.isEmpty ? nil : $0.reason) }
+        saveSoon()
+        lookAhead()
+    }
+
+    // MARK: Learning from what happens
+
+    private func share(_ heard: (entry: Entry, seconds: Double, last: Double)) -> Double {
+        let length = clock.length > 0 ? clock.length : heard.entry.tune.duration ?? 0
+        return length > 0 ? min(1, heard.seconds / length) : 0
+    }
+    private func listen() { hearing = entry.map { ($0, 0, clock.time) } }
+
+    /// The current song is over, one way or another. Says whether that was a skip.
+    @discardableResult private func leave(skipped: Bool) -> Bool {
+        guard let heard = hearing else { return false }
+        hearing = nil
+        // Under two seconds is looking for a song, not listening to one.
+        guard !heard.entry.tune.isLive, heard.seconds >= 2 || skipped else { return false }
+        let part = share(heard), listen = Taste.Listen(tune: heard.entry.tune, date: Date(), share: part, skipped: skipped && part < 0.8, automatic: heard.entry.automatic)
+        ForYou.shared.heard(listen)
+        lessons += 1
+        flow.heard(listen.tune, worth: store.likes(listen.tune) && !listen.skipped ? 1.6 : Taste.worth(listen), chosen: !listen.automatic)
+        return listen.skipped
+    }
+
+    /// The user steers, or blocked something: pick again.
+    func pickAgain() { if queue.count > tail || flow.isRadio { plan() } }
+    func dropPicks() {
+        guard queue.indices.contains(index), !flow.isRadio else { return }
+        planning?.cancel()
+        planning = nil
+        queue = Array(queue[..<tail])
+        queueChanged()
+    }
+    func dropBlocked() {
+        let taste = ForYou.shared.taste, place = tail
+        guard queue.indices.contains(index) else { return }
+        queue = queue.enumerated().filter { $0.offset < place || !taste.isBlocked($0.element.tune) }.map(\.element)
+        queueChanged()
     }
 
     // MARK: Loading
@@ -275,6 +422,7 @@ final class Player: NSObject, ObservableObject {
     private func load(_ place: Int, at time: Double = 0, whole: Bool = false) {
         guard queue.indices.contains(place) else { return }
         loading?.cancel()
+        if queue[place].id != hearing?.entry.id { leave(skipped: false) }
         index = place
         let entry = queue[place], tune = entry.tune
         // Straight from the prepared one when it's the next in line.
@@ -336,6 +484,7 @@ final class Player: NSObject, ObservableObject {
         guard let place = queue.firstIndex(where: { $0.id == next.entry }) else { return }
         upcoming = nil
         ahead = nil
+        if next.entry != hearing?.entry.id { leave(skipped: false) }
         index = place
         clock.time = 0
         begin(next.item, next.ready, queue[place])
@@ -355,6 +504,7 @@ final class Player: NSObject, ObservableObject {
             better.number = better.number ?? entry.tune.number
             queue[i].tune = better
         }
+        if hearing?.entry.id != entry.id { listen() }
         let known = ready.length ?? 0
         clock.length = isLive ? 0 : known > 0 ? known : tune?.duration ?? 0
         itemWatching = []
@@ -368,7 +518,7 @@ final class Player: NSObject, ObservableObject {
         if let tune, clock.time < 1 { store.played(tune) }  // not when it only came back after a hiccup
         tellSystem()
         saveSoon()
-        extendIfNeeded()
+        planIfNeeded()
         // The song that plays gets the connection to itself first.
         Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if new === item { lookAhead() } }
     }
@@ -467,6 +617,7 @@ final class Player: NSObject, ObservableObject {
 
     private func ended(_ old: AVPlayerItem?) {
         guard let old, old === item else { return }
+        leave(skipped: false)
         if sleep == .endOfSong {
             setSleep(nil)
             pause()
@@ -475,6 +626,7 @@ final class Player: NSObject, ObservableObject {
         }
         if repeats == .one {
             seek(to: 0)
+            listen()
             engine.playImmediately(atRate: speed)
             if let tune { store.played(tune) }
             return
@@ -641,6 +793,11 @@ final class Player: NSObject, ObservableObject {
     private func tick(_ time: Double) {
         guard time.isFinite, !seeking, !isLoading, item != nil, engine.currentItem === item else { return }
         clock.time = clock.length > 0 ? min(time, clock.length) : time
+        // Only what's really played counts, not what's jumped over.
+        if let heard = hearing {
+            let step = time - heard.last
+            hearing = (heard.entry, heard.seconds + (step > 0 && step < 3 ? step : 0), time)
+        }
     }
 
     private func statusChanged() {
@@ -738,7 +895,7 @@ final class Player: NSObject, ObservableObject {
 
     // MARK: Remembering
 
-    private struct Memory: Codable { var queue: [Entry]; var index: Int; var time: Double; var repeats: Repeat; var isShuffled: Bool; var unshuffled: [UUID] }
+    private struct Memory: Codable { var queue: [Entry]; var index: Int; var time: Double; var repeats: Repeat; var isShuffled: Bool; var unshuffled: [UUID]; var flow: Flow? }
     private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("queue.json")
 
     private func saveSoon() {
@@ -749,7 +906,7 @@ final class Player: NSObject, ObservableObject {
     private func save() {
         // A long queue is cut around where it plays.
         let start = max(0, index - 50), part = Array(queue.dropFirst(start).prefix(400))
-        let memory = Memory(queue: part, index: index - start, time: isLive ? 0 : clock.time, repeats: repeats, isShuffled: isShuffled, unshuffled: unshuffled)
+        let memory = Memory(queue: part, index: index - start, time: isLive ? 0 : clock.time, repeats: repeats, isShuffled: isShuffled, unshuffled: unshuffled, flow: flow)
         try? JSONEncoder().encode(memory).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -760,6 +917,7 @@ final class Player: NSObject, ObservableObject {
         repeats = memory.repeats
         isShuffled = memory.isShuffled
         unshuffled = memory.unshuffled
+        flow = memory.flow ?? Flow()
         clock.time = memory.time
         clock.length = tune?.duration ?? 0
         isLive = tune?.isLive ?? false

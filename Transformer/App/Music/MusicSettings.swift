@@ -33,6 +33,7 @@ struct MusicSettings: View {
                 } header: { Text("Sound quality") } footer: { Text("Nothing is ever compressed again on the way. The player shows the format you're hearing.") }
                 Section("Playing") {
                     Toggle("Autoplay similar songs", isOn: $autoplay)
+                    Button { dismiss(); library.music.append(.taste) } label: { HStack { Text("Your taste"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()) }.buttonStyle(.plain)
                     NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
                 }
                 Section {
@@ -44,7 +45,7 @@ struct MusicSettings: View {
                         Button { do { backup = try MusicStore.shared.backup() } catch { message = error.localizedDescription } } label: { Label("Make a backup", systemImage: "externaldrive") }
                     }
                     Button { restoring = true } label: { Label("Restore a backup", systemImage: "arrow.counterclockwise") }
-                } header: { Text("Likes, playlists and history") }
+                } header: { Text("Likes, playlists, history and taste") }
                 Section {
                     Button { signingIn = true } label: { Label("Sign in to YouTube", systemImage: "person.crop.circle") }
                     Button { update() } label: { HStack { Label("Update the music engine", systemImage: "arrow.triangle.2.circlepath"); Spacer(); if updating { ProgressView() } } }.disabled(updating)

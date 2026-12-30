@@ -210,6 +210,21 @@ class Finding(unittest.TestCase):
         with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(search=lambda *a, **k: rows)):
             self.assertEqual(music.find_match({}, {'title': 'Hello', 'artist': 'Adele', 'duration': 295})['id'], '2')
 
+    def test_related(self):
+        rows = {'a': [{'videoId': 'a', 'title': 'A'}, {'videoId': 'b', 'title': 'B'}], 'RDEM1': [{'videoId': 'c', 'title': 'C'}]}
+        yt = mock.Mock(get_watch_playlist=lambda videoId=None, playlistId=None, **k: {'tracks': rows[videoId or playlistId]}, get_artist=lambda key: {'radioId': 'RDEM1'})
+        with mock.patch.object(music, 'catalogue', lambda arg: yt):
+            items = [{'kind': 'song', 'source': 'youtube', 'id': 'a', 'title': 'A'}, {'kind': 'artist', 'source': 'youtube', 'id': 'UC1', 'title': 'X'}, {'kind': 'song', 'source': 'youtube', 'id': 'gone', 'title': 'G'}]
+            self.assertEqual([[i['id'] for i in l] for l in call('related', items=items)['lists']], [['b'], ['c'], []])
+            self.assertIn('error', call('related', items=items[2:]))
+
+    def test_releases(self):
+        year = music.time.gmtime().tm_year
+        page = lambda key: {'name': key, 'singles': {'results': [{'title': 'New ' + key, 'browseId': 'MPRE1' + key, 'year': str(year), 'type': 'Single'}, {'title': 'Old', 'browseId': 'MPRE2', 'year': '1999'}]}}
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(get_artist=page)):
+            got = call('releases', items=[{'kind': 'artist', 'source': 'youtube', 'id': 'UCa', 'title': 'a'}, {'kind': 'artist', 'source': 'youtube', 'id': 'UCb', 'title': 'b'}])
+        self.assertEqual([[i['title'] for i in l] for l in got['lists']], [['New UCa', 'New UCb'], [], []])
+
     def test_lyrics(self):
         rows = [{'syncedLyrics': None, 'plainLyrics': 'x', 'duration': 200}, {'syncedLyrics': '[00:01.50] One\n[01:02.00]Two', 'duration': 201}, {'syncedLyrics': '[00:09.00] Wrong', 'duration': 90}]
         asked = []

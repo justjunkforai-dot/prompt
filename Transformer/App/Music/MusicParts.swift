@@ -4,6 +4,7 @@ import SwiftUI
 enum MusicRoute: Hashable {
     case page(Tune), link(String), shelf(String, [Tune]), search, playlist(UUID)
     case liked, downloads, files, recent, most, saved
+    case mix(String), taste
 }
 
 @MainActor
@@ -44,6 +45,12 @@ struct TuneMenu: View {
                     Menu { KeepButtons(tunes: [tune]) } label: { Label("Download", systemImage: "arrow.down.circle") }
                 }
                 Button { Player.shared.startRadio(tune) } label: { Label("Similar songs", systemImage: "dot.radiowaves.left.and.right") }
+                Menu {
+                    Button { ForYou.shared.block(song: tune); Player.shared.say("This song won't be suggested again") } label: { Label("This song", systemImage: "hand.thumbsdown") }
+                    if let artist = tune.artist?.components(separatedBy: ", ").first {
+                        Button { ForYou.shared.block(artistOf: tune); Player.shared.say("\(artist) won't be suggested again") } label: { Label("Everything by \(artist)", systemImage: "person.slash") }
+                    }
+                } label: { Label("Don't suggest", systemImage: "hand.thumbsdown") }
             }
         } else {
             Button { store.toggleSaved(tune) } label: { Label(store.keeps(tune) ? "Remove from library" : "Save to library", systemImage: store.keeps(tune) ? "bookmark.slash" : "bookmark") }

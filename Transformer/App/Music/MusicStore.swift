@@ -33,6 +33,8 @@ final class MusicStore: ObservableObject {
         var searches: [String] = []
         var plays: [String: Int] = [:]
         var downloads: [String: Download] = [:]
+        /// Only in backups; it has its own file.
+        var taste: Taste?
 
         init() {}
         /// Reads what's there, so a file from an older or newer version still opens.
@@ -45,6 +47,7 @@ final class MusicStore: ObservableObject {
             searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
             plays = try c.decodeIfPresent([String: Int].self, forKey: .plays) ?? [:]
             downloads = try c.decodeIfPresent([String: Download].self, forKey: .downloads) ?? [:]
+            taste = try c.decodeIfPresent(Taste.self, forKey: .taste)
         }
     }
 
@@ -79,8 +82,12 @@ final class MusicStore: ObservableObject {
 
     func likes(_ tune: Tune) -> Bool { all.liked.contains { $0.id == tune.id } }
     func toggleLike(_ tune: Tune) {
-        if likes(tune) { all.liked.removeAll { $0.id == tune.id } } else { all.liked.insert(tune, at: 0) }
+        let on = !likes(tune)
+        if on { all.liked.insert(tune, at: 0) } else { all.liked.removeAll { $0.id == tune.id } }
+        likeChanged?(tune, on)
     }
+    /// Tells the queue, which picks songs by what's liked.
+    var likeChanged: ((Tune, Bool) -> Void)?
     func unlike(at places: IndexSet) { all.liked.remove(atOffsets: places) }
 
     func keeps(_ tune: Tune) -> Bool { all.saved.contains { $0.id == tune.id } }
@@ -171,7 +178,9 @@ final class MusicStore: ObservableObject {
 
     func backup() throws -> URL {
         let url = try Paths.temporary().appendingPathComponent("Transformer music \(Date().formatted(.iso8601.year().month().day())).json")
-        try JSONEncoder().encode(all).write(to: url)
+        var everything = all
+        everything.taste = ForYou.shared.taste
+        try JSONEncoder().encode(everything).write(to: url)
         return url
     }
 
@@ -193,5 +202,6 @@ final class MusicStore: ObservableObject {
             if let i = next.playlists.firstIndex(where: { $0.id == list.id }) { next.playlists[i].tunes = merged(next.playlists[i].tunes, list.tunes) } else { next.playlists.append(list) }
         }
         all = next
+        if let taste = old.taste { ForYou.shared.merge(taste) }
     }
 }

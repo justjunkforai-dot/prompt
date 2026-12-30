@@ -94,7 +94,7 @@ enum Downloader {
     // MARK: Calling
 
     /// Calls in one slot wait for each other; different slots run side by side. The numbers are the ones in grab.py and music.py.
-    private static let queues = (0..<8).map { DispatchQueue(label: "downloader-\($0)") }
+    private static let queues = (0..<16).map { DispatchQueue(label: "downloader-\($0)") }
 
     static func call(_ name: String, _ argument: [String: Any], slot: Int) async throws -> Data {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: argument), as: UTF8.self)

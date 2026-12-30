@@ -310,7 +310,7 @@ def side_by_side(*parts):
         grab._here.slot = slot
         return part()
 
-    with concurrent.futures.ThreadPoolExecutor(len(parts)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(6, len(parts) or 1)) as pool:
         return [job.result() for job in [pool.submit(run, p) for p in parts]]
 
 
@@ -580,6 +580,101 @@ def following(arg):
             item = find_match(arg, item)
         found = things(catalogue(arg).get_watch_playlist(videoId=item['id'], radio=True, limit=30).get('tracks'))
     return {'items': [i for i in found if i['id'] != item['id']][:40]}
+
+
+# MARK: Suggestions
+# Which songs belong together is known from what millions of people play after each other. What this person
+# likes is known only on their phone: Taste.swift picks and orders what comes back from here.
+
+def related(arg):
+    """arg: items (songs or artists). For each, what people play along with it, best first."""
+    yt, errors = catalogue(arg), []
+    yt.base_headers
+
+    def one(item):
+        def run():
+            try:
+                if item['kind'] == 'artist':
+                    radio = yt.get_artist(item['id']).get('radioId')
+                    return things(yt.get_watch_playlist(playlistId=radio, limit=50).get('tracks')) if radio else []
+                if item['source'] == 'soundcloud':
+                    return cloud(arg, 'tracks/%s/related' % item['id'], 40)
+                real = item if item['source'] == 'youtube' else find_match(arg, item)
+                found = things(yt.get_watch_playlist(videoId=real['id'], radio=True, limit=50).get('tracks'))
+                return [i for i in found if i['id'] != real['id']]
+            except Cancelled:
+                raise
+            except Exception as e:
+                errors.append(e)
+                return []
+        return run
+
+    lists = side_by_side(*map(one, arg['items'][:24]))
+    check()
+    if errors and not any(lists):
+        raise errors[0]
+    return {'lists': lists}
+
+
+def releases(arg):
+    """arg: items (artists). The newest albums and singles of each; the sites only tell the year."""
+    yt, year = catalogue(arg), time.gmtime().tm_year
+    yt.base_headers
+
+    def one(item):
+        def run():
+            try:
+                key = item['id']
+                if not key.startswith('UC'):  # known by name only
+                    key = next(i['id'] for i in things(yt.search(item['title'], filter='artists')) if close(i['title'], item['title']) > 0.6)
+                page = yt.get_artist(key)
+            except Cancelled:
+                raise
+            except Exception:
+                return []
+            found = []
+            for part in ('singles', 'albums'):
+                new = [i for i in things((page.get(part) or {}).get('results')) if re.search(r'\b(%d|%d)\b' % (year, year - 1), i.get('detail', ''))]
+                found += [{**i, 'artist': page['name'], 'artistId': key} for i in new[:2]]
+            return sorted(found, key=lambda i: str(year) not in i['detail'])[:3]
+        return run
+
+    lists = side_by_side(*map(one, arg['items'][:16]))
+    # One of each artist first, then their second…
+    return {'lists': [[row[n] for row in lists if len(row) > n] for n in range(3)]}
+
+
+KNOWN = ('The Weeknd', 'Taylor Swift', 'Drake', 'Billie Eilish', 'Bad Bunny', 'Arijit Singh', 'Kendrick Lamar', 'Dua Lipa', 'Ed Sheeran', 'Travis Scott', 'BTS', 'Rihanna',
+         'Eminem', 'Coldplay', 'Daft Punk', 'SZA', 'A.R. Rahman', 'Arctic Monkeys', 'Adele', 'Metallica', 'Burna Boy', 'Lana Del Rey', 'Queen', 'Karol G', 'Hans Zimmer', 'Linkin Park')
+
+
+def starters(arg):
+    """Well-known artists to begin with: who's popular in this country, and all over the world."""
+    yt = catalogue(arg)
+    yt.base_headers
+    here = []
+    try:
+        for i in things((yt.get_explore().get('trending') or {}).get('items')):
+            name = (i.get('artist') or '').split(', ')[0]
+            if name and name not in here and i.get('artistId'):
+                here.append(name)
+    except Cancelled:
+        raise
+    except Exception:
+        pass
+
+    def one(name):
+        def run():
+            try:
+                return next((i for i in things(yt.search(name, filter='artists')) if close(i['title'], name) > 0.6), None)
+            except Cancelled:
+                raise
+            except Exception:
+                return None
+        return run
+
+    found = side_by_side(*map(one, dict.fromkeys(here[:10] + list(KNOWN))))
+    return {'items': list({i['id']: i for i in found if i}.values())}
 
 
 def lyrics(arg):
@@ -979,6 +1074,8 @@ CALLS = {
     'music-next': (5, following), 'music-lyrics': (5, lyrics),
     'music-suggest': (6, suggest),
     'music-ahead': (7, prepare),  # the song after this one
+    'music-follow': (9, related),  # for the queue, which can't wait for the mixes
+    'music-related': (8, related), 'music-releases': (8, releases), 'music-starters': (8, starters),
 }
 
 
