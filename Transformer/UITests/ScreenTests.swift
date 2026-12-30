@@ -725,9 +725,7 @@ extension ScreenTests {
         sleep(2)
     }
 
-    func testWidgets() throws {
-        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
-        continueAfterFailure = false
+    private func playHarbour() {
         app.launchArguments = ["-samples", "-mixes"]
         app.launch()
         XCTAssert(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30))
@@ -737,6 +735,63 @@ extension ScreenTests {
         XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
         app.buttons["tune-Harbour"].tap()
         XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+    }
+
+    /// The switches and buttons for Control Center.
+    func testControlCenter() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no controls here") }
+        continueAfterFailure = false
+        playHarbour()
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let board = home
+        func pullDown() { board.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.003)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6))); sleep(2) }
+        pullDown()
+        snap("91-control-center")
+        tell("control center")
+        let edit = NSPredicate(format: "label CONTAINS[c] 'Edit' OR label CONTAINS[c] 'Customize' OR label ==[c] 'Add'"), adding = board.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Add a Control'")).firstMatch
+        if board.buttons.matching(edit).firstMatch.waitForExistence(timeout: 5) { board.buttons.matching(edit).firstMatch.tap() } else {
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)).press(forDuration: 2)
+        }
+        if !adding.waitForExistence(timeout: 8) { tell("editing controls"); snap("92-editing-controls") }
+        XCTAssert(adding.exists, "a control can be added")
+        adding.tap()
+        let search = board.searchFields.firstMatch
+        XCTAssert(search.waitForExistence(timeout: 20))
+        search.tap()
+        search.typeText("Transformer")
+        sleep(3)
+        snap("92-control-gallery")
+        tell("control gallery")
+        let play = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Play and pause' OR label CONTAINS[c] 'Transformer, P'")).firstMatch
+        XCTAssert(play.waitForExistence(timeout: 10), "the controls are in the gallery")
+        play.tap()
+        sleep(2)
+        snap("93-control-added")
+        tell("control added")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        pullDown()
+        snap("94-controls")
+        let mine = board.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND (label BEGINSWITH[c] 'Transformer')", XCUIElement.ElementType.switch.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+        XCTAssert(mine.waitForExistence(timeout: 10), "the control should be in Control Center")
+        print("CHECKED widgets: the control says \(mine.label), \(String(describing: mine.value))")
+        mine.tap()
+        sleep(4)
+        print("CHECKED widgets: after a tap it says \(mine.label), \(String(describing: mine.value))")
+        snap("95-control-tapped")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssert(app.buttons["mini-toggle"].firstMatch.waitForExistence(timeout: 20) || app.buttons["Play"].firstMatch.exists)
+        snap("96-paused-by-the-control")
+    }
+
+    func testWidgets() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        continueAfterFailure = false
+        playHarbour()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssert(app.buttons["Music settings"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Music settings"].firstMatch.tap()
