@@ -1138,7 +1138,10 @@ def get_formats(source, info, formats, folder, meter):
     meter.part = len(wanted)
     host.progress(-1, 'Finishing…')
     name = safe(info.get('title')) or 'Video'
-    return [{'video': finish(paths, bool(video), folder), 'name': name}]
+    path = finish(paths, bool(video), folder)
+    if not os.path.basename(path).startswith('finished.'):  # the app only completes the names of those
+        name += '.' + path.rsplit('.', 1)[-1]
+    return [{'video': path, 'name': name}]
 
 
 def finish(paths, has_video, folder):

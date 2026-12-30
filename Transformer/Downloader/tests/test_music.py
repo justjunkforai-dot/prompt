@@ -82,6 +82,20 @@ class Playing(unittest.TestCase):
         got = call('prepare', item=item('song.m4a'), quality='original', folder=folder(), whole=True)
         self.assertEqual(packets(got['file']), packets(SITE + 'song.m4a'))
 
+    def test_songs_in_pieces_belong_to_their_own_slot(self):
+        """Pieces are fetched by helper threads. They once listened to the link downloads' cancel button."""
+        self.addCleanup(fakehost.state['cancelled'].clear)
+        make('pieces.m3u8', '-c:a', 'aac', '-b:a', '128k', '-hls_time', '0.5', '-hls_list_size', '0')
+        fakehost.state['cancelled'] = {1}
+        fakehost.slots.clear()
+        got = call('keep', item=item('pieces.m3u8'), format='original', folder=folder())
+        self.assertNotIn('cancelled', got)
+        self.assertNotIn('error', got)
+        self.assertTrue(os.path.getsize(got['file']))
+        self.assertEqual(fakehost.slots, {music.CALLS['music-keep'][0]})
+        fakehost.state['cancelled'] = {music.CALLS['music-keep'][0]}
+        self.assertTrue(call('keep', item=item('pieces.m3u8'), format='original', folder=folder()).get('cancelled'))
+
     def test_radio(self):
         got = call('prepare', item={'kind': 'station', 'source': 'radio', 'id': 'x', 'url': 'http://radio/x', 'title': 'R', 'detail': 'Here · MP3 128 kbps'}, folder=folder())
         self.assertEqual((got['url'], got['live'], got['format']), ('http://radio/x', True, 'MP3 128 kbps'))

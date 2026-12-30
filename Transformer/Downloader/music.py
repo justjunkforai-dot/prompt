@@ -176,7 +176,11 @@ def catalogue(arg):
 class _Attentive(grab._Quiet):
     """yt-dlp reports every request it makes, which is a good moment to notice that nobody is waiting any more."""
 
+    def __init__(self):
+        self.slot = getattr(grab._here, 'slot', 1)
+
     def debug(self, message):
+        grab._here.slot = self.slot  # songs that come in pieces are fetched by helper threads, which don't know whose they are
         check()
 
     info = warning = error = debug
@@ -1010,8 +1014,10 @@ class Meter:
 
     def __init__(self, parts):
         self.parts, self.part, self.last = parts, 0, 0
+        self.slot = getattr(grab._here, 'slot', 1)
 
     def __call__(self, d):
+        grab._here.slot = self.slot  # as above
         check()
         if d.get('status') != 'downloading' or time.monotonic() - self.last < 0.2:
             return

@@ -5,14 +5,18 @@ import sys
 import types
 
 FFMPEG = os.environ.get('FFMPEG', 'ffmpeg')
-log, state = [], {'cancel_after': None}
+log, state = [], {'cancel_after': None, 'cancelled': set()}  # the second one: slots that were told to stop
+slots = set()  # who reported progress
 
 
 def progress(slot, fraction, text):
     log.append((fraction, text))
+    slots.add(slot)
 
 
 def cancelled(slot):
+    if slot in state['cancelled']:
+        return True
     after = state['cancel_after']
     return after is not None and any(after in t for _, t in log)
 

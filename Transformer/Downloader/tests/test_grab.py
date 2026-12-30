@@ -83,7 +83,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif path.startswith('/files/'):
             self.send(BLOB[:5000], 'application/pdf')
         elif os.path.isfile(SITE + path):
-            mime = {'m3u8': 'application/vnd.apple.mpegurl', 'ts': 'video/mp2t', 'mp4': 'video/mp4', 'key': 'application/octet-stream'}[path.rsplit('.', 1)[-1]]
+            mime = {'m3u8': 'application/vnd.apple.mpegurl', 'ts': 'video/mp2t', 'mp4': 'video/mp4', 'key': 'application/octet-stream', 'mp3': 'audio/mpeg'}[path.rsplit('.', 1)[-1]]
             with open(SITE + path, 'rb') as f:
                 self.send(f.read(), mime)
         else:
@@ -165,6 +165,15 @@ class Grab(unittest.TestCase):
         self.assertTrue(any(c['kind'] == 'video' for c in found['choices']))
         got = self.fetch(found, found['choices'][0]['id'])
         self.assertGreater(os.path.getsize(got['files'][0]['video']), 10_000)
+
+    def test_sound_keeps_its_ending(self):
+        """MP3s need no finishing. The app only adds an ending to the names of finished files."""
+        folder = tempfile.mkdtemp(dir=WORK)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=1', '-c:a', 'libmp3lame', SITE + '/episode.mp3'], check=True)
+        info = {'id': 'x', 'title': 'Episode 12', 'extractor': 'generic', 'extractor_key': 'Generic', 'webpage_url': HOST + '/episode.mp3',
+                'formats': [{'format_id': 'a', 'url': HOST + '/episode.mp3', 'ext': 'mp3', 'vcodec': 'none', 'acodec': 'mp3', 'protocol': 'http'}]}
+        got = grab.get_formats({}, info, (None, 'a'), folder, grab.Meter(0, 1))[0]
+        self.assertEqual((got['name'], got['video'].rsplit('.', 1)[-1]), ('Episode 12.mp3', 'mp3'))
 
     def test_pictures_and_files_on_a_page(self):
         found = self.look('/gallery')

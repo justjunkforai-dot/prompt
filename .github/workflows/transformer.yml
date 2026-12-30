@@ -85,9 +85,9 @@ jobs:
 
   # The newest iOS is on the Macs called "xcode-27". iOS 26 is tested on both kinds of Macs for the reason above,
   # iOS 18 on the older Intel ones. "[iOS 27]" or "[iOS 26]" in a commit message runs only that one,
-  # "[screens only]" leaves the engine and the app file out.
+  # "[screens only]" leaves the engine and the app file out, "[app only]" all of these tests.
   test:
-    if: "!contains(github.event.head_commit.message, '[no mac]')"
+    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[app only]')"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:

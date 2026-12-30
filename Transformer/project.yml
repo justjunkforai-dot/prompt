@@ -49,8 +49,11 @@ targets:
           - { UIApplicationShortcutItemType: search, UIApplicationShortcutItemTitle: Search music, UIApplicationShortcutItemIconSymbolName: magnifyingglass }
           - { UIApplicationShortcutItemType: paste, UIApplicationShortcutItemTitle: Paste a link, UIApplicationShortcutItemIconSymbolName: link }
         CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]
-        # Without this, choosing "Save Image" in the share sheet crashes the app.
+        # iOS ends apps that ask for something without saying why. The last one is for "Save Image" in the share sheet,
+        # camera and microphone for "Take Photo or Video" on a page in the built-in browser.
         NSAppleMusicUsageDescription: Reads the names of the songs in your playlists, so that you can bring them into Transformer.
+        NSCameraUsageDescription: Takes a picture or video when a page in the built-in browser asks you for one.
+        NSMicrophoneUsageDescription: Records the sound when you take a video for a page in the built-in browser.
         NSPhotoLibraryAddUsageDescription: Saves pictures and videos you convert to your photo library.
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
