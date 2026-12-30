@@ -65,6 +65,11 @@ final class ForYou: ObservableObject {
 
     func heard(_ listen: Taste.Listen) { taste.heard(listen) }
     func start(with artists: [Tune]) { taste.starters = artists; page = Page(); Task { await refresh() } }
+    /// Artists that were followed in another app.
+    func follow(_ artists: [Tune]) {
+        let mine = Set(taste.starters.map(\.id)), new = artists.filter { !mine.contains($0.id) }.prefix(max(0, 30 - mine.count))
+        if !new.isEmpty { taste.starters += new }
+    }
     func block(song tune: Tune) { taste.blockedSongs[Taste.song(tune)] = tune.title; prune() }
     func block(artistOf tune: Tune) { if let name = Taste.artists(tune).first { taste.blockedArtists[name] = tune.artist?.components(separatedBy: ", ").first ?? name; prune() } }
     func unblock(song key: String) { taste.blockedSongs[key] = nil }

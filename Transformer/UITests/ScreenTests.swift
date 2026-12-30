@@ -364,6 +364,44 @@ extension ScreenTests {
         XCTAssert(app.tabBars.buttons["Files"].waitForExistence(timeout: 10))
     }
 
+    /// Playlists from other apps: choosing them, bringing them over, and the songs being found.
+    func testTransfer() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-samples", "-music-part", "library"]
+        app.launch()
+        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Music"].tap()
+        XCTAssert(app.buttons["transfer"].waitForExistence(timeout: 20))
+        app.buttons["transfer"].tap()
+        XCTAssert(app.buttons["transfer-apple"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("80-transfer")
+        app.buttons["transfer-spotify"].tap()
+        XCTAssert(app.buttons["spotify-file"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("81-spotify")
+        app.buttons["transfer-spotify"].tap()
+        sleep(1)
+        app.buttons["transfer-apple"].tap()
+        XCTAssert(app.buttons["choose-Gym"].waitForExistence(timeout: 20))
+        sleep(1)
+        snap("82-choose")
+        XCTAssert(app.buttons["transfer-go"].label.contains("19"), app.buttons["transfer-go"].label)
+        app.buttons["transfer-go"].tap()
+        XCTAssert(app.buttons["transfer-apple"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("83-finding")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let gym = app.buttons["playlist-Gym"]
+        for _ in 0..<4 where !gym.isHittable { app.swipeUp() }
+        sleep(10)
+        snap("84-library")
+        gym.tap()
+        XCTAssert(app.buttons["play-all"].waitForExistence(timeout: 10))
+        sleep(3)
+        snap("85-playlist")
+    }
+
     func testOffline() throws {
         continueAfterFailure = false
         app.launchArguments = ["-samples", "-offline-mode", "YES"]

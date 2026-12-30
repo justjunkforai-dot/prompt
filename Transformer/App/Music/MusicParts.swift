@@ -4,7 +4,7 @@ import SwiftUI
 enum MusicRoute: Hashable {
     case page(Tune), link(String), shelf(String, [Tune]), search, playlist(UUID)
     case liked, downloads, files, recent, most, saved
-    case mix(String), taste
+    case mix(String), taste, transfer, doubts
 }
 
 @MainActor

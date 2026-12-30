@@ -52,7 +52,11 @@ The Music tab finds songs, artists, albums, playlists and videos on YouTube Musi
 - **Offline.** Without a connection, or with *Offline mode* on, only what's on the phone is shown and played: downloads, songs you played before, and your files. Turn on *Keep on this iPhone* for a playlist or your liked songs and new ones are fetched by themselves, on Wi-Fi unless you allow mobile data. *Smart downloads* keeps your first mix ready. iPhones only let apps download for a short while in the background, so leave Transformer open for long playlists, or play music meanwhile.
 - **Siri and Shortcuts.** "Play my mix in Transformer", "Next song in Transformer".
 - **Library.** Liked songs, playlists, history, saved albums and artists, with a backup you can keep in iCloud or send to another phone.
-- **Playlists from Spotify.** Library → Import, and paste the link of a public playlist or album. Only the names are read (Spotify's page lists the first 100 or so); each song is then found on YouTube Music.
+- **Moving in from Apple Music, Spotify and others.** Library → Transfer.
+  - *Apple Music:* one tap reads every playlist in the phone's music library, after you allow it.
+  - *Spotify:* paste links to public playlists (a link shows only the first 100 songs), or take everything at once with a file: the ZIP Spotify sends when you ask for your account data, or the one a tool like Exportify saves. Spotify's own ZIP also brings liked songs, albums, artists and your listening history, which your mixes then start from.
+  - *Everything else:* links from YouTube Music, SoundCloud and Deezer; CSV, JSON, text, M3U, PLS, XSPF and iTunes library files; or a pasted list of "Artist - Title".
+  - Only names come over. Each song is found again on YouTube Music while you can already use the app, and those that could be several songs are collected under *need a look*. Bringing the same playlist again adds only what's new in it.
 - **When songs stop playing:** Music settings → *Update the music engine*. If YouTube asks whether you're human, sign in there as well.
 
 ### What it can't do

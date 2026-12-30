@@ -42,6 +42,7 @@ targets:
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
         CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]
         # Without this, choosing "Save Image" in the share sheet crashes the app.
+        NSAppleMusicUsageDescription: Reads the names of the songs in your playlists, so that you can bring them into Transformer.
         NSPhotoLibraryAddUsageDescription: Saves pictures and videos you convert to your photo library.
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false

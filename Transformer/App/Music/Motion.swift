@@ -21,6 +21,7 @@ enum Feel {
     static func tap() { light.impactOccurred(intensity: 0.7) }
     static func land() { soft.impactOccurred() }
     static func tick() { pick.selectionChanged() }
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
 
 // MARK: Symbols that move

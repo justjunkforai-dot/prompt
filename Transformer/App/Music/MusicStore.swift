@@ -127,6 +127,38 @@ final class MusicStore: ObservableObject {
         all = next
     }
 
+    // MARK: Brought along from other apps
+
+    /// Names that turned out to be these songs, by the name's id.
+    func found(_ songs: [String: Tune]) {
+        guard !songs.isEmpty else { return }
+        func swap(_ tunes: inout [Tune]) {
+            guard tunes.contains(where: { songs[$0.id] != nil }) else { return }
+            var seen = Set<String>()  // two names can stand for the same song
+            tunes = tunes.map { songs[$0.id] ?? $0 }.filter { seen.insert($0.id).inserted }
+        }
+        var next = all
+        swap(&next.liked); swap(&next.saved); swap(&next.recent)
+        for i in next.playlists.indices { swap(&next.playlists[i].tunes) }
+        all = next
+    }
+    /// Both go behind what's already there.
+    func like(_ tunes: [Tune]) { let mine = Set(all.liked.map(\.id)); all.liked += tunes.filter { !mine.contains($0.id) } }
+    func keep(_ tunes: [Tune]) { let mine = Set(all.saved.map(\.id)); all.saved += tunes.filter { !mine.contains($0.id) } }
+    /// Takes names out of everything.
+    func forget(_ names: Set<String>) {
+        var next = all
+        next.liked.removeAll { names.contains($0.id) }
+        next.saved.removeAll { names.contains($0.id) }
+        for i in next.playlists.indices { next.playlists[i].tunes.removeAll { names.contains($0.id) } }
+        all = next
+    }
+    /// Everything that's only known by name so far.
+    var names: [Tune] {
+        var seen = Set<String>()
+        return (all.playlists.flatMap(\.tunes) + all.liked + all.saved).filter { $0.source == "match" && seen.insert($0.id).inserted }
+    }
+
     // MARK: History
 
     func played(_ tune: Tune) {

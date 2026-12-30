@@ -242,6 +242,19 @@ class Finding(unittest.TestCase):
             self.assertEqual([(f['sure'], [i['id'] for i in f['items']], f.get('failed', False)) for f in got], [(True, ['2'], False), (False, ['9'], False), (False, [], False), (False, [], True)])
             self.assertIn('error', call('match', items=names[3:]))
 
+    def test_albums_and_artists_by_name(self):
+        asked = []
+
+        def search(text, filter=None, limit=0):
+            asked.append((text, filter))
+            return {'albums': [{'resultType': 'album', 'browseId': 'MPREb', 'title': '25 (Live)', 'artists': [{'name': 'Adele'}]}, {'resultType': 'album', 'browseId': 'MPREa', 'title': '25', 'artists': [{'name': 'Adele'}]}],
+                    'artists': [{'resultType': 'artist', 'browseId': 'UCq', 'artist': 'Queen'}, {'resultType': 'artist', 'browseId': 'UCx', 'artist': 'Queens of the Stone Age'}]}[filter]
+        names = [{'kind': 'album', 'source': 'match', 'id': 'a', 'title': '25', 'artist': 'Adele'}, {'kind': 'artist', 'source': 'match', 'id': 'b', 'title': 'Queen'}]
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(search=search)):
+            got = call('match', items=names)['found']
+        self.assertEqual([(f['sure'], f['items'][0]['id'], f['items'][0]['kind']) for f in got], [(True, 'MPREa', 'album'), (True, 'UCq', 'artist')])
+        self.assertEqual(sorted(asked), [('25 Adele', 'albums'), ('Queen ', 'artists')])
+
     def test_apple(self):
         song = {'title': 'T', 'artistName': 'A, B & C', 'duration': 61500, 'contentDescriptor': {'kind': 'song', 'identifiers': {'storeAdamID': 7}},
                 'tertiaryLinks': [{'title': 'L'}], 'artwork': {'dictionary': {'url': 'https://x/{w}x{h}{c}.{f}'}}}

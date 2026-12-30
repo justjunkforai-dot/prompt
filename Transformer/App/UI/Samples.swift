@@ -22,6 +22,21 @@ enum Samples {
         return Lyrics(lines: lines.map { .init(time: $0.0, text: $0.1) }, timed: true, from: "the samples")
     }
 
+    /// Stands in for a music library, which the simulator doesn't have.
+    static var library: Haul {
+        func songs(_ text: String) -> [Tune] {
+            text.components(separatedBy: "; ").compactMap { line in let parts = line.components(separatedBy: " - "); return ListReader.tune(parts[1], parts[0]) }
+        }
+        let night = songs("The Weeknd - Blinding Lights; Daft Punk - Instant Crush; Kavinsky - Nightcall; M83 - Midnight City; Tame Impala - The Less I Know the Better; Arctic Monkeys - Do I Wanna Know?; Frank Ocean - Nights; Joji - Glimpse of Us")
+        let gym = songs("Eminem - Till I Collapse; Kanye West - POWER; Survivor - Eye of the Tiger; Travis Scott - SICKO MODE; The Prodigy - Breathe; Rage Against the Machine - Killing in the Name")
+        let liked = songs("Queen - Don't Stop Me Now; Adele - Hello; A.R. Rahman - Jai Ho; Coldplay - Viva la Vida; Billie Eilish - BIRDS OF A FEATHER")
+        var haul = Haul()
+        haul.lists = [.init(id: "sample 1", name: "Late night drive", tunes: night), .init(id: "sample 2", name: "Gym", tunes: gym), .init(id: "sample 3", name: "Favourite Songs", tunes: liked, isLiked: true),
+                      .init(id: "sample library", name: "Library songs", tunes: night + gym + liked, isWanted: false, note: "Every song in your library")]
+        haul.listens = liked.enumerated().map { .init(tune: $1, date: Date().addingTimeInterval(-86400 * Double($0 + 1)), share: 1, skipped: false, automatic: false) }
+        return haul
+    }
+
     /// Three covers, drawn here.
     private static func cover(_ n: Int) -> UIImage {
         let side = 900.0, looks: [[UIColor]] = [

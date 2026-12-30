@@ -33,6 +33,7 @@ struct MusicView: View {
     @EnvironmentObject private var library: Library
     @AppStorage("music-part") private var part = "discover"
     @State private var settings = false
+    @ObservedObject private var offline = Offline.shared
     @Namespace private var space
 
     var body: some View {
@@ -79,6 +80,8 @@ struct MusicView: View {
                     case .saved: SongList(title: "Saved", kind: .saved)
                     case .mix(let id): MixView(id: id)
                     case .taste: TasteView()
+                    case .transfer: TransferView()
+                    case .doubts: DoubtsView()
                     }
                 }
                 .background(Backdrop())
@@ -87,6 +90,8 @@ struct MusicView: View {
         }
         .environment(\.zoomSpace, space)
         .sheet(isPresented: $settings) { MusicSettings() }
+        // Songs that were still being looked up when the app was closed.
+        .task(id: offline.isOn) { try? await Task.sleep(nanoseconds: 3_000_000_000); if !Task.isCancelled { Transfer.shared.resume() } }
     }
 }
 
@@ -117,7 +122,6 @@ struct MusicLibraryView: View {
     @EnvironmentObject private var library: Library
     @ObservedObject private var store = MusicStore.shared
     @State private var naming = false
-    @State private var importing = false
     @State private var text = ""
     @ObservedObject private var offline = Offline.shared
 
@@ -142,12 +146,13 @@ struct MusicLibraryView: View {
                 Text("Playlists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     Button { text = ""; naming = true } label: { Label("New", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(TileButton())
-                    Button { text = ""; importing = true } label: { Label("Import", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(TileButton())
+                    Button { library.music.append(.transfer) } label: { Label("Transfer", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(TileButton()).accessibilityIdentifier("transfer")
                 }
                 .font(.subheadline.weight(.medium))
                 if store.all.playlists.isEmpty {
-                    Text("Make a playlist, or import one from Spotify, YouTube or SoundCloud by its link.").font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
+                    Text("Make a playlist, or bring yours from Apple Music, Spotify and other apps with Transfer.").font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
                 }
+                FindingCard()
                 ForEach(store.all.playlists) { list in
                     Button { library.music.append(.playlist(list.id)) } label: {
                         HStack(spacing: 14) {
@@ -176,11 +181,6 @@ struct MusicLibraryView: View {
             Button("Create") { library.music.append(.playlist(store.makePlaylist(text).id)) }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Import a playlist", isPresented: $importing) {
-            TextField("Paste its link", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            Button("Import") { if !text.trimmingCharacters(in: .whitespaces).isEmpty { library.music.append(.link(text)) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Works with public playlists and albums from Spotify, YouTube, YouTube Music, SoundCloud and more.") }
     }
 
     private func tile(_ name: String, _ symbol: String, _ count: Int?, _ route: MusicRoute) -> some View {

@@ -170,6 +170,14 @@ enum Music {
         }
     }
     static func link(_ url: String) async throws -> MusicPage { try await ask(MusicPage.self, "link", ["url": url], slot: 2) }
+
+    struct Match: Decodable { var sure: Bool; var items: [Tune]; var failed: Bool? }
+    /// What names from another app stand for, one answer for each.
+    static func match(_ names: [Tune]) async throws -> [Match] {
+        struct Result: Decodable { var found: [Match] }
+        return try await ask(Result.self, "match", ["items": try names.map(plain)], slot: 11).found
+    }
+
     static func lyrics(_ tune: Tune) async throws -> Lyrics {
         if let kept = Beside.read(Lyrics.self, "lyrics", tune.id) { return kept }
         let found = try await ask(Lyrics.self, "lyrics", ["item": try plain(tune)], slot: 5)

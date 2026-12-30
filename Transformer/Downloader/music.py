@@ -369,6 +369,8 @@ def open_item(arg):
     """arg: item. Gives a page: title, detail, art, about, shelves."""
     item = arg['item']
     kind, key = item['kind'], item['id']
+    if item['source'] == 'match':  # an album or artist that came from another app and wasn't looked up yet
+        return open_item({**arg, 'item': find_match(arg, item)})
     if item['source'] != 'youtube':
         return link({**arg, 'url': item.get('url') or key})
     yt = catalogue(arg)
@@ -671,6 +673,9 @@ def alike(found, wanted):
 def candidates(arg, item):
     """What an imported name could stand for, best first, each with how sure it is."""
     wanted = '%s %s' % (item['title'], item.get('artist') or '')
+    if item.get('kind') in ('album', 'artist'):
+        found = [i for i in things(catalogue(arg).search(wanted, filter=item['kind'] + 's', limit=10)) if i['kind'] == item['kind']][:10]
+        return sorted(((alike(i, item) - n / 200, i) for n, i in enumerate(found)), key=lambda p: -p[0])
     try:
         yt = catalogue(arg)
         found = things(yt.search(wanted, filter='songs', limit=10))[:10]
