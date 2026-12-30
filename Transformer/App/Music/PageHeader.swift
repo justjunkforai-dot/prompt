@@ -71,11 +71,6 @@ struct ArtistHero: View {
     }
 }
 
-private struct HeaderEnd: PreferenceKey {
-    static var defaultValue: CGFloat { -1000 }
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 /// Newer versions of iOS have no bar behind the buttons in the first place.
 private struct ClearBar: ViewModifier {
     let isClear: Bool
@@ -84,18 +79,41 @@ private struct ClearBar: ViewModifier {
     }
 }
 
-extension View {
-    /// Put on the part of a page that shows its name.
-    func showsName() -> some View { background { GeometryReader { box in Color.clear.preference(key: HeaderEnd.self, value: box.frame(in: .named("page")).maxY) } } }
+/// Only iOS 16 and 17 need it.
+private struct Scrolled: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
 
-    /// Put on the scroll view: once the name has left the screen, it's shown in the bar.
-    func namedPage(_ name: String, _ isGone: Binding<Bool>) -> some View {
-        coordinateSpace(name: "page")
-            .onPreferenceChange(HeaderEnd.self) { end in
-                // Two different borders: at a single one, the bar and the page could push each other back and forth.
-                let gone = end < (isGone.wrappedValue ? 96 : 56)
-                if gone != isGone.wrappedValue { withAnimation(.easeOut(duration: 0.22)) { isGone.wrappedValue = gone } }
+/// Knows when a page was scrolled further than `distance`. What it finds out must never be written while the page
+/// is being laid out: the bar and the page then push each other back and forth without end.
+private struct ScrollWatch: ViewModifier {
+    let distance: CGFloat
+    @Binding var isPast: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > distance } action: { _, past in tell(past) }
+        } else {
+            content.onPreferenceChange(Scrolled.self) { far in
+                let past = far > (isPast ? distance - 24 : distance)
+                if past != isPast { DispatchQueue.main.async { tell(past) } }
             }
+        }
+    }
+    private func tell(_ past: Bool) { if past != isPast { withAnimation(.easeOut(duration: 0.22)) { isPast = past } } }
+}
+
+extension View {
+    /// Put on the first part of a page.
+    @ViewBuilder func measuresScrolling() -> some View {
+        if #available(iOS 18.0, *) { self } else { background { GeometryReader { box in Color.clear.preference(key: Scrolled.self, value: max(0, -box.frame(in: .named("page")).minY)) } } }
+    }
+
+    /// Put on the scroll view: once the name has left the screen, which is after `distance`, it's shown in the bar.
+    func namedPage(_ name: String, _ isGone: Binding<Bool>, after distance: CGFloat) -> some View {
+        coordinateSpace(name: "page")
+            .modifier(ScrollWatch(distance: distance, isPast: isGone))
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text(name).font(.headline).lineLimit(1).opacity(isGone.wrappedValue ? 1 : 0).offset(y: isGone.wrappedValue ? 0 : 9).accessibilityHidden(!isGone.wrappedValue)

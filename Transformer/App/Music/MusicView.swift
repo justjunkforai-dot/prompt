@@ -33,6 +33,7 @@ struct MusicView: View {
     @EnvironmentObject private var library: Library
     @AppStorage("music-part") private var part = "discover"
     @State private var settings = false
+    @State private var width: CGFloat = 390
     @ObservedObject private var offline = Offline.shared
     @Namespace private var space
 
@@ -89,6 +90,8 @@ struct MusicView: View {
             }
         }
         .environment(\.zoomSpace, space)
+        .environment(\.heroHeight, min(460, (width * 1.08).rounded()))
+        .background { GeometryReader { room in Color.clear.onAppear { width = room.size.width }.onChange(of: room.size.width) { width = $0 } } }
         .sheet(isPresented: $settings) { MusicSettings() }
         // Songs that were still being looked up when the app was closed.
         .task(id: offline.isOn) { try? await Task.sleep(nanoseconds: 3_000_000_000); if !Task.isCancelled { Transfer.shared.resume() } }
@@ -372,7 +375,7 @@ struct PlaylistView: View {
             let shown = order.sort(list.tunes)
             List {
                 VStack(spacing: 16) {
-                    LivelyCover(side: 220, rest: nil) { PlaylistCover(tunes: list.tunes) }.showsName()
+                    LivelyCover(side: 220, rest: nil) { PlaylistCover(tunes: list.tunes) }.measuresScrolling()
                     VStack(spacing: 4) {
                         Text(list.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                         Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
@@ -395,7 +398,7 @@ struct PlaylistView: View {
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
             .environment(\.editMode, $editing)
-            .namedPage(list.name, $isGone).background(PageGlow(tune: list.tunes.first { $0.art != nil }))
+            .namedPage(list.name, $isGone, after: 250).background(PageGlow(tune: list.tunes.first { $0.art != nil }))
             .navigationBarTitleDisplayMode(.inline).navigationTitle("")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -517,6 +520,7 @@ struct MusicPageView: View {
     @State private var attempt = 0
     @State private var reading = false
     @State private var isGone = false
+    @Environment(\.heroHeight) private var heroHeight
 
     private var isArtist: Bool { art?.kind == "artist" }
     private var isBare: Bool { art?.kind == "mood" || art?.kind == "releases" }
@@ -525,19 +529,17 @@ struct MusicPageView: View {
 
     var body: some View {
         if isBare { list } else {
-            GeometryReader { room in
-                list.namedPage(name, $isGone)
-                    .ignoresSafeArea(edges: isArtist ? .top : [])
-                    .environment(\.heroHeight, min(460, (room.size.width * 1.08).rounded()))
-            }
-            .background(PageGlow(tune: page == nil && art?.art == nil ? nil : cover))
+            list.namedPage(name, $isGone, after: isArtist ? heroHeight - 150 : 280)
+                .ignoresSafeArea(edges: isArtist ? .top : [])
+                .background(PageGlow(tune: page == nil && art?.art == nil ? nil : cover))
         }
     }
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                if isArtist { HeroSpace { ArtistHero(artist: cover, detail: page?.detail ?? art?.detail, songs: page?.songs ?? [], height: $0).showsName() } } else if !isBare { header }
+            // Not lazy: there are only a few shelves, and a page that guesses its own height jumps when one comes back to it.
+            VStack(alignment: .leading, spacing: 24) {
+                if isArtist { ArtistHero(artist: cover, detail: page?.detail ?? art?.detail, songs: page?.songs ?? [], height: heroHeight).measuresScrolling() } else if !isBare { header }
                 if let page {
                     ForEach(Array(page.shelves.enumerated()), id: \.offset) { n, shelf in
                         if shelf.title.isEmpty, shelf.items.contains(where: \.plays) {
@@ -579,7 +581,7 @@ struct MusicPageView: View {
 
     private var header: some View {
         VStack(spacing: 16) {
-            LivelyCover(side: 256) { CoverView(tune: cover, radius: 14) }.showsName()
+            LivelyCover(side: 256) { CoverView(tune: cover, radius: 14) }.measuresScrolling()
             VStack(spacing: 5) {
                 Text(name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                 if let artist = page?.artist {
@@ -625,14 +627,9 @@ struct MusicPageView: View {
     }
 }
 
-private struct HeroHeight: EnvironmentKey { static let defaultValue: CGFloat = 400 }
+/// How tall an artist's picture should be. Measured outside of the pages, where nothing moves.
+private struct HeroHeight: EnvironmentKey { static let defaultValue: CGFloat = 420 }
 private extension EnvironmentValues { var heroHeight: CGFloat { get { self[HeroHeight.self] } set { self[HeroHeight.self] = newValue } } }
-/// Hands down how tall an artist's picture should be.
-private struct HeroSpace<Hero: View>: View {
-    @Environment(\.heroHeight) private var height
-    @ViewBuilder let hero: (CGFloat) -> Hero
-    var body: some View { hero(height) }
-}
 
 // MARK: Search
 

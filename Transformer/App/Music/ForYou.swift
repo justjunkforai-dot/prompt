@@ -349,7 +349,7 @@ struct MixView: View {
         if let mix = mine.mix(id) {
             ScrollView {
                 VStack(spacing: 16) {
-                    LivelyCover(side: 256) { MixCover(mix: mix) }.showsName()
+                    LivelyCover(side: 256) { MixCover(mix: mix) }.measuresScrolling()
                     Text(mix.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     if !mix.isReleases {
                         PlayButtons(tunes: mix.tunes).frame(maxWidth: 420)
@@ -367,7 +367,7 @@ struct MixView: View {
                     LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes) } }.padding(.horizontal, 20).padding(.vertical, 16)
                 }
             }
-            .namedPage(mix.title, $isGone).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
+            .namedPage(mix.title, $isGone, after: 210).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         } else { Text("This mix was replaced by a newer one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
     }

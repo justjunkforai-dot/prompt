@@ -16,7 +16,7 @@ struct TransferView: View {
                 VStack(spacing: 6) {
                     Streams(isBusy: transfer.step != nil || transfer.isFinding).frame(height: 168)
                     Text("Bring your music").font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
-                    Text("Playlists, likes and what you’ve listened to move into Transformer. Nothing changes in the other app.")
+                    Text("Playlists, likes and listening history, from other apps into Transformer.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 12)
                 }
                 .padding(.bottom, 8)
@@ -279,7 +279,8 @@ private struct ChooseLists: View {
             .safeAreaInset(edge: .bottom) {
                 Button { Transfer.shared.bring(haul, chosen, albums: albums, artists: artists, history: history) } label: { Text(label).frame(maxWidth: .infinity).contentTransition(.numericText()) }
                     .buttonStyle(SilverButton()).disabled(isEmpty).accessibilityIdentifier("transfer-go")
-                    .padding(.horizontal, 20).padding(.vertical, 12).background(.ultraThinMaterial)
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .background { LinearGradient(colors: [.clear, Theme.ink.opacity(0.9)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             }
             .animation(Motion.touch, value: chosen)
             .navigationTitle("What comes along?").navigationBarTitleDisplayMode(.inline)

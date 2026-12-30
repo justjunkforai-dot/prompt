@@ -107,7 +107,7 @@ enum Samples {
         try? fm.createDirectory(at: home.appendingPathComponent("Songs"), withIntermediateDirectories: true)
         for (n, song) in [("Morning Light", 262.0, "Paper Boats"), ("Harbour", 330, "Mila Storm"), ("Night Train", 392, "The Long Way Home and Other Travellers")].enumerated() {
             let file = home.appendingPathComponent("Songs/\(song.0).wav"), art = support.appendingPathComponent("sample-cover-\(n).png")
-            try? tone(seconds: 40, pitch: song.1).write(to: file)
+            try? tone(seconds: 200, pitch: song.1).write(to: file)
             try? cover(n).pngData()?.write(to: art)
             var tune = Tune.file(file)
             (tune.artist, tune.album, tune.art, tune.duration) = (song.2, "First Songs", art.absoluteString, 40)
