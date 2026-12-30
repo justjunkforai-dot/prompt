@@ -136,6 +136,46 @@ final class MusicTests: XCTestCase {
         }
     }
 
+    func testCrossfade() async throws {
+        let player = Player.shared
+        UserDefaults.standard.set(2.0, forKey: "crossfade")
+        defer { UserDefaults.standard.set(0, forKey: "crossfade"); player.close() }
+        let files = try [("first.wav", 330.0), ("second.wav", 440), ("third.wav", 550)].map { Tune.file(try tone($0.0, seconds: 9, pitch: $0.1)) }
+        player.play(files)
+        try await wait("it should play") { player.clock.time > 0.3 }
+        XCTAssertEqual(player.engine.volume, 1)
+        let first = player.engine
+        try await wait("the second should start while the first still plays") { player.isFading }
+        XCTAssertEqual(player.index, 1)
+        XCTAssertFalse(player.engine === first)
+        var together = false, lowest = 2.0
+        while player.isFading {
+            if first.timeControlStatus == .playing, player.engine.timeControlStatus == .playing { together = true }
+            // Equal power: the squares add up to one all the way.
+            lowest = min(lowest, pow(Double(first.volume), 2) + pow(Double(player.engine.volume), 2))
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(together, "both should be heard for a moment")
+        XCTAssertGreaterThan(lowest, 0.9)
+        XCTAssertEqual(player.engine.volume, 1)
+        XCTAssertNil(first.currentItem)
+        XCTAssertEqual(player.index, 1)
+        try await wait("the first player should wait with the third song") { first.currentItem != nil }
+        player.next()
+        XCTAssertEqual(player.index, 2)
+        XCTAssertTrue(player.engine === first)
+        try await wait("skipping should start the third at once", 5) { player.isPlaying && player.clock.time > 0.3 }
+        player.previous()
+        try await wait("and back") { player.index == 1 && player.clock.time > 0.3 }
+        try await wait("fading again") { player.isFading }
+        player.pause()
+        XCTAssertFalse(player.isFading)
+        XCTAssertNotEqual(first.timeControlStatus == .playing, true)
+        XCTAssertEqual(player.engine.volume, 1)
+        player.resume()
+        try await wait("and on") { player.index == 2 && player.clock.time > 1 }
+    }
+
     func testEvenLoudness() async throws {
         let loud = try tone("loud.wav", seconds: 3, pitch: 997)
         var wave = try Data(contentsOf: loud)

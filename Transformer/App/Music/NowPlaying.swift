@@ -288,7 +288,7 @@ private struct VideoStage: UIViewControllerRepresentable {
         view.view.backgroundColor = .clear
         return view
     }
-    func updateUIViewController(_ view: AVPlayerViewController, context: Context) {}
+    func updateUIViewController(_ view: AVPlayerViewController, context: Context) { if view.player !== engine { view.player = engine } }
 }
 
 struct LyricsView: View {

@@ -36,7 +36,7 @@ final class Player: NSObject, ObservableObject {
     @Published private(set) var showsVideo = false
     @Published private(set) var sleep: Sleep?
     @Published var repeats = Repeat.off { didSet { queueChanged() } }
-    @Published var speed: Float = 1 { didSet { if isPlaying, !isLoading { engine.rate = speed }; engine.defaultRate = speed; tellSystem() } }
+    @Published var speed: Float = 1 { didSet { if isPlaying, !isLoading { engine.rate = speed }; players.forEach { $0.defaultRate = speed }; tellSystem() } }
     /// The big player.
     @Published var isOpen = false
     /// Something to read in passing, like a song that was skipped.
@@ -45,12 +45,18 @@ final class Player: NSObject, ObservableObject {
     @Published var problem: Downloader.Problem?
     let clock = Clock()
 
-    let engine = AVQueuePlayer()
+    /// Two, so that songs can overlap. The one that isn't the engine holds the next song, or lets the last one fade out.
+    private let players: [AVQueuePlayer]
+    @Published private(set) var engine: AVQueuePlayer
+    private var other: AVQueuePlayer { engine === players[0] ? players[1] : players[0] }
     private let store = MusicStore.shared
     private var item: AVPlayerItem?
     private var loading: Task<Void, Never>?
     private var ahead: (entry: UUID, task: Task<Music.Ready, Error>)?
-    private var upcoming: (entry: UUID, item: AVPlayerItem, ready: Music.Ready)?
+    private var upcoming: Upcoming?
+    /// Set while two songs overlap.
+    private var fading: Task<Void, Never>?
+    var isFading: Bool { fading != nil }
     private var planning: Task<Void, Never>?
     private var watching: Set<AnyCancellable> = []
     private var itemWatching: Set<AnyCancellable> = []
@@ -67,7 +73,11 @@ final class Player: NSObject, ObservableObject {
     private var background = UIBackgroundTaskIdentifier.invalid
     private(set) var flow = Flow()
     /// Quieter than full, so that every song sounds as loud as the others.
-    private var level: Float = 1
+    private var level: Float = 1 { didSet { setVolume() } }
+    /// The sleep timer turns this down.
+    private var dim: Float = 1 { didSet { setVolume() } }
+    /// Goes up while the song before fades out.
+    private var rise: Float = 1 { didSet { setVolume() } }
     /// Songs that were heard since the last time something was picked.
     private var lessons = 0
     /// Where the songs come from that go with others.
@@ -83,15 +93,20 @@ final class Player: NSObject, ObservableObject {
     // MARK: Setting up
 
     private override init() {
+        let both = [AVQueuePlayer(), AVQueuePlayer()]
+        players = both
+        engine = both[0]
         super.init()
-        engine.actionAtItemEnd = .pause
-        // Videos go on as sound when the phone is locked.
-        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor in self?.tick(time.seconds) }
+        for player in players {
+            player.actionAtItemEnd = .pause
+            // Videos go on as sound when the phone is locked.
+            player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+            player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self, weak player] time in
+                Task { @MainActor in if let self, player === self.engine { self.tick(time.seconds) } }
+            }
+            player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self, weak player] _ in if let self, player === self.engine { self.statusChanged() } }.store(in: &watching)
+            player.publisher(for: \.currentItem).receive(on: DispatchQueue.main).sink { [weak self] item in self?.arrived(at: item) }.store(in: &watching)
         }
-        engine.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.statusChanged() }.store(in: &watching)
-        engine.publisher(for: \.currentItem).receive(on: DispatchQueue.main).sink { [weak self] item in self?.arrived(at: item) }.store(in: &watching)
         let center = NotificationCenter.default
         center.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in self?.ended(note.object as? AVPlayerItem) }.store(in: &watching)
         center.publisher(for: .AVPlayerItemFailedToPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in
@@ -150,6 +165,7 @@ final class Player: NSObject, ObservableObject {
     func pause() {
         guard isPlaying else { return }
         isPlaying = false
+        endFade()
         engine.pause()
         tellSystem()
         saveSoon()
@@ -274,7 +290,8 @@ final class Player: NSObject, ObservableObject {
         loading?.cancel(); ahead?.task.cancel(); planning?.cancel()
         planning = nil
         ahead = nil; upcoming = nil
-        engine.removeAllItems()
+        endFade()
+        players.forEach { $0.removeAllItems() }
         item = nil
         isOpen = false; isLoading = false; showsVideo = false
         queue = []; index = 0
@@ -440,10 +457,12 @@ final class Player: NSObject, ObservableObject {
         // Straight from the prepared one when it's the next in line.
         if !whole, time == 0, !showsVideo, let next = upcoming, next.entry == entry.id {
             isPlaying = true
+            if next.apart { return blend(next, over: 0) }
             engine.advanceToNextItem()
             return adopt(next)
         }
         dropUpcoming(except: entry.id)
+        endFade()
         engine.pause()
         engine.removeAllItems()
         item = nil
@@ -492,7 +511,7 @@ final class Player: NSObject, ObservableObject {
     }
 
     /// The next song, which was waiting in the engine already, has started.
-    private func adopt(_ next: (entry: UUID, item: AVPlayerItem, ready: Music.Ready)) {
+    private func adopt(_ next: Upcoming) {
         guard let place = queue.firstIndex(where: { $0.id == next.entry }) else { return }
         upcoming = nil
         ahead = nil
@@ -510,7 +529,6 @@ final class Player: NSObject, ObservableObject {
         isLive = ready.live == true
         format = ready.format ?? ""
         level = Self.level(ready.loudness)
-        engine.volume = level
         // What the site knows is better than what the list said; an imported name becomes the real song.
         if let i = queue.firstIndex(where: { $0.id == entry.id }), queue[i].tune != ready.item, entry.tune.source != "file" {
             store.found(ready.item, for: entry.tune)
@@ -612,7 +630,7 @@ final class Player: NSObject, ObservableObject {
     // MARK: The next song
 
     private func dropUpcoming(except entry: UUID? = nil) {
-        if let old = upcoming { engine.remove(old.item); upcoming = nil }
+        if let old = upcoming { (old.apart ? other : engine).remove(old.item); upcoming = nil }
         if let ahead, ahead.entry != entry { ahead.task.cancel(); self.ahead = nil }
         updateEnding()
     }
@@ -628,18 +646,70 @@ final class Player: NSObject, ObservableObject {
         Task {
             // When it doesn't work, it's tried again when its turn comes.
             guard let ready = try? await task.value else { if ahead?.entry == next.id { ahead = nil }; return }
+            await fading?.value  // the second player is busy until then
             guard ahead?.entry == next.id, following?.id == next.id, upcoming == nil, let item, !isLoading, !showsVideo else { return }
-            let new = makeItem(ready)
-            guard engine.canInsert(new, after: item) else { return }
-            engine.insert(new, after: item)
-            upcoming = (next.id, new, ready)
+            let new = makeItem(ready), apart = overlaps(next.tune)
+            if apart { other.removeAllItems() }
+            guard apart ? other.canInsert(new, after: nil) : engine.canInsert(new, after: item) else { return }
+            if apart { other.insert(new, after: nil) } else { engine.insert(new, after: item) }
+            upcoming = Upcoming(entry: next.id, item: new, ready: ready, apart: apart)
             updateEnding()
         }
     }
 
     private func updateEnding() {
-        engine.actionAtItemEnd = upcoming != nil && repeats != .one && sleep != .endOfSong ? .advance : .pause
+        engine.actionAtItemEnd = upcoming?.apart == false && repeats != .one && sleep != .endOfSong ? .advance : .pause
     }
+
+    // MARK: Crossfade
+
+    private struct Upcoming { var entry: UUID, item: AVPlayerItem, ready: Music.Ready, apart: Bool }
+
+    static var crossfade: Double { UserDefaults.standard.double(forKey: "crossfade") }
+
+    /// Albums that are played in order stay the way they were made.
+    private func overlaps(_ next: Tune) -> Bool {
+        guard Self.crossfade > 0, let tune else { return false }
+        return isShuffled || next.album == nil || next.album != tune.album || next.artist != tune.artist
+    }
+
+    func crossfadeChanged() { dropUpcoming(); lookAhead() }
+
+    /// The next song starts in the second player, while this one goes on for a moment and gets quieter.
+    private func blend(_ next: Upcoming, over seconds: Double) {
+        endFade()
+        let old = engine, from = old.volume
+        rise = seconds > 0 ? 0 : 1
+        engine = other
+        engine.volume = level * dim * rise
+        adopt(next)
+        guard seconds > 0 else { old.pause(); old.removeAllItems(); return }
+        old.actionAtItemEnd = .pause
+        fading = Task {
+            let start = Date()
+            while !Task.isCancelled {
+                let part = min(1, Date().timeIntervalSince(start) / seconds)
+                // Together they stay as loud as one song.
+                rise = Float(sin(part * .pi / 2))
+                old.volume = from * Float(cos(part * .pi / 2))
+                if part >= 1 { break }
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+            // When it was cut short, endFade has cleaned up already.
+            if !Task.isCancelled { endFade() }
+        }
+    }
+
+    private func endFade() {
+        guard let running = fading else { return }
+        fading = nil
+        running.cancel()
+        other.pause()
+        other.removeAllItems()
+        rise = 1
+    }
+
+    private func setVolume() { engine.volume = level * dim * rise }
 
     private func arrived(at new: AVPlayerItem?) {
         if let new, let next = upcoming, next.item === new, new === engine.currentItem { adopt(next) }
@@ -666,7 +736,7 @@ final class Player: NSObject, ObservableObject {
             seek(to: 0)
             return
         }
-        if upcoming?.entry == next.id {
+        if upcoming?.entry == next.id, upcoming?.apart == false {
             // The engine goes on by itself. Just in case it doesn't:
             Task { try? await Task.sleep(nanoseconds: 700_000_000); if old === item { load(place) } }
         } else { load(place) }
@@ -802,14 +872,14 @@ final class Player: NSObject, ObservableObject {
     func setSleep(_ new: Sleep?) {
         sleep = new
         sleeping?.cancel()
-        engine.volume = level
+        dim = 1
         updateEnding()
         guard case .at(let date) = new else { return }
         sleeping = Task {
             try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow - 8) * 1e9))
             for step in 0..<40 {
                 if Task.isCancelled { return }
-                engine.volume = level * (1 - Float(step) / 40)
+                dim = 1 - Float(step) / 40
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
             if Task.isCancelled { return }
@@ -827,6 +897,11 @@ final class Player: NSObject, ObservableObject {
         if let heard = hearing {
             let step = time - heard.last
             hearing = (heard.entry, heard.seconds + (step > 0 && step < 3 ? step : 0), time)
+        }
+        // Time for the next one, unless the song is so short that there'd be little left of it.
+        if let next = upcoming, next.apart, isPlaying, fading == nil, sleep != .endOfSong, following?.id == next.entry, next.item.status == .readyToPlay {
+            let left = (clock.length - time) / Double(max(speed, 0.1)), fade = min(Self.crossfade, clock.length / 4)
+            if clock.length > 0, left > 0.2, left <= fade + 0.25 { blend(next, over: min(fade, left)) }
         }
     }
 

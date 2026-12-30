@@ -8,6 +8,7 @@ struct MusicSettings: View {
     @AppStorage("sound-quality") private var quality = SoundQuality.original.rawValue
     @AppStorage("autoplay") private var autoplay = true
     @AppStorage("even-loudness") private var even = false
+    @AppStorage("crossfade") private var crossfade = 0.0
     @AppStorage("song-cache") private var room = 1000
     @State private var used: Int?
     @State private var backup: URL?
@@ -35,6 +36,12 @@ struct MusicSettings: View {
                 OfflineSettings()
                 Section("Playing") {
                     Toggle("Autoplay similar songs", isOn: $autoplay)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack { Text("Crossfade"); Spacer(); Text(crossfade > 0 ? "\(Int(crossfade)) s" : "Off").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $crossfade, in: 0...12, step: 1) { Text("Crossfade") } onEditingChanged: { if !$0 { Player.shared.crossfadeChanged() } }
+                            .tint(Color(white: 0.7)).accessibilityIdentifier("crossfade").accessibilityValue(crossfade > 0 ? "\(Int(crossfade)) seconds" : "Off")
+                        Text("Songs flow into each other. Off, they follow without a gap. Albums in order always do.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     Toggle(isOn: $even) { VStack(alignment: .leading, spacing: 3) { Text("Even loudness"); Text("Turns loud songs down so that all sound alike. Works from the next song.").font(.footnote).foregroundStyle(.secondary) } }
                     Button { dismiss(); library.music.append(.taste) } label: { HStack { Text("Your taste"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()) }.buttonStyle(.plain)
                     NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
