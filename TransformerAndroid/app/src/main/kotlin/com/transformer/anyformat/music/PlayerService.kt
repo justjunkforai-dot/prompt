@@ -90,23 +90,20 @@ class PlayerService : MediaLibraryService() {
         val tune = Player.tune
         val likes = tune != null && MusicStore.likes(tune)
         fun button(icon: Int, name: String, command: SessionCommand, vararg slots: Int) = CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(command).setSlots(*slots).build()
-        val like = button(if (likes) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, if (likes) "Remove from liked songs" else "Like", LIKE, CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+        val like = button(if (likes) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, if (likes) "Remove from liked songs" else "Like", Order.LIKE, CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
         if (Player.isLive) return listOf(like)
         return listOf(
             like,
-            button(if (Player.isShuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF, if (Player.isShuffled) "Shuffle is on" else "Shuffle", SHUFFLE, CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW),
+            button(if (Player.isShuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF, if (Player.isShuffled) "Shuffle is on" else "Shuffle", Order.SHUFFLE, CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW),
             when (Player.repeats) {
-                Player.Repeat.off -> button(CommandButton.ICON_REPEAT_OFF, "Repeat", REPEAT, CommandButton.SLOT_OVERFLOW)
-                Player.Repeat.all -> button(CommandButton.ICON_REPEAT_ALL, "Repeats everything", REPEAT, CommandButton.SLOT_OVERFLOW)
-                Player.Repeat.one -> button(CommandButton.ICON_REPEAT_ONE, "Repeats this song", REPEAT, CommandButton.SLOT_OVERFLOW)
+                Player.Repeat.off -> button(CommandButton.ICON_REPEAT_OFF, "Repeat", Order.REPEAT, CommandButton.SLOT_OVERFLOW)
+                Player.Repeat.all -> button(CommandButton.ICON_REPEAT_ALL, "Repeats everything", Order.REPEAT, CommandButton.SLOT_OVERFLOW)
+                Player.Repeat.one -> button(CommandButton.ICON_REPEAT_ONE, "Repeats this song", Order.REPEAT, CommandButton.SLOT_OVERFLOW)
             },
         )
     }
 
     companion object {
-        private val LIKE = SessionCommand("like", Bundle.EMPTY)
-        private val SHUFFLE = SessionCommand("shuffle", Bundle.EMPTY)
-        private val REPEAT = SessionCommand("repeat", Bundle.EMPTY)
         /** Stands for the queue from last time. */
         const val GO_ON = "go on"
 
@@ -135,13 +132,13 @@ class PlayerService : MediaLibraryService() {
 
     private class Calls(private val service: PlayerService) : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(LIKE).add(SHUFFLE).add(REPEAT).build()).setMediaButtonPreferences(service.buttons()).build()
+            .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Order.LIKE).add(Order.SHUFFLE).add(Order.REPEAT).build()).setMediaButtonPreferences(service.buttons()).build()
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, extras: Bundle): ListenableFuture<SessionResult> {
             when (command.customAction) {
-                LIKE.customAction -> Player.tune?.let(MusicStore::toggleLike)
-                SHUFFLE.customAction -> Player.toggleShuffle()
-                REPEAT.customAction -> Player.nextRepeat()
+                Order.LIKE.customAction -> Player.tune?.let(MusicStore::toggleLike)
+                Order.SHUFFLE.customAction -> Player.toggleShuffle()
+                Order.REPEAT.customAction -> Player.nextRepeat()
                 else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             service.refresh()
@@ -184,6 +181,12 @@ class PlayerService : MediaLibraryService() {
             MediaSession.MediaItemsWithStartPosition(listOf(MediaItem.Builder().setMediaId(GO_ON).setMediaMetadata(Shelves.words(tune)).build()), 0, (Player.now * 1000).toLong())
         }
     }
+}
+
+private object Order {
+    val LIKE = SessionCommand("like", Bundle.EMPTY)
+    val SHUFFLE = SessionCommand("shuffle", Bundle.EMPTY)
+    val REPEAT = SessionCommand("repeat", Bundle.EMPTY)
 }
 
 /** [Player] in the shape that Media3 knows. It only shows and passes on, everything is decided there. */
