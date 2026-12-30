@@ -32,14 +32,12 @@ final class ScreenTests: XCTestCase {
 
     func testWalkthrough() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-empty"]
-        app.launch()
+        start(["-empty"], in: "Files")
         XCTAssert(app.buttons["Choose files"].waitForExistence(timeout: 20))
         snap("1-empty")
         app.terminate()
 
-        app.launchArguments = ["-samples"]
-        app.launch()
+        start(["-samples"], in: "Files")
         let word = app.buttons["Report.docx"].firstMatch
         XCTAssert(word.waitForExistence(timeout: 20))
         sleep(4)
@@ -56,6 +54,7 @@ final class ScreenTests: XCTestCase {
         app.buttons["pdf"].tap()
         XCTAssert(app.staticTexts["Report.pdf"].waitForExistence(timeout: 60), "conversion result should appear")
         snap("5-done")
+        checkBottom(["Dismiss", "Music", "Files"])
         app.buttons["Open"].tap()
         sleep(4)
         snap("6-pdf")
@@ -79,12 +78,24 @@ final class ScreenTests: XCTestCase {
         snap("9-photo-formats")
         app.buttons["png"].tap()
         XCTAssert(app.staticTexts["Photo.png"].waitForExistence(timeout: 60), "png should appear")
+
+        // Picking several files: their buttons get the bottom of the screen for themselves.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssert(app.buttons["Dismiss"].waitForExistence(timeout: 10))
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Select"].firstMatch.tap()
+        XCTAssert(app.buttons["Move"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("9b-select")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "nothing should cover the buttons")
+        checkBottom(["Convert", "Move", "Share", "Delete"])
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(app.buttons["Dismiss"].waitForExistence(timeout: 10), "the result comes back")
     }
 
     func testLookingInsideAZipAndMoving() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-samples"]
-        app.launch()
+        start(["-samples"], in: "Files")
         XCTAssert(app.buttons["Holiday.zip"].firstMatch.waitForExistence(timeout: 20))
         app.buttons["Holiday.zip"].firstMatch.tap()
         XCTAssert(app.buttons["Holiday/itinerary.txt"].waitForExistence(timeout: 20))
@@ -109,6 +120,27 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.buttons["Notes.txt"].firstMatch.waitForExistence(timeout: 10), "the file should be in the new folder")
     }
 
+    /// The app begins with music. Everything else is one tap away.
+    private func start(_ arguments: [String], in tab: String = "Music") {
+        app.launchArguments = arguments
+        app.launch()
+        let music = app.tabBars.buttons["Music"]
+        XCTAssert(music.waitForExistence(timeout: 20))
+        XCTAssert(music.isSelected, "music comes first")
+        if tab != "Music" { app.tabBars.buttons[tab].tap() }
+    }
+
+    /// Nothing at the bottom of the screen lies on top of something else.
+    private func checkBottom(_ names: [String]) {
+        let frames = names.map { app.buttons[$0].firstMatch.frame }
+        for (n, one) in frames.enumerated() {
+            XCTAssertFalse(one.isEmpty, "\(names[n]) should be there")
+            for (m, two) in frames.enumerated() where m > n { XCTAssertFalse(one.insetBy(dx: 1, dy: 1).intersects(two), "\(names[n]) and \(names[m]) overlap: \(one) \(two)") }
+        }
+        let field = app.searchFields.firstMatch
+        if field.exists, field.isHittable { for (n, one) in frames.enumerated() { XCTAssertFalse(one.intersects(field.frame), "\(names[n]) covers the search") } }
+    }
+
     private func find(_ link: String) {
         let field = app.textFields["link"]
         XCTAssert(field.waitForExistence(timeout: 10))
@@ -118,8 +150,7 @@ final class ScreenTests: XCTestCase {
 
     func testDownloadingFromLinks() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-empty"]
-        app.launch()
+        start(["-empty"], in: "Files")
         app.buttons["Download from a link"].firstMatch.tap()
         XCTAssert(app.textFields["link"].waitForExistence(timeout: 10))
         sleep(2)
@@ -181,10 +212,7 @@ extension ScreenTests {
     /// The user's own songs: works without the internet.
     func testMusic() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-samples"]
-        app.launch()
-        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
-        app.tabBars.buttons["Music"].tap()
+        start(["-samples"])
         XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
         app.buttons["Library"].firstMatch.tap()
         XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
@@ -240,9 +268,7 @@ extension ScreenTests {
     /// The real services. When one of them is down or turns this computer away, that's not the app's fault.
     func testMusicFromTheInternet() throws {
         continueAfterFailure = true
-        app.launchArguments = ["-empty"]
-        app.launch()
-        app.tabBars.buttons["Music"].tap()
+        start(["-empty"])
         guard app.staticTexts["Charts"].waitForExistence(timeout: 90) || app.buttons["See all"].firstMatch.exists else { snap("40-home"); throw XCTSkip("the front page didn't come") }
         sleep(6)
         snap("40-home")
@@ -329,10 +355,7 @@ extension ScreenTests {
     /// Everything that moves, one after the other.
     func testMotion() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-samples"]
-        app.launch()
-        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
-        app.tabBars.buttons["Music"].tap()
+        start(["-samples"])
         XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
         app.buttons["Library"].firstMatch.tap()
         XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
@@ -459,10 +482,7 @@ extension ScreenTests {
     /// Playlists from other apps: choosing them, bringing them over, and the songs being found.
     func testTransfer() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-samples", "-music-part", "library"]
-        app.launch()
-        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
-        app.tabBars.buttons["Music"].tap()
+        start(["-samples", "-music-part", "library"])
         XCTAssert(app.buttons["transfer"].waitForExistence(timeout: 20))
         app.buttons["transfer"].tap()
         XCTAssert(app.buttons["transfer-apple"].waitForExistence(timeout: 10))
@@ -496,10 +516,7 @@ extension ScreenTests {
 
     func testOffline() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-samples", "-offline-mode", "YES"]
-        app.launch()
-        XCTAssert(app.tabBars.buttons["Music"].waitForExistence(timeout: 20))
-        app.tabBars.buttons["Music"].tap()
+        start(["-samples", "-offline-mode", "YES"])
         XCTAssert(app.buttons["offline-shuffle"].waitForExistence(timeout: 20), "the user's own songs play without internet")
         sleep(1)
         snap("60-offline")
@@ -536,9 +553,7 @@ extension ScreenTests {
     /// Choosing artists, the mixes made from them, and the queue that follows.
     func testMadeForYou() throws {
         continueAfterFailure = true
-        app.launchArguments = ["-empty"]
-        app.launch()
-        app.tabBars.buttons["Music"].tap()
+        start(["-empty"])
         XCTAssert(app.buttons["choose-artists"].waitForExistence(timeout: 30))
         sleep(1)
         snap("50-make-it-yours")

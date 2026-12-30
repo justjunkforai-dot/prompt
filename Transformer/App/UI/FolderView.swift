@@ -66,6 +66,9 @@ struct FolderView: View {
         .toolbar { toolbar }
         .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
         .environment(\.editMode, $editMode)
+        .onChange(of: editMode) { mode in library.isSelecting = mode.isEditing }
+        .onDisappear { if editMode.isEditing { library.isSelecting = false } }
+        .onAppear { library.isSelecting = editMode.isEditing }
         .task(id: library.version) { reload() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in reload() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { result in
@@ -131,7 +134,8 @@ struct FolderView: View {
                 }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .searchable(text: $search, prompt: "Search")
+        // Without a place of its own, iOS 26 can put it at the bottom, right under the bars there.
+        .searchable(text: $search, placement: .navigationBarDrawer, prompt: "Search")
         .overlay { if shown.isEmpty { Text("Nothing matches “\(search)”").foregroundStyle(.secondary) } }
         .refreshable { reload() }
     }

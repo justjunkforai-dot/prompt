@@ -16,7 +16,7 @@ final class Library: ObservableObject {
 
     /// Downloads wait for the internet, not for the processor, so they get their own line.
     enum Lane: CaseIterable { case files, links, music }
-    enum Tab: Hashable { case files, music }
+    enum Tab: Hashable { case music, files }
 
     struct Job: Identifiable {
         let id: UUID
@@ -34,7 +34,10 @@ final class Library: ObservableObject {
     struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
     struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void }
 
-    @Published var tab = Tab.files
+    /// The app begins with music.
+    @Published var tab = Library.firstTab
+    /// While files are being picked, the bottom of the screen belongs to the buttons for them.
+    @Published var isSelecting = false
     @Published var path: [URL] = []
     /// Where the music tab is.
     @Published var music: [MusicRoute] = []
@@ -56,6 +59,14 @@ final class Library: ObservableObject {
     @Published var version = 0
 
     private var running: [UUID: Task<Void, Never>] = [:]
+
+    private static var firstTab: Tab {
+        #if DEBUG
+        // Tests of single parts live in a quiet app that doesn't load the music page on the side.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return .files }
+        #endif
+        return .music
+    }
 
     /// Where new files go: the folder on screen.
     var currentFolder: URL {

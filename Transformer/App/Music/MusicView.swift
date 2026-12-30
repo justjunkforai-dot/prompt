@@ -313,7 +313,7 @@ struct SongList: View {
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .searchable(text: $filter, prompt: "Find in this list")
+        .searchable(text: $filter, placement: .navigationBarDrawer, prompt: "Find in this list")
         .overlay {
             if case .files = kind, files == nil { ProgressView().controlSize(.large) } else if shown.isEmpty {
                 Text(filter.isEmpty ? emptyText : "Nothing matches “\(filter)”").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(40)

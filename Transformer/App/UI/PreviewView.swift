@@ -270,7 +270,7 @@ struct ArchivePreview: View {
             } header: { Text(entries.count == 1 ? "1 item" : "\(entries.count) items") }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .searchable(text: $search, prompt: "Search in archive")
+        .searchable(text: $search, placement: .navigationBarDrawer, prompt: "Search in archive")
         .sheet(item: $peeking) { item in
             NavigationStack {
                 PreviewView(url: item.file, peek: .init(save: isNested ? nil : { peeking = nil; library.extract(url, only: [item.path]) }, close: { peeking = nil }))

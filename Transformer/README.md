@@ -1,6 +1,6 @@
 # Transformer
 
-An iPhone app that downloads, opens, unpacks and converts files, and streams music. Everything happens on the phone: no account, no uploads, no ads.
+An iPhone app that streams music, and downloads, opens, unpacks and converts files. It opens with Music; everything else is in the Files tab. Everything happens on the phone: no account, no uploads, no ads.
 
 ## Install it on your iPhone
 
@@ -31,7 +31,7 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 
 ### Downloading from links
 
-Tap the link button and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.
+Tap the link button in the Files tab and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.
 
 - **Profiles** (Instagram, TikTok, X, Facebook, Bluesky, YouTube and others): the profile picture, or posts, reels, stories, highlights… the newest 25, 100 or everything, skipping what you already have.
 - **Sites that need an account:** open them with the globe button, sign in once, and tap Download on the page.

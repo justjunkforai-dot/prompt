@@ -76,17 +76,18 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $library.tab) {
+            MusicView()
+                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+                .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
             NavigationStack(path: $library.path) {
                 FolderView(folder: Paths.documents)
                     .navigationDestination(for: URL.self) { url in
                         if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) }
                     }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bars }
+            // These bars don't know about the stack's own buttons at the bottom and would cover them.
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !library.isSelecting { bars } }
             .tabItem { Label("Files", systemImage: "folder.fill") }.tag(Library.Tab.files)
-            MusicView()
-                .safeAreaInset(edge: .bottom, spacing: 0) { bars }
-                .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
         }
     }
 }
