@@ -33,7 +33,7 @@ pkgbuild --quiet --root "$STAGE/root" --identifier com.example.hello --version 1
 
 SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
 # A little website for the downloader to visit.
-python3 -m http.server 8765 --bind 127.0.0.1 --directory Tests/Site >/tmp/results/site.log 2>&1 &
+python3 scripts/site.py Tests/Site >/tmp/results/site.log 2>&1 &
 SITE=$!
 trap 'kill $SITE' EXIT
 

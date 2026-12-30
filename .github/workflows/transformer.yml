@@ -52,7 +52,7 @@ jobs:
   # GitHub is often short of Apple-silicon Macs and drops jobs after 15 minutes of waiting. Building the
   # app is pure cross-compiling, so an Intel Mac does it just as well: first one to finish wins.
   ipa:
-    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[screens only]')"
+    if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[screens only]') && !contains(github.event.head_commit.message, '[engine only]')"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -85,7 +85,8 @@ jobs:
 
   # The newest iOS is on the Macs called "xcode-27". iOS 26 is tested on both kinds of Macs for the reason above,
   # iOS 18 on the older Intel ones. "[iOS 27]" or "[iOS 26]" in a commit message runs only that one,
-  # "[screens only]" leaves the engine and the app file out, "[app only]" all of these tests.
+  # "[quick]" the newest iOS and iOS 26 on Intel, where there's usually a free Mac.
+  # "[screens only]" leaves the engine and the app file out, "[engine only]" the screens and the app file, "[app only]" all of these tests.
   test:
     if: "!contains(github.event.head_commit.message, '[no mac]') && !contains(github.event.head_commit.message, '[app only]')"
     runs-on: ${{ matrix.runner }}
@@ -93,8 +94,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 27]') && '["xcode-27"]' || contains(github.event.head_commit.message, '[iOS 26]') && '["macos-26", "macos-26-intel"]' || '["xcode-27", "macos-26-intel", "macos-15-intel", "macos-26"]') }}
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[screens only]') && '["screens-1", "screens-2"]' || '["engine", "screens-1", "screens-2"]') }}
+        runner: ${{ fromJSON(contains(github.event.head_commit.message, '[iOS 27]') && '["xcode-27"]' || contains(github.event.head_commit.message, '[quick]') && '["xcode-27", "macos-26-intel"]' || contains(github.event.head_commit.message, '[iOS 26]') && '["macos-26", "macos-26-intel"]' || '["xcode-27", "macos-26-intel", "macos-15-intel", "macos-26"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[screens only]') && '["screens-1", "screens-2"]' || contains(github.event.head_commit.message, '[engine only]') && '["engine"]' || '["engine", "screens-1", "screens-2"]') }}
     steps:
       - uses: actions/checkout@v4
       - id: cache

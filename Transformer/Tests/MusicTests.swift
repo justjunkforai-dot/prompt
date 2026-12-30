@@ -153,6 +153,26 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(player.engine.actionAtItemEnd, .pause)
     }
 
+    /// Skipping to a song that's still on its way, while the list behind it changes: it plays all the same.
+    func testSkippingToASongThatIsStillComing() async throws {
+        let player = Player.shared
+        let first = Tune.file(try tone("first.wav", seconds: 40)), slow = tune("slow-song.webm", "Slow"), last = Tune.file(try tone("last.wav", seconds: 40))
+        player.play([first, slow, last])
+        try await wait("the first song should play") { player.clock.time > 0.3 }
+        // By then the slow one is being got ready.
+        try await Task.sleep(nanoseconds: 3_500_000_000)
+        XCTAssertEqual(player.engine.items().count, 1, "the test needs it to be on its way still")
+        player.next()
+        XCTAssertTrue(player.isLoading)
+        player.addToQueue([Tune.file(try tone("added.wav"))])
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(player.isLoading)
+        player.crossfadeChanged()
+        try await wait("the slow song should play", 60) { player.index == 1 && !player.isLoading && player.clock.time > 0.3 }
+        XCTAssertEqual(player.queue.map(\.tune.title).last, "added")
+        XCTAssertNil(player.problem)
+    }
+
     /// Two questions wait for each other. When the second isn't wanted any more, the first still gets its answer.
     func testStoppingOneRequestLeavesTheOthersAlone() async throws {
         let first = Task { try await Music.prepare(tune("song.webm"), .original, into: Paths.temporary(), ahead: false) }
