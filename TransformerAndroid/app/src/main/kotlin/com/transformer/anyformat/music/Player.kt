@@ -1182,7 +1182,7 @@ object Player {
     fun save() { saving?.cancel(); runCatching { file.writeJson(memory()) } }
 
     /** A long queue is cut around where it plays. */
-    private fun memory(): Memory { val start = max(0, index - 50); return Memory(queue.drop(start).take(400), index - start, if (isLive) 0.0 else clock.time, repeats, isShuffled, unshuffled, flow.copy()) }
+    private fun memory(): Memory { val start = max(0, index - 50); return Memory(queue.drop(start).take(400), index - start, if (isLive) 0.0 else now, repeats, isShuffled, unshuffled, flow.copy()) }
 
     private fun bringBack(memory: Memory?) {
         // Something was started in the meantime.
