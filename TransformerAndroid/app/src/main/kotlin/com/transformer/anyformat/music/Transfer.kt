@@ -82,8 +82,8 @@ object Transfer {
     /** A name that isn't surely one song. */
     @Serializable data class Doubt(val name: Tune, /** What it could be, the likeliest first. */ @SerialName("options") val found: List<Tune> = emptyList()) { val id: String get() = name.id }
     /** What came over before. Bringing the same list again only adds what's new in it. */
-    @Serializable private data class Kept(val playlist: String? = null, val isLiked: Boolean = false, val names: Set<String> = emptySet()) { val isThere get() = isLiked || playlist?.let(MusicStore::playlist) != null }
-    @Serializable private data class Memory(
+    @Serializable internal data class Kept(val playlist: String? = null, val isLiked: Boolean = false, val names: Set<String> = emptySet()) { val isThere get() = isLiked || playlist?.let(MusicStore::playlist) != null }
+    @Serializable internal data class Memory(
         val lists: Map<String, Kept> = emptyMap(),
         /** Lists that were there to choose from but weren't wanted. */
         val refused: Set<String> = emptySet(),
@@ -356,4 +356,7 @@ object Transfer {
         MusicStore.forget(setOf(doubt.id))
         remember(memory.doubts.filter { it.id != doubt.id })
     }
+
+    /** For tests and samples. */
+    internal fun replace(new: Memory) { memory = new; save() }
 }

@@ -58,6 +58,8 @@ private fun song(seconds: Double, silence: ClosedFloatingPointRange<Double>? = n
 }
 
 /** What moves with the music really moves with the music. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = QuietApp::class)
 class PulseTest {
     @Test fun theBeatIsFoundInASong() {
         val (file, kicks) = song(40.0, 14.0..18.0)
