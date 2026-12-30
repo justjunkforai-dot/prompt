@@ -42,13 +42,3 @@ jobs:
           path: |
             TransformerAndroid/app/src/main/jniLibs
             TransformerAndroid/build/linux
-  versions:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          echo "NDK $ANDROID_NDK_HOME $ANDROID_NDK_LATEST_HOME"; ls $ANDROID_HOME/ndk $ANDROID_HOME/platforms $ANDROID_HOME/build-tools; nproc; free -g | head -2; ls -l /dev/kvm
-          v() { echo "$1 $2: $(curl -fsSL https://dl.google.com/dl/android/maven2/$(tr . / <<< $1)/$2/maven-metadata.xml | grep -oE '<version>[^<]*' | sed 's/<version>//' | tail -5 | tr '\n' ' ')"; }
-          v com.android.tools.build gradle; v androidx.compose compose-bom; v androidx.compose.material material-icons-extended; v androidx.media3 media3-exoplayer
-          v androidx.activity activity-compose; v androidx.core core-ktx; v androidx.work work-runtime; v androidx.glance glance-appwidget; v androidx.webkit webkit
-          v androidx.javascriptengine javascriptengine; v androidx.palette palette; v androidx.profileinstaller profileinstaller; v androidx.test.ext junit; v androidx.test runner
-          v androidx.test.uiautomator uiautomator; v androidx.lifecycle lifecycle-runtime-compose; v androidx.concurrent concurrent-futures; v androidx.compose.material3 material3

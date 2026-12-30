@@ -24,8 +24,9 @@ import urllib.parse
 
 import _transformer
 
-AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
-         '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')
+ANDROID = getattr(_transformer, 'platform', '') == 'android'
+AGENT = os.environ.get('TRANSFORMER_AGENT') or ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
+                                                '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')
 LIMIT = 300  # items offered from one album or playlist
 FIRST_LOOK = 60  # items listed from something endless, like a profile; the rest comes with "everything"
 # Posts here mix pictures and videos, which only gallery-dl fetches together.

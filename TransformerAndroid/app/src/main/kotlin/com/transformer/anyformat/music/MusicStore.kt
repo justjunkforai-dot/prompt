@@ -1,0 +1,216 @@
+package com.transformer.anyformat.music
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.AppError
+import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.SwiftDate
+import com.transformer.anyformat.core.json
+import com.transformer.anyformat.core.writeJson
+import com.transformer.anyformat.core.writeSafely
+import java.io.File
+import java.time.LocalDate
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+
+/** What the user keeps: likes, playlists, history, downloads. One small file, the same as on the iPhone. Only for the main thread. */
+object MusicStore {
+    @Serializable data class Playlist(val id: String = UUID.randomUUID().toString().uppercase(), val name: String, val tunes: List<Tune> = emptyList())
+
+    @Serializable data class Download(
+        val tune: Tune,
+        /** Relative to [Paths.documents]. */
+        val path: String,
+        val format: String? = null,
+        /** What was asked for: original, mp3, m4a or mp4. */
+        val kind: String? = null,
+        @Serializable(with = SwiftDate::class) val date: Long = System.currentTimeMillis(),
+    ) { val file: File get() = File(Paths.documents, path) }
+
+    @Serializable data class Contents(
+        val liked: List<Tune> = emptyList(), val playlists: List<Playlist> = emptyList(), val recent: List<Tune> = emptyList(),
+        /** Saved albums, artists, playlists and stations. */
+        val saved: List<Tune> = emptyList(),
+        val searches: List<String> = emptyList(), val plays: Map<String, Int> = emptyMap(), val downloads: Map<String, Download> = emptyMap(),
+        /** Only in backups; it has its own file. */
+        val taste: Taste? = null,
+    )
+
+    private var contents by mutableStateOf(Contents())
+    var all: Contents
+        get() = contents
+        private set(value) { contents = value; ids = null; saveSoon() }
+    private var saving: Job? = null
+    private val place get() = File(Paths.support, "music.json")
+    /** For quick answers about what's liked. */
+    private var ids: Set<String>? = null
+
+    init { read<Contents>(place)?.let { contents = it } }
+
+    /** What was saved in a file. Something that can't be read is put aside, so that nothing writes over it. */
+    inline fun <reified T> read(file: File): T? {
+        if (!file.isFile) return null
+        return try { json.decodeFromString<T>(file.readText()) } catch (_: Exception) {
+            file.renameTo(File(file.parentFile, file.nameWithoutExtension + "-unreadable-${System.currentTimeMillis() / 1000}.json"))
+            null
+        }
+    }
+
+    private fun saveSoon() {
+        if (!App.hasPhone) return
+        saving?.cancel()
+        saving = App.scope.launch { delay(400); val now = contents; withContext(Dispatchers.IO) { place.writeJson(now) } }
+    }
+    fun save() { runCatching { place.writeJson(contents) } }
+
+    // MARK: Likes and saved things
+
+    fun likes(tune: Tune): Boolean = (ids ?: all.liked.mapTo(HashSet()) { it.id }.also { ids = it }).contains(tune.id)
+    fun toggleLike(tune: Tune) {
+        val on = !likes(tune)
+        if (on) { wantAgain(listOf(tune)); all = all.copy(liked = listOf(tune) + all.liked) } else all = all.copy(liked = all.liked.filter { it.id != tune.id })
+        likeChanged?.invoke(tune, on)
+    }
+    /** Tells the queue, which picks songs by what's liked. */
+    var likeChanged: ((Tune, Boolean) -> Unit)? = null
+    fun setLiked(tunes: List<Tune>) { all = all.copy(liked = tunes) }
+
+    fun keeps(tune: Tune) = all.saved.any { it.id == tune.id }
+    fun toggleSaved(tune: Tune) { all = all.copy(saved = if (keeps(tune)) all.saved.filter { it.id != tune.id } else listOf(tune) + all.saved) }
+
+    // MARK: Playlists
+
+    fun makePlaylist(name: String, tunes: List<Tune> = emptyList()): Playlist {
+        val new = Playlist(name = name.trim().ifEmpty { "New playlist" }, tunes = tunes)
+        all = all.copy(playlists = listOf(new) + all.playlists)
+        return new
+    }
+    fun playlist(id: String) = all.playlists.firstOrNull { it.id == id }
+    fun change(id: String, edit: (Playlist) -> Playlist) { all = all.copy(playlists = all.playlists.map { if (it.id == id) edit(it) else it }) }
+    /** Returns how many were new. */
+    fun add(tunes: List<Tune>, id: String): Int {
+        var added = 0
+        wantAgain(tunes)
+        change(id) { list ->
+            val have = list.tunes.mapTo(HashSet()) { it.id }
+            val new = tunes.filter { have.add(it.id) }
+            added = new.size
+            list.copy(tunes = list.tunes + new)
+        }
+        return added
+    }
+    fun deletePlaylist(id: String) { all = all.copy(playlists = all.playlists.filter { it.id != id }) }
+
+    /** An imported name turned out to be this song. Remembered, so that it's only looked up once. */
+    fun found(tune: Tune, name: Tune) { if (name.source == "match") found(mapOf(name.id to tune)) }
+
+    // MARK: Brought along from other apps
+
+    /** Names that turned out to be these songs, by the name's id. */
+    fun found(songs: Map<String, Tune>) {
+        if (songs.isEmpty()) return
+        fun swap(tunes: List<Tune>): List<Tune> = if (tunes.none { it.id in songs }) tunes else tunes.map { songs[it.id] ?: it }.distinctBy { it.id }  // two names can stand for the same song
+        all = all.copy(liked = swap(all.liked), saved = swap(all.saved), recent = swap(all.recent), playlists = all.playlists.map { it.copy(tunes = swap(it.tunes)) })
+    }
+    /** Both go behind what's already there. */
+    fun like(tunes: List<Tune>) { val mine = all.liked.mapTo(HashSet()) { it.id }; all = all.copy(liked = all.liked + tunes.filter { it.id !in mine }) }
+    fun keep(tunes: List<Tune>) { val mine = all.saved.mapTo(HashSet()) { it.id }; all = all.copy(saved = all.saved + tunes.filter { it.id !in mine }) }
+    /** Takes names out of everything. */
+    fun forget(names: Set<String>) {
+        fun without(tunes: List<Tune>) = tunes.filter { it.id !in names }
+        all = all.copy(liked = without(all.liked), saved = without(all.saved), playlists = all.playlists.map { it.copy(tunes = without(it.tunes)) })
+    }
+    /** Everything that's only known by name so far. */
+    val names: List<Tune> get() = (all.playlists.flatMap { it.tunes } + all.liked + all.saved).filter { it.source == "match" }.distinctBy { it.id }
+
+    // MARK: History
+
+    fun played(tune: Tune) {
+        all = all.copy(recent = (listOf(tune) + all.recent.filter { it.id != tune.id }).take(300), plays = all.plays + (tune.id to (all.plays[tune.id] ?: 0) + 1))
+    }
+    val mostPlayed: List<Tune> get() {
+        val known = HashMap<String, Tune>()
+        for (tune in all.recent + all.liked + all.playlists.flatMap { it.tunes }) known.putIfAbsent(tune.id, tune)
+        return all.plays.entries.filter { it.value > 1 }.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenByDescending { it.key }).take(100).mapNotNull { known[it.key] }
+    }
+    fun forgetHistory() { all = all.copy(recent = emptyList(), plays = emptyMap()) }
+    fun searched(text: String) { all = all.copy(searches = (listOf(text) + all.searches.filter { !it.equals(text, true) }).take(20)) }
+    fun forgetSearch(text: String?) { all = all.copy(searches = if (text == null) emptyList() else all.searches - text) }
+
+    // MARK: Downloads
+
+    fun downloaded(tune: Tune, file: File, format: String?, kind: SongFormat) {
+        val path = inside(file) ?: return
+        // The better sound stays the one that's played.
+        if (kind == SongFormat.mp4 && file(tune) != null) return
+        removed -= tune.id
+        all = all.copy(downloads = all.downloads + (tune.id to Download(tune, path, format, kind.name)))
+    }
+    private fun inside(file: File): String? = file.path.takeIf { it.startsWith(Paths.documents.path + "/") }?.removePrefix(Paths.documents.path + "/")
+    private fun downloads(at: File): Map<String, Download> {
+        val path = inside(at) ?: return emptyMap()
+        return all.downloads.filterValues { it.path == path || it.path.startsWith("$path/") }
+    }
+
+    /** Songs the user deleted from the phone. Lists that are kept on it leave them out from then on. */
+    var removed: Set<String>
+        get() = Prefs.texts("removed-downloads").toSet()
+        private set(value) { Prefs.set("removed-downloads", value.sorted()) }
+    fun wantAgain(tunes: List<Tune>) { val now = removed; if (now.isNotEmpty() && tunes.any { it.id in now }) removed = now - tunes.map { it.id }.toSet() }
+
+    /** A file or a folder got another name or place in this app. */
+    fun moved(old: File, new: File) {
+        val mine = downloads(old)
+        val from = inside(old) ?: return
+        val to = inside(new) ?: return
+        if (mine.isNotEmpty()) all = all.copy(downloads = all.downloads + mine.mapValues { it.value.copy(path = to + it.value.path.drop(from.length)) })
+    }
+    /** A file or a folder was deleted in this app. */
+    fun deleted(file: File) {
+        val mine = downloads(file)
+        if (mine.isEmpty()) return
+        removed += mine.keys
+        all = all.copy(downloads = all.downloads - mine.keys)
+    }
+    /** The saved file, if the user hasn't moved or deleted it since. */
+    fun file(tune: Tune): Download? = all.downloads[tune.id]?.takeIf { it.file.isFile }
+    /** One for each file, also when a song goes by two names. The latest first. */
+    val downloads: List<Tune> get() = all.downloads.values.filter { it.file.isFile }.sortedByDescending { it.date }.distinctBy { it.path }.map { it.tune }
+    /** All the names saved songs go by. */
+    val downloadNames: Set<String> get() = all.downloads.filterValues { it.file.isFile }.keys
+    fun removeDownload(tune: Tune) {
+        val download = all.downloads[tune.id] ?: return
+        if (download.file.exists() && !download.file.delete()) throw AppError("“${download.file.name}” couldn't be deleted.")
+        deleted(download.file)
+        if (tune.id in all.downloads) all = all.copy(downloads = all.downloads - tune.id)
+    }
+
+    // MARK: Backup
+
+    fun backup(taste: Taste): File = File(Paths.fresh(), "Transformer music ${LocalDate.now()}.json").apply { writeSafely(json.encodeToString(all.copy(taste = taste)).encodeToByteArray()) }
+
+    /** Adds what's in a backup, also one from the iPhone, to what's here. Nothing gets lost. Returns the taste in it, for [ForYou]. */
+    fun restore(data: ByteArray): Taste? {
+        val old = runCatching { json.decodeFromString<Contents>(data.decodeToString()) }.getOrNull()
+        if (old == null || old.liked.isEmpty() && old.playlists.isEmpty() && old.saved.isEmpty() && old.recent.isEmpty()) throw AppError("This isn't a music backup from Transformer.")
+        fun merged(mine: List<Tune>, theirs: List<Tune>): List<Tune> { val have = mine.mapTo(HashSet()) { it.id }; return mine + theirs.filter { have.add(it.id) } }
+        val lists = all.playlists.map { mine -> old.playlists.firstOrNull { it.id == mine.id }?.let { mine.copy(tunes = merged(mine.tunes, it.tunes)) } ?: mine }
+        all = all.copy(
+            liked = merged(all.liked, old.liked), saved = merged(all.saved, old.saved), recent = merged(all.recent, old.recent),
+            plays = (all.plays.keys + old.plays.keys).associateWith { maxOf(all.plays[it] ?: 0, old.plays[it] ?: 0) }, downloads = old.downloads + all.downloads,
+            playlists = lists + old.playlists.filter { theirs -> lists.none { it.id == theirs.id } },
+        )
+        return old.taste
+    }
+
+    /** For tests and samples. */
+    fun replace(contents: Contents) { all = contents }
+}

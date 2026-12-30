@@ -3,3 +3,5 @@ build/
 .kotlin/
 local.properties
 app/src/main/jniLibs/
+own.keystore
+signing.properties

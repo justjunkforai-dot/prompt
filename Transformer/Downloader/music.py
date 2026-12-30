@@ -24,8 +24,12 @@ import grab
 from grab import Cancelled, Problem, check, host
 
 # What iPhones play straight from the internet. Anything else (Opus, mostly) is fetched first and rewrapped.
+# Android plays Opus as it comes, so there everything starts at once in its original quality.
 NATIVE = ('mp4a', 'aac', 'mp3', 'alac', 'flac', 'pcm')
 NATIVE_FILES = ('m4a', 'mp3', 'mp4', 'aac', 'flac', 'wav', 'aiff', 'aif', 'caf')
+if grab.ANDROID:
+    NATIVE = ('mp4a', 'aac', 'mp3', 'flac', 'pcm', 'opus', 'vorbis')
+    NATIVE_FILES = ('m4a', 'mp3', 'mp4', 'aac', 'flac', 'wav', 'webm', 'opus', 'ogg', 'oga', 'mka', 'mkv')
 LONGEST = 500  # songs shown from one playlist
 
 
@@ -954,7 +958,7 @@ def label(f):
 
 
 def streamable(f):
-    """Whether an iPhone can play it straight from its address."""
+    """Whether the phone can play it straight from its address."""
     protocol = f.get('protocol') or ''
     return codec_of(f) in NATIVE and (protocol in ('http', 'https') and f.get('ext') in NATIVE_FILES or protocol.startswith('m3u8'))
 
@@ -1054,7 +1058,9 @@ def convert(source, target, *options):
 def playable(path, codec=''):
     """The same sound in a wrapper iPhones understand. Opus goes into Apple's own container, bit for bit."""
     stem, ext = path.rsplit('.', 1)
-    if ext.lower() in ('mp3', 'flac', 'wav', 'aiff', 'aif', 'caf'):
+    if ext.lower() in ('mp3', 'flac', 'wav', 'aiff', 'aif', 'caf') and not (grab.ANDROID and ext.lower() in ('aiff', 'aif', 'caf')):
+        return path
+    if grab.ANDROID and codec in NATIVE and ext.lower() in NATIVE_FILES:
         return path
     # Fragmented files, as YouTube sends them, make iPhones show twice the length; rewrapping cures that.
     tries = [(stem + '-1.caf', ['-c:a', 'copy'])] if codec == 'opus' else [(stem + '-1.m4a', ['-c:a', 'copy', '-movflags', '+faststart'])]
@@ -1070,7 +1076,7 @@ def local(arg):
     """Makes one of the user's own files playable. arg: path, folder, codec"""
     os.makedirs(arg['folder'], exist_ok=True)
     stem = os.path.join(arg['folder'], 'local')
-    if arg.get('codec') == 'opus' and convert(arg['path'], stem + '.caf', '-c:a', 'copy'):
+    if arg.get('codec') == 'opus' and not grab.ANDROID and convert(arg['path'], stem + '.caf', '-c:a', 'copy'):
         return {'file': stem + '.caf'}
     if convert(arg['path'], stem + '.flac', '-c:a', 'flac'):
         return {'file': stem + '.flac'}

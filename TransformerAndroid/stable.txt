@@ -1,0 +1,5 @@
+// Classes Compose may treat as unchanging, so that lists don't draw rows again for nothing.
+java.io.File
+kotlin.collections.List
+kotlin.collections.Set
+kotlin.collections.Map

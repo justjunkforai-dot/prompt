@@ -116,6 +116,8 @@ build_libarchive() {
 build_sevenzip() {
   fetch sevenzip https://github.com/ip7z/7zip/archive/refs/tags/24.09.tar.gz e4757b307925227724a2044651193664ba3d04e9ac13b8e631f1667896014bbf
   python3 "$ROOT/scripts/patch-7zip.py" "$SRC/sevenzip"
+  # Android has the name of this clock from version 9, but the clock itself only from 10.
+  case $PLATFORM in android-*) sed -i 's/^#if defined(TIME_UTC)$/#if 0/' "$SRC/sevenzip/CPP/Windows/TimeUtils.cpp" ;; esac
   cd "$SRC/sevenzip/CPP/7zip/Bundles/Alone2"
   mkdir -p "$SRC/sevenzip/objects"
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
@@ -200,7 +202,7 @@ build_quickjs() {
 build_ffmpeg() {
   fetch ffmpeg https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.1.tar.gz f117507dc501f2a6c11f9241d8d0c3213846cfad91764361af37befd6b6c523d
   python3 "$ROOT/scripts/patch-fftools.py" "$SRC/ffmpeg"
-  case $PLATFORM in iphone*) ;; *) FF+=(--enable-gpl --enable-libx264 --enable-libdav1d) ;; esac
+  case $PLATFORM in iphone*) ;; *) FF+=(--enable-gpl --disable-postproc --enable-libx264 --enable-libdav1d) ;; esac
   cd "$SRC/ffmpeg"
   ./configure --prefix="$PREFIX" --cc="$CC" --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" "${FF[@]}" \
     --extra-cflags="$FLAGS -I$PREFIX/include" --extra-ldflags="$FLAGS -L$PREFIX/lib" \
@@ -222,7 +224,7 @@ build_ffmpeg() {
 
 FFMPEG=ffmpeg-7.1.1
 case $PLATFORM in iphone*) ;; *)
-  FFMPEG=ffmpeg-7.1.1-x264
+  FFMPEG=ffmpeg-7.1.1-x264-2
   package bzip2-1.0.8 build_bzip2
   package x264-31e19f9 build_x264
   package dav1d-1.6.0 build_dav1d
