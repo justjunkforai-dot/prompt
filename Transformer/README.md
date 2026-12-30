@@ -12,6 +12,8 @@ You need the `Transformer.ipa` file and a computer (Windows or Mac) once.
 4. On the iPhone: **Settings → General → VPN & Device Management**, tap your Apple ID, **Trust**.
 5. **Settings → Privacy & Security → Developer Mode**: turn it on and restart when asked.
 
+The widgets are a small second app inside the first, so they take one more of the ten App IDs a free Apple ID gets per week. In Sideloadly leave *Remove app extensions* off. If the installation stops because of them, use **Transformer-without-widgets** from the same page.
+
 With a free Apple ID, Apple makes the app expire after **7 days**. Your files stay; repeat step 3, or let Sideloadly refresh it automatically over Wi-Fi. A paid Apple Developer account ($99 a year) makes that a year.
 
 Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install xcodegen`), open `Transformer.xcodeproj`, choose your team and press Run.
@@ -61,6 +63,7 @@ The Music tab finds songs, artists, albums, playlists and videos on YouTube Musi
   - *Spotify:* paste links to public playlists (a link shows only the first 100 songs), or take everything at once with a file: the ZIP Spotify sends when you ask for your account data, or the one a tool like Exportify saves. Spotify's own ZIP also brings liked songs, albums, artists and your listening history, which your mixes then start from.
   - *Everything else:* links from YouTube Music, SoundCloud and Deezer; CSV, JSON, text, M3U, PLS, XSPF and iTunes library files; or a pasted list of "Artist - Title".
   - Only names come over. Each song is found again on YouTube Music while you can already use the app, and those that could be several songs are collected under *need a look*. Bringing the same playlist again adds only what's new in it.
+- **Widgets** (iOS 18 and newer). For the Home Screen: *Now playing* with buttons that work in place, *Made for you* (a tap plays the mix and the app stays closed), *Just Out*, and *Quick buttons* you choose yourself. For the Lock Screen: the song, a play button with the song's progress around it, and a quick button. For Control Center and the Action button: play and pause, next song, my mix, liked songs, search, paste a link, and Music Haptics. Music settings → *Widgets* shows them all with your own music and tells where to add them.
 - **When songs stop playing:** Music settings → *Update the music engine*. If YouTube asks whether you're human, sign in there as well.
 
 ### What it can't do
@@ -71,5 +74,7 @@ The Music tab finds songs, artists, albums, playlists and videos on YouTube Musi
 - `svg` output wraps the picture; it doesn't trace it into shapes.
 
 ## How it's built
+
+The widgets (`Widgets/`, with what they share with the app in `Shared/`) only draw what the app wrote down for them. It gets to them through an App Group, whose name is read from the provisioning profile because installing tools change it. Without one, the app hands it over itself, encrypted, on a port only this phone can reach (`Shared/Board.swift`).
 
 SwiftUI on top of three engines compiled into the app: FFmpeg 7.1 (media), libarchive and 7-Zip (archives). The downloader (`Downloader/grab.py`) and the music finder (`Downloader/music.py`, with ytmusicapi) run on a built-in Python 3.13 with yt-dlp and gallery-dl. `scripts/build-deps.sh` builds them, `.github/workflows/transformer.yml` tests the app on a simulator and packages the `.ipa`.
