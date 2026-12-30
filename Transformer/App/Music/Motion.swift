@@ -27,6 +27,11 @@ enum Feel {
 
 // MARK: Symbols that move
 
+extension View {
+    /// When a symbol becomes another one, it's redrawn stroke by stroke.
+    @ViewBuilder func redraws() -> some View { if #available(iOS 17.0, *) { contentTransition(.symbolEffect(.replace)) } else { self } }
+}
+
 /// Play and pause, turning into each other.
 struct PlayGlyph: View {
     let isPlaying: Bool

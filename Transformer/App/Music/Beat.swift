@@ -66,7 +66,7 @@ final class Beat: ObservableObject {
     private var anchor: (moment: Double, time: Double, rate: Double)?
     /// The second at which the running animations were made.
     private var made = 0.0
-    private var file: String?
+    private(set) var file: String?
     private var known: [(file: String, pulse: Pulse?)] = []
     private var studies: [String: Task<Pulse?, Never>] = [:]
     private var again: Task<Void, Never>?
@@ -96,6 +96,11 @@ final class Beat: ObservableObject {
         guard let anchor, let pulse else { return nil }
         let time = expected(anchor)
         return time < Double(pulse.level.count - 1) / Pulse.rate ? max(0, time) : nil
+    }
+    /// The same, and how fast it goes on, for what keeps time by itself.
+    var pace: (time: Double, rate: Double)? {
+        guard let position, let anchor else { return nil }
+        return (position, anchor.rate)
     }
     private func expected(_ anchor: (moment: Double, time: Double, rate: Double)) -> Double { anchor.time + (CACurrentMediaTime() - anchor.moment) * anchor.rate }
 

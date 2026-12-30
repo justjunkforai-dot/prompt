@@ -578,6 +578,7 @@ final class Player: NSObject, ObservableObject {
         tellSystem()
         saveSoon()
         planIfNeeded()
+        MusicHaptics.shared.prepare()
         // The song that plays gets the connection to itself first.
         Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if new === item { lookAhead() } }
     }
@@ -1020,7 +1021,7 @@ final class Player: NSObject, ObservableObject {
 
     func nextRepeat() { repeats = repeats == .off ? .all : repeats == .all ? .one : .off }
 
-    private func tellSystem() {
+    func tellSystem() {
         guard let tune else { return }
         let center = MPNowPlayingInfoCenter.default()
         var info: [String: Any] = [
@@ -1035,6 +1036,7 @@ final class Player: NSObject, ObservableObject {
             MPNowPlayingInfoPropertyPlaybackQueueCount: queue.count,
         ]
         if clock.length > 0 { info[MPMediaItemPropertyPlaybackDuration] = clock.length }
+        if #available(iOS 18.0, *), let code = MusicHaptics.shared.code(of: tune) { info[MPNowPlayingInfoPropertyInternationalStandardRecordingCode] = code }
         if let artwork, artwork.id == tune.id { info[MPMediaItemPropertyArtwork] = artwork.art } else { fetchArtwork(tune) }
         center.nowPlayingInfo = info
         let remote = MPRemoteCommandCenter.shared()

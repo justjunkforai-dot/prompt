@@ -415,6 +415,12 @@ extension ScreenTests {
         snap("76-queue")
         app.buttons["now-queue"].tap()
         sleep(1)
+        // Music to feel: the button sends out rings with the bass.
+        step("haptics")
+        app.buttons["now-haptics"].tap()
+        sleep(2)
+        XCTAssert(app.buttons["now-haptics"].isSelected)
+        snap("76b-haptics")
         // Pulled down slowly, held, and let go.
         step("pull down")
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
@@ -488,6 +494,13 @@ extension ScreenTests {
         XCTAssert(app.switches["offline-mode"].firstMatch.waitForExistence(timeout: 10))
         sleep(1)
         snap("61-music-settings")
+        let haptics = app.switches["haptics-switch"].firstMatch
+        for _ in 0..<6 where !(haptics.exists && haptics.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssert(haptics.exists)
+        haptics.switches.firstMatch.tap()
+        XCTAssert(app.sliders["haptics-strength"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("62-haptics-settings")
     }
 
     /// Choosing artists, the mixes made from them, and the queue that follows.

@@ -122,6 +122,7 @@ struct NowPlayingFace: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var card = CardState.shared
     @AppStorage("vinyl") private var vinyl = false
+    @ObservedObject private var haptics = MusicHaptics.shared
     /// Goes up with every touch, so that the controls stay a while.
     @State private var touches = 0
 
@@ -245,6 +246,12 @@ struct NowPlayingFace: View {
                     round("play.rectangle", on: player.showsVideo, "Video") { withAnimation(Motion.swap) { card.side = .cover }; player.setVideo(!player.showsVideo) }
                     Spacer()
                 }
+                if MusicHaptics.isOffered {
+                    round(haptics.isOn ? MusicHaptics.symbol : MusicHaptics.symbolOff, on: haptics.isOn, "Haptics") { feel() }
+                        .background { Thump(isOn: haptics.isOn).frame(width: 40, height: 40) }
+                        .accessibilityLabel("Music Haptics")
+                    Spacer()
+                }
                 AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("Speakers and headphones")
                 Spacer()
                 if player.sleep != nil {
@@ -257,13 +264,20 @@ struct NowPlayingFace: View {
         }
     }
 
+    private func feel() {
+        haptics.isOn.toggle()
+        guard haptics.isOn else { return player.say("Music Haptics is off") }
+        Feel.success()
+        player.say(tune.isLive || player.showsVideo ? "Music Haptics is on. It works with songs, not with this." : "Music Haptics is on. Hold your iPhone and feel it.")
+    }
+
     private func side(_ symbol: String, _ side: CardState.Side, _ name: String) -> some View {
         round(symbol, on: card.side == side, name) { withAnimation(Motion.swap) { quiet = false; card.side = card.side == side ? .cover : side } }
     }
 
     private func round(_ symbol: String, on: Bool, _ name: String, _ action: @escaping () -> Void) -> some View {
         Button { touches += 1; Feel.tap(); action() } label: {
-            Image(systemName: symbol).font(.title3.weight(on ? .semibold : .regular)).foregroundStyle(on ? .black : .white.opacity(0.72))
+            Image(systemName: symbol).redraws().font(.title3.weight(on ? .semibold : .regular)).foregroundStyle(on ? .black : .white.opacity(0.72))
                 .frame(width: 40, height: 40)
                 .background { Circle().fill(.white.opacity(0.9)).scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0) }
                 .animation(Motion.touch, value: on)
@@ -276,6 +290,9 @@ struct NowPlayingFace: View {
         TuneMenu(tune: tune)
         Divider()
         Button { withAnimation(Motion.swap) { quiet = false; card.side = .cover }; vinyl.toggle(); Feel.land() } label: { Label(vinyl ? "Show the cover" : "Turn it into a record", systemImage: vinyl ? "photo" : "record.circle") }
+        if MusicHaptics.isOffered, haptics.isOn {
+            Menu { Picker("Music Haptics", selection: $haptics.part) { ForEach(Feeling.Part.allCases) { Text($0.name).tag($0) } } } label: { Label("Music Haptics", systemImage: MusicHaptics.symbol) }
+        }
         Menu { SleepMenu() } label: { Label("Sleep timer", systemImage: "moon.zzz") }
         Button { equalizer = true } label: { Label("Equalizer", systemImage: "slider.vertical.3") }
         Menu {

@@ -39,6 +39,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [com.transformer.anyformat.fresh]
         # Animations at 120 frames a second on iPhones that can show them.
         CADisableMinimumFrameDurationOnPhone: true
+        # iOS may play its own Music Haptics to songs from here.
+        MusicHapticsSupported: true
         # The downloader follows links to any site, including old ones without encryption.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
         CFBundleURLTypes: [{ CFBundleURLName: link, CFBundleURLSchemes: [transformer] }]

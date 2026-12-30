@@ -68,10 +68,17 @@ struct NextSongIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult { Player.shared.next(); return .result() }
 }
 
+struct HapticsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Music Haptics on or off"
+    static var description = IntentDescription("Switches the taps that go with the music in Transformer.")
+    @MainActor func perform() async throws -> some IntentResult { MusicHaptics.shared.isOn.toggle(); return .result() }
+}
+
 struct TransformerShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: PlayMusicIntent(), phrases: ["Play \(\.$choice) in \(.applicationName)", "Play music in \(.applicationName)"], shortTitle: "Play my music", systemImageName: "play.fill")
         AppShortcut(intent: PlaySongIntent(), phrases: ["Play a song in \(.applicationName)", "Find a song in \(.applicationName)"], shortTitle: "Play a song", systemImageName: "magnifyingglass")
         AppShortcut(intent: NextSongIntent(), phrases: ["Next song in \(.applicationName)", "Skip in \(.applicationName)"], shortTitle: "Next song", systemImageName: "forward.fill")
+        AppShortcut(intent: HapticsIntent(), phrases: ["Music haptics in \(.applicationName)", "Feel the music in \(.applicationName)"], shortTitle: "Music Haptics", systemImageName: "hand.tap")
     }
 }

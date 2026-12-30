@@ -15,6 +15,44 @@ enum Samples {
         return data
     }
 
+    /// Drums, a bass and a chord, in verses and choruses, so that there's something that moves and can be felt.
+    static func song(bars count: Int, pitch: Double) -> Data {
+        let rate = 22050.0, long = Int(rate * 2), seconds = Double(count) * 2
+        var noise: UInt32 = 5
+        /// One bar of two seconds, which is repeated.
+        func bar(kick: Double, clap: Double, hat: Double, chord: Double) -> Data {
+            var data = Data(capacity: long * 2)
+            for n in 0..<long {
+                let t = Double(n) / rate, beat = t.truncatingRemainder(dividingBy: 0.5), half = t.truncatingRemainder(dividingBy: 0.25), back = (t + 0.5).truncatingRemainder(dividingBy: 1)
+                noise = noise &* 1_664_525 &+ 1_013_904_223
+                let hiss = Double(noise >> 16) / 32768 - 1
+                var value = kick * sin(2 * .pi * (52 * beat + 2.2 * (1 - exp(-beat * 30)))) * exp(-beat * 9)
+                value += clap * hiss * exp(-back * 22) + hat * hiss * exp(-half * 70)
+                let swell = 0.7 + 0.3 * sin(t * .pi)
+                value += chord * swell * (sin(2 * .pi * pitch * t) + 0.7 * sin(2 * .pi * pitch * 1.25 * t) + 0.6 * sin(2 * .pi * pitch * 1.5 * t))
+                let small = Int16(max(-1, min(1, value)) * 30000)
+                withUnsafeBytes(of: small.littleEndian) { data.append(contentsOf: $0) }
+            }
+            return data
+        }
+        let quiet = bar(kick: 0, clap: 0, hat: 0.03, chord: 0.07), verse = bar(kick: 0.42, clap: 0, hat: 0.07, chord: 0.06), more = bar(kick: 0.5, clap: 0.16, hat: 0.1, chord: 0.09), chorus = bar(kick: 0.62, clap: 0.26, hat: 0.13, chord: 0.12)
+        // The head of a plain note that's just as long, up to where the sound starts.
+        var data = tone(seconds: 0, pitch: pitch)
+        let size = Int(seconds * rate) * 2
+        for (place, value) in [(4, UInt32(36 + size)), (40, UInt32(size))] { withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(place..<(place + 4), with: $0) } }
+        for n in 0..<count {
+            switch n % 25 {
+            case 0..<2: data += quiet
+            case 2..<9: data += verse
+            case 9..<12: data += more
+            case 12..<20: data += chorus
+            case 20..<22: data += quiet
+            default: data += more
+            }
+        }
+        return data
+    }
+
     /// Words for a song that doesn't exist, with a break in the middle.
     private static var lyrics: Lyrics {
         let lines: [(Double, String)] = [(5.5, "Lights are coming home tonight"), (8.5, "Over water, soft and slow"), (11.5, "Every window holds a fire"), (14.5, "Every fire wants to know"), (17.5, ""),
@@ -91,7 +129,7 @@ enum Samples {
         Equalizer.shared.sings = false
         UserDefaults.standard.set(true, forKey: "cover-hint")
         FrameLog.shared.begin()
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
         guard arguments.contains("-samples") else { return }
@@ -109,7 +147,7 @@ enum Samples {
         try? fm.createDirectory(at: home.appendingPathComponent("Songs"), withIntermediateDirectories: true)
         for (n, song) in [("Morning Light", 262.0, "Paper Boats"), ("Harbour", 330, "Mila Storm"), ("Night Train", 392, "The Long Way Home and Other Travellers")].enumerated() {
             let file = home.appendingPathComponent("Songs/\(song.0).wav"), art = support.appendingPathComponent("sample-cover-\(n).png")
-            try? tone(seconds: 200, pitch: song.1).write(to: file)
+            try? Self.song(bars: 100, pitch: song.1).write(to: file)
             try? cover(n).pngData()?.write(to: art)
             var tune = Tune.file(file)
             (tune.artist, tune.album, tune.art, tune.duration) = (song.2, "First Songs", art.absoluteString, 200)

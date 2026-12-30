@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import XCTest
 @testable import Transformer
 
@@ -183,5 +184,121 @@ final class BeatTests: XCTestCase {
         player.close()
         XCTAssertNil(beat.pulse)
         print("CHECKED music beat with the player: \(Int(off * 1000)) ms off, \(Int(after * 1000)) ms after a jump")
+    }
+
+    // MARK: Music to feel
+
+    func testMusicHapticsKnowTheDrums() throws {
+        let made = try song("feel.wav", seconds: 40, silence: 14..<18)
+        let pulse = try XCTUnwrap(Pulse.read(made.url.path)), all = pulse.level.count
+        for part in Feeling.Part.allCases {
+            var thuds: [Double] = [], hits = 0
+            // In pieces, like while it plays: nothing may be lost or doubled in between.
+            for start in stride(from: 0, to: all, by: 173) {
+                let feeling = Feeling(pulse, start..<min(all, start + 173), part)
+                guard feeling.length > 0 else { continue }
+                hits += feeling.hits.count
+                thuds += feeling.hits.filter { $0.sharpness < 0.3 && $0.strength > 0.4 }.map { Double(start) / Pulse.rate + $0.time }
+                XCTAssert(feeling.hits.allSatisfy { $0.strength > 0 && $0.strength <= 1 && $0.sharpness >= 0 && $0.sharpness <= 1 && $0.time >= 0 && $0.time < feeling.length })
+                XCTAssert(feeling.hum.allSatisfy { $0 >= 0 && $0 <= 1 }, "\(feeling.hum)")
+                XCTAssertEqual(feeling.hum.count, feeling.edge.count)
+                XCTAssertGreaterThan(Double(feeling.hum.count) * Feeling.step, feeling.length - Feeling.step)
+                XCTAssertLessThanOrEqual(try feeling.patterns(strength: 0.8, rate: 1.5).count, 2)
+            }
+            XCTAssertGreaterThan(hits, 20, part.rawValue)
+            guard part == .beat else { continue }
+            let found = made.kicks.filter { kick in thuds.contains { abs($0 - kick) < 0.045 } }.count
+            XCTAssertGreaterThanOrEqual(found, made.kicks.count - 3, "drums that can be felt")
+            XCTAssertLessThanOrEqual(thuds.count, made.kicks.count + 3, "and nothing where there's no drum")
+            print("CHECKED music haptics: \(found) of \(made.kicks.count) drums felt, \(thuds.count) thuds, \(hits) taps")
+        }
+        let silence = Feeling(pulse, Int(14.4 * Pulse.rate)..<Int(17.8 * Pulse.rate), .whole)
+        XCTAssertEqual(silence.hits, [])
+        XCTAssertLessThan(silence.hum.max() ?? 1, 0.02)
+        for part in Feeling.Part.allCases { XCTAssertGreaterThan(Feeling(Feeling.demo, 0..<Feeling.demo.level.count, part).hits.count, 3) }
+        XCTAssertEqual(Feeling(pulse, all..<(all + 50), .whole).length, 0)
+        XCTAssertEqual(Feeling(Pulse(bands: [], level: []), 0..<50, .whole).hits, [])
+    }
+
+    func testMusicHapticsFollowThePlayer() async throws {
+        let player = Player.shared, haptics = MusicHaptics.shared
+        player.close()
+        UserDefaults.standard.set(false, forKey: "autoplay")
+        var orders: [MusicHaptics.Order] = []
+        haptics.listener = { orders.append($0) }
+        (haptics.isOn, haptics.part, haptics.shift) = (true, .beat, 0)
+        defer { haptics.listener = nil; haptics.isOn = false; haptics.part = .whole; player.close(); player.speed = 1 }
+        let made = try song("follow.wav", seconds: 60), tune = Tune.file(made.url)
+        XCTAssertFalse(haptics.isFelt)
+        player.play([tune])
+        try await wait("it should be felt") { haptics.isFelt && !orders.isEmpty && player.clock.time > 1.5 }
+
+        /// How far taps are from the drums that are heard at that moment.
+        func error() -> Double {
+            guard let order = orders.last, player.engine.timeControlStatus == .playing else { return 9 }
+            let now = CACurrentMediaTime(), time = player.engine.currentTime().seconds, rate = Double(player.engine.rate)
+            let taps = Feeling(order.pulse, order.range, order.part).hits.filter { $0.sharpness < 0.3 && $0.strength > 0.4 }
+            guard taps.count > 3, order.rate == rate else { return 9 }
+            let all = taps.map { tap in
+                let heard = time + (order.moment + tap.time / order.rate - now) * rate
+                return made.kicks.map { abs($0 - heard) }.min() ?? 9
+            }
+            return all.reduce(0, +) / Double(all.count)
+        }
+        func inTime(_ what: String) async throws -> Double {
+            var best = 9.0
+            for _ in 0..<25 {
+                best = min(best, error())
+                if best < 0.04 { break }
+                try await Task.sleep(nanoseconds: 300_000_000)
+            }
+            XCTAssertLessThan(best, 0.08, what)
+            return best
+        }
+        let first = try await inTime("felt when it's heard")
+        // One stretch follows the other without a gap.
+        let wave = orders.last?.wave ?? 0, early = orders.filter { $0.wave == wave }.count
+        try await wait("more should follow", 30) { orders.last?.wave != wave || orders.filter { $0.wave == wave }.count > early }
+        let row = orders.filter { $0.wave == wave }
+        for (one, two) in zip(row, row.dropFirst()) { XCTAssertEqual(one.range.upperBound, two.range.lowerBound) }
+
+        orders = []
+        player.seek(to: 31.3)
+        try await wait("a jump starts anew") { !orders.isEmpty && player.clock.time > 31.3 }
+        let jump = try await inTime("also after a jump")
+        XCTAssertGreaterThan(orders.last?.range.lowerBound ?? 0, Int(31 * Pulse.rate))
+        orders = []
+        player.speed = 1.5
+        try await wait("faster") { orders.last?.rate == 1.5 }
+        let fast = try await inTime("also when it's faster")
+        player.speed = 1
+
+        player.pause()
+        try await wait("nothing is felt when nothing is heard", 5) { !haptics.isFelt }
+        player.resume()
+        try await wait("on it goes", 15) { haptics.isFelt }
+        // On the lock screen the system takes over, by the number of the recording. Never both.
+        XCTAssertNil(haptics.code(of: tune))
+        haptics.pretend("USUG11904206", for: tune, isAway: true)
+        XCTAssertFalse(haptics.isFelt)
+        XCTAssertEqual(haptics.code(of: tune), "USUG11904206")
+        player.tellSystem()
+        if #available(iOS 18.0, *) { XCTAssertEqual(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyInternationalStandardRecordingCode] as? String, "USUG11904206") }
+        haptics.pretend("USUG11904206", for: tune, isAway: false)
+        XCTAssertTrue(haptics.isFelt)
+        XCTAssertNil(haptics.code(of: tune))
+        haptics.isOn = false
+        XCTAssertFalse(haptics.isFelt)
+        XCTAssertNil(haptics.code(of: tune))
+        print("CHECKED music haptics with the player: \(Int(first * 1000)) ms off, \(Int(jump * 1000)) after a jump, \(Int(fast * 1000)) at one and a half times the speed")
+    }
+
+    func testRecordingsHaveNumbers() async throws {
+        let tune = Tune(kind: "song", source: "match", key: "blinding lights", title: "Blinding Lights", artist: "The Weeknd")
+        guard let code = await Recording.code(of: tune, 200) else { throw XCTSkip("the site didn't answer") }
+        print("CHECKED music recording: \(code)")
+        XCTAssertNotNil(code.range(of: "^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$", options: .regularExpression), code)
+        let wrong = await Recording.code(of: tune, 911)
+        XCTAssertNil(wrong, "a version that's much longer is another recording")
     }
 }
