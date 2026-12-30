@@ -29,7 +29,7 @@ struct BrowserView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             if model.isLoading { ProgressView(value: model.progress).progressViewStyle(.linear) }
-            WebPage(web: model.web).ignoresSafeArea(edges: .bottom)
+            WebPage(web: model.web)
                 .overlay {
                     if let problem = model.problem {
                         VStack(spacing: 14) {

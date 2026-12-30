@@ -50,7 +50,7 @@ final class Fresh: ObservableObject {
     private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("fresh.json")
 
     private init() {
-        if let data = try? Data(contentsOf: Self.file), let found = try? JSONDecoder().decode(Memory.self, from: data) { memory = found }
+        if let found = MusicStore.read(Memory.self, Self.file) { memory = found }
     }
     private func save() { try? JSONEncoder().encode(memory).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
 

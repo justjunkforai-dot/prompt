@@ -108,7 +108,7 @@ enum Archive {
         }) ?? false
     }
 
-    static func list(_ url: URL) throws -> [Entry] {
+    static func list(_ url: URL, password: String? = nil) throws -> [Entry] {
         do {
             var out: [Entry] = []
             try forEach(url) { _, e, path in
@@ -116,7 +116,7 @@ enum Archive {
                                  isFolder: UInt32(archive_entry_filetype(e)) == directory, isEncrypted: archive_entry_is_encrypted(e) != 0))
             }
             return out
-        } catch { return try list7z(url) }
+        } catch { return try list7z(url, password) }
     }
 
     /// Path components that are safe to create below the destination: no "..", no absolute paths.
@@ -151,12 +151,17 @@ enum Archive {
     @discardableResult
     static func extract(_ url: URL, to folder: URL, password: String? = nil, only: Set<String>? = nil,
                         progress: @escaping (Double) -> Void = { _ in }) async throws -> Damage? {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if password == nil {
+            let before = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
             do { try extractStreaming(url, to: folder, only: only, progress: progress); return nil }
             catch is CancellationError { throw CancellationError() }
             catch AppError.outOfSpace { throw AppError.outOfSpace }
-            catch {}
+            catch {
+                // 7-Zip starts from the beginning, so what's here already would come twice.
+                for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where !before.contains(name) { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
+            }
         }
         return try await extract7z(url, to: folder, password: password, only: only)
     }
@@ -175,7 +180,7 @@ enum Archive {
             if let only, !only.contains(path) { return }
             let parts = safeComponents(path)
             guard !parts.isEmpty, parts[0] != "__MACOSX", parts.last != ".DS_Store" else { return }
-            let target = parts.reduce(folder) { $0.appendingPathComponent($1) }
+            var target = parts.reduce(folder) { $0.appendingPathComponent($1) }
             if UInt32(archive_entry_filetype(e)) == directory {
                 try fm.createDirectory(at: target, withIntermediateDirectories: true)
                 return
@@ -188,6 +193,8 @@ enum Archive {
             }
             // Symbolic links and devices are skipped: they could point outside the folder.
             guard UInt32(archive_entry_filetype(e)) == regular else { return }
+            // An archive can hold two files of the same name. Both are worth something.
+            if fm.fileExists(atPath: target.path) { target = Paths.unique(target.lastPathComponent, in: target.deletingLastPathComponent()) }
             guard fm.createFile(atPath: target.path, contents: nil) else { throw AppError.message("Couldn't create “\(parts.last!)”.") }
             let out = try FileHandle(forWritingTo: target)
             defer { try? out.close() }
@@ -241,12 +248,12 @@ enum Archive {
         return .message("This archive didn't work: \(reason ?? "it may be damaged").")
     }
 
-    private static func list7z(_ url: URL) throws -> [Entry] {
+    private static func list7z(_ url: URL, _ password: String?) throws -> [Entry] {
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
         // -bsp0: progress text would otherwise run into the first entry.
-        let status = Engine.runBlocking(["7zz", "l", "-slt", "-ba", "-bd", "-bsp0", "-p", "--", url.path]) { af_7z_run($0, $1, logFile.path) }
+        let status = Engine.runBlocking(["7zz", "l", "-slt", "-ba", "-bd", "-bsp0", "-p" + (password ?? ""), "--", url.path]) { af_7z_run($0, $1, logFile.path) }
         let output = log(logFile)
-        guard status <= 1 else { throw reason(output, password: nil) }
+        guard status <= 1 else { throw reason(output, password: password) }
         var out: [Entry] = []
         for block in output.components(separatedBy: "\n\n") {
             var fields: [Substring: Substring] = [:]
@@ -267,7 +274,7 @@ enum Archive {
     private static func extract7z(_ url: URL, to folder: URL, password: String?, only: Set<String>?) async throws -> Damage? {
         try requireFreeSpace()
         let logFile = try Paths.temporary().appendingPathComponent("log.txt")
-        var arguments = ["7zz", "x", "-y", "-aoa", "-bd", "-bsp0", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
+        var arguments = ["7zz", "x", "-y", "-aou", "-bd", "-bsp0", "-spd", "-p" + (password ?? ""), "-o" + folder.path, "--", url.path]
         if let only { arguments += only.sorted() }
         let full = Flag()
         let status = try await Engine.run(arguments, start: { af_7z_run($0, $1, logFile.path) }, cancel: af_7z_cancel) {

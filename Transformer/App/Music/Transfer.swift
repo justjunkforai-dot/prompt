@@ -92,7 +92,7 @@ final class Transfer: ObservableObject {
     private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("transfer.json")
 
     private init() {
-        if let data = try? Data(contentsOf: Self.file), let found = try? JSONDecoder().decode(Memory.self, from: data) { memory = found }
+        if let found = MusicStore.read(Memory.self, Self.file) { memory = found }
     }
     private func save() { try? JSONEncoder().encode(memory).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
 
@@ -204,9 +204,11 @@ final class Transfer: ObservableObject {
         }
         for list in haul.lists { if chosen.contains(list.id) { next.refused.remove(list.id) } else { next.refused.insert(list.id) } }
         next.synced = Date()
-        memory = next
         if albums { store.keep(haul.albums) }
         if artists { store.keep(haul.artists) }
+        // The songs are written down before the note that they're here. The other way round, a bad moment would lose them.
+        store.save()
+        memory = next
         if history, !haul.listens.isEmpty {
             var taste = Taste()
             taste.listens = haul.listens
@@ -262,6 +264,7 @@ final class Transfer: ObservableObject {
         var next = memory, songs = 0
         for list in lists { songs += take(list, &next) }
         next.synced = Date()
+        store.save()
         memory = next
         guard songs > 0 else { return }
         Player.shared.say(songs == 1 ? "1 new song from your other app" : "\(songs) new songs from your other apps")

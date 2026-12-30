@@ -739,7 +739,9 @@ def key_of(url, info, extractor):
 
 def fetch_all(source, how, arg):
     """Saves a whole section straight into its folder, so stopping halfway keeps what's there."""
-    folder, count, only_new = arg['folder'], arg.get('count') or 0, arg.get('onlyNew', True)
+    folder, count = arg['folder'], arg.get('count') or 0
+    # Whoever threw the whole folder away and asks again wants everything back.
+    only_new = arg.get('onlyNew', True) and os.path.isdir(folder) and bool(os.listdir(folder))
     os.makedirs(folder, exist_ok=True)
     history, meter = History(), Meter(0, 1)
     tally = {'saved': 0, 'skipped': 0, 'failed': 0, 'reason': ''}

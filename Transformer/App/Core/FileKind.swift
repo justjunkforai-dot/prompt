@@ -154,6 +154,19 @@ enum Paths {
         return url
     }
 
+    /// Whether iOS put a file here because another app sent it. Folders of that name elsewhere belong to others.
+    static func isInOurInbox(_ url: URL) -> Bool { contains(url, in: documents.appendingPathComponent("Inbox")) }
+    static func isOurs(_ url: URL) -> Bool { contains(url, in: documents) }
+    private static func contains(_ url: URL, in folder: URL) -> Bool {
+        url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/")
+    }
+
+    /// The folder where something was started, or the first one when that's gone by now.
+    static func remaining(_ folder: URL) -> URL {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue ? folder : documents
+    }
+
     static func cleanTemporary() {
         let fm = FileManager.default
         for item in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []

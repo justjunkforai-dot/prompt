@@ -58,7 +58,10 @@ struct FolderView: View {
 
     var body: some View {
         Group {
-            if items.isEmpty { empty } else { list }
+            if items.isEmpty {
+                // On a small screen, or lying down, this doesn't fit.
+                GeometryReader { room in ScrollView { empty.frame(maxWidth: .infinity, minHeight: room.size.height) } }
+            } else { list }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
@@ -104,7 +107,7 @@ struct FolderView: View {
             }
             .frame(maxWidth: 300).padding(.top, 18)
         }
-        .padding(32).frame(maxWidth: 480, maxHeight: .infinity)
+        .padding(32).frame(maxWidth: 480)
     }
 
     private var list: some View {

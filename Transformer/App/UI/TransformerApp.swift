@@ -22,8 +22,14 @@ struct TransformerApp: App {
                 .onOpenURL { url in
                     // transformer:https://… lets a Shortcut or another app hand over a link
                     if url.scheme == "transformer" { Doors.shared.open(String(url.absoluteString.dropFirst("transformer:".count))) }
-                    else if Transfer.isExport(url) { library.tab = .music; library.music = [.transfer]; Transfer.shared.read(files: [url]) }
-                    else { library.add([url], thenOpen: true) }
+                    else {
+                        // The big player would hide where it goes.
+                        Player.shared.isOpen = false
+                        if Transfer.isExport(url) { library.tab = .music; library.music = [.transfer]; Transfer.shared.read(files: [url]) }
+                        // It's here already, picked in the Files app.
+                        else if Paths.isOurs(url), !Paths.isInOurInbox(url) { library.open(url) }
+                        else { library.add([url], thenOpen: true) }
+                    }
                 }
         }
         .backgroundTask(.appRefresh(Fresh.task)) { await Fresh.shared.wake() }

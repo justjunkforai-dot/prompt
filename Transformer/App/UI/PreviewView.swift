@@ -49,10 +49,10 @@ struct PreviewView: View {
     @ViewBuilder private var content: some View {
         switch mode {
         case .loading: VStack(spacing: 12) { ProgressView(); Text("Opening…").foregroundStyle(.secondary) }
-        case .quickLook(let file): QuickLookView(url: file).ignoresSafeArea(edges: .bottom)
-        case .video(let file): PlayerView(url: file).ignoresSafeArea(edges: .bottom)
-        case .pdf(let data): PDFPreview(data: data).ignoresSafeArea(edges: .bottom)
-        case .web(let html): HTMLPreview(html: html).ignoresSafeArea(edges: .bottom)
+        case .quickLook(let file): QuickLookView(url: file)
+        case .video(let file): PlayerView(url: file)
+        case .pdf(let data): PDFPreview(data: data)
+        case .web(let html): HTMLPreview(html: html)
         case .text: TextPreview(url: url)
         case .archive(let entries): ArchivePreview(url: url, entries: entries, isNested: peek != nil)
         case .hex: HexPreview(url: url)
@@ -304,13 +304,18 @@ struct ArchivePreview: View {
         Task {
             defer { opening = nil }
             do {
-                let (folder, file) = try await Task.detached { [url] () -> (URL, URL?) in
-                    let folder = try Paths.temporary()
+                let folder = try Paths.temporary()
+                var isShown = false
+                // Kept only when there's something in it to look at.
+                defer { if !isShown { try? FileManager.default.removeItem(at: folder) } }
+                let file = try await Task.detached { [url] () -> URL? in
                     try await Archive.extract(url, to: folder, only: [entry.path])
                     let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
-                    return (folder, files.first { FileKind.quick($0) != .folder })
+                    return files.first { FileKind.quick($0) != .folder }
                 }.value
-                if let file { peeking = Peeked(file: file, path: entry.path, folder: folder) }
+                guard let file else { return library.failure = "“\((entry.path as NSString).lastPathComponent)” couldn't be taken out of this archive." }
+                isShown = true
+                peeking = Peeked(file: file, path: entry.path, folder: folder)
             } catch AppError.needsPassword where !isNested { library.extract(url, only: [entry.path])
             } catch { library.failure = error.localizedDescription }
         }

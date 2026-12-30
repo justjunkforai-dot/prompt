@@ -83,6 +83,88 @@ final class MusicTests: XCTestCase {
         player.close()
     }
 
+    /// What was paused stays paused, whatever happens to the song in the meantime.
+    func testPausedStaysPaused() async throws {
+        let player = Player.shared, center = NotificationCenter.default
+        func fail() { center.post(name: .AVPlayerItemFailedToPlayToEndTime, object: player.engine.currentItem) }
+        player.play([Tune.file(try tone("first.wav", seconds: 30)), Tune.file(try tone("second.wav", seconds: 30))])
+        try await wait("it should play") { player.clock.time > 1 && player.engine.items().count == 2 }
+        player.pause()
+        let time = player.clock.time, old = player.engine.currentItem
+        // The connection was cut off: the song is fetched once more.
+        fail()
+        try await wait("it should be fetched again") { !player.isLoading && player.engine.currentItem !== old && player.engine.currentItem?.status == .readyToPlay }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertFalse(player.isPlaying, "nobody asked for music")
+        XCTAssertEqual(player.engine.timeControlStatus, .paused)
+        XCTAssertEqual(player.clock.time, time, accuracy: 0.6)
+        player.resume()
+        try await wait("it should go on when asked") { player.engine.timeControlStatus == .playing }
+
+        // It stops for good: the next one has been waiting, and starts.
+        try await wait("the next one should be ready") { player.engine.items().count == 2 }
+        fail()
+        try await wait("the next one should play") { player.index == 1 && player.clock.time > 0.5 && player.isPlaying }
+        XCTAssertNil(player.problem)
+    }
+
+    /// Music goes on after a call, but not when something else has ended it meanwhile.
+    func testCallsAndHeadphones() async throws {
+        let player = Player.shared, center = NotificationCenter.default, session = AVAudioSession.sharedInstance()
+        func call(_ on: Bool) {
+            var info: [String: Any] = [AVAudioSessionInterruptionTypeKey: (on ? AVAudioSession.InterruptionType.began : .ended).rawValue]
+            if !on { info[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue }
+            center.post(name: AVAudioSession.interruptionNotification, object: session, userInfo: info)
+        }
+        player.play([Tune.file(try tone("call.wav", seconds: 60))])
+        try await wait("it should play") { player.clock.time > 1.5 }
+        call(true)
+        try await wait("a call should stop it") { !player.isPlaying }
+        call(false)
+        try await wait("it should go on after the call") { player.isPlaying && player.engine.timeControlStatus == .playing }
+        // Often the engine stops before the app hears about the call.
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        player.engine.pause()
+        call(true)
+        try await wait("that stops it too") { !player.isPlaying }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        call(false)
+        try await wait("it should go on after this call as well") { player.isPlaying && player.engine.timeControlStatus == .playing }
+        call(true)
+        try await wait("the next call") { !player.isPlaying }
+        center.post(name: AVAudioSession.routeChangeNotification, object: session, userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        call(false)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertFalse(player.isPlaying, "the headphones are gone, so it stays quiet")
+    }
+
+    /// A radio for the song that's playing: what was waiting behind it is gone.
+    func testRadioForgetsWhatWasNext() async throws {
+        let player = Player.shared, ask = player.askWhatFits
+        player.askWhatFits = { _ in throw AppError.message("nothing") }
+        defer { player.close(); player.askWhatFits = ask }
+        let files = try ["now.wav", "then.wav"].map { Tune.file(try tone($0, seconds: 30)) }
+        player.play(files)
+        try await wait("both should be ready") { player.engine.items().count == 2 }
+        player.startRadio(files[0])
+        XCTAssertEqual(player.queue.map(\.tune.title), ["now"])
+        XCTAssertEqual(player.engine.items().count, 1)
+        XCTAssertEqual(player.engine.actionAtItemEnd, .pause)
+    }
+
+    /// Two questions wait for each other. When the second isn't wanted any more, the first still gets its answer.
+    func testStoppingOneRequestLeavesTheOthersAlone() async throws {
+        let first = Task { try await Music.prepare(tune("song.webm"), .original, into: Paths.temporary(), ahead: false) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let second = Task { try await Music.prepare(tune("song.m4a"), .original, into: Paths.temporary(), ahead: false) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        second.cancel()
+        let ready = try await first.value
+        XCTAssertNotNil(ready.file)
+        do { _ = try await second.value; XCTFail("it was stopped") } catch is CancellationError {}
+    }
+
     func testTheQueue() async throws {
         let player = Player.shared
         let files = try [("one.wav", 330.0), ("two.wav", 440), ("three.wav", 550)].map { Tune.file(try tone($0.0, pitch: $0.1)) }
@@ -345,6 +427,54 @@ final class MusicTests: XCTestCase {
         XCTAssertNil(library.note)
         XCTAssertEqual(offline.lists.first { $0.key == list.id.uuidString }?.tunes.count, 1)
         print("CHECKED music kept offline: \(store.file(of: song)?.path ?? "")")
+
+        // Its folder gets another name: the song is still known.
+        let folder = try XCTUnwrap(store.file(of: song)?.url.deletingLastPathComponent())
+        library.rename(folder, to: "Renamed \(UUID().uuidString.prefix(5))")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertNotNil(store.file(of: song), "found under its new address")
+
+        // Deleted by hand: it doesn't come back, until the user wants the list again.
+        try store.removeDownload(song)
+        XCTAssertTrue(store.removed.contains(song.id))
+        try await Task.sleep(nanoseconds: 5_500_000_000)
+        XCTAssertTrue(library.jobs.isEmpty)
+        XCTAssertNil(store.file(of: song))
+        offline.keep(list.id.uuidString, false)
+        offline.keep(list.id.uuidString, true)
+        try await wait("asked for again, it should be downloaded again", 60) { store.file(of: song) != nil && library.jobs.isEmpty }
+        // Two names for one file are one download.
+        let count = store.downloads.count, other = tune("other.webm", "Other name")
+        store.downloaded(other, to: try XCTUnwrap(store.file(of: song)).url, format: nil, kind: .original)
+        XCTAssertEqual(store.downloads.count, count)
+        XCTAssertTrue(store.downloadNames.isSuperset(of: [song.id, other.id]))
+        library.delete([try XCTUnwrap(store.file(of: song)).url])
+        XCTAssertTrue(store.downloadNames.isDisjoint(with: [song.id, other.id]))
+        store.wantAgain([song, other])
+    }
+
+    /// An imported name was played before anybody looked it up: the file belongs to the real song afterwards.
+    func testAnImportedNameGivesItsFileToTheSong() throws {
+        let name = Tune(kind: "song", source: "match", key: "test-name", title: "Name"), song = Tune(kind: "song", source: "youtube", key: "test-song", title: "Song")
+        let folder = SongCache.folder(name, .original)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("sound".utf8).write(to: folder.appendingPathComponent("song.caf"))
+        let ready = SongCache.claim(Music.Ready(item: song, file: folder.appendingPathComponent("song.caf").path), from: name, .original)
+        SongCache.remember(ready, as: name, .original)
+        XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(ready.file), encoding: .utf8), "sound")
+        XCTAssertNotNil(SongCache.find(song, .original)?.file)
+        XCTAssertEqual(SongCache.songs().map(\.id), [song.id])
+    }
+
+    /// A file that can't be read is put aside instead of being written over.
+    func testUnreadableFilesArePutAside() throws {
+        let folder = try Paths.temporary(), file = folder.appendingPathComponent("taste.json")
+        try Data("{broken".utf8).write(to: file)
+        XCTAssertNil(MusicStore.read(Taste.self, file))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(left.count, 1)
+        XCTAssertTrue(left[0].hasPrefix("taste-unreadable-"), left[0])
     }
 
     /// Needs the real services. YouTube turns these computers away, so it can't be asked for more than names here.

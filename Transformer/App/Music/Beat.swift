@@ -138,6 +138,8 @@ final class Beat: ObservableObject {
     /// Another song starts, or the same one from elsewhere. Without a file nothing is known about it.
     func play(_ new: String?) {
         guard new != file || new != nil && pulse == nil else { return }
+        // Where the song before was says nothing about this one.
+        if new != file { anchor = nil }
         file = new
         for (path, study) in studies where path != new { study.cancel(); studies[path] = nil }
         guard let new else {

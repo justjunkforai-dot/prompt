@@ -204,6 +204,27 @@ final class ConversionTests: XCTestCase {
         do { try await Archive.extract(try fixture("locked.rar"), to: Paths.temporary()); XCTFail("locked.rar opened") } catch AppError.needsPassword {}
     }
 
+    /// A locked list of files, turned into a table with the right password.
+    func testListingALockedArchive() async throws {
+        let archive = try Paths.temporary().appendingPathComponent("locked.7z")
+        try await Archive.create(archive, from: [try sampleFolder()], format: "7z", password: "s3cret")
+        XCTAssertThrowsError(try Archive.list(archive))
+        XCTAssertTrue(try Archive.list(archive, password: "s3cret").contains { $0.path.hasSuffix("data.bin") })
+        var options = ConvertOptions()
+        options.password = "s3cret"
+        let table = try await Converter.convert(archive, kind: .archive, to: "csv", group: "List of contents", options: options, into: Paths.temporary(), progress: { _ in })
+        XCTAssertTrue(try String(contentsOf: XCTUnwrap(table.first), encoding: .utf8).contains("data.bin"))
+    }
+
+    /// Two files with one name in an archive: both come out.
+    func testTwoFilesWithOneName() async throws {
+        let archive = try Paths.temporary().appendingPathComponent("twice.zip"), out = try Paths.temporary()
+        try Archive.zip(archive, entries: [("a.txt", Data("one".utf8), true), ("a.txt", Data("two".utf8), true)])
+        try await Archive.extract(archive, to: out)
+        let files = try FileManager.default.contentsOfDirectory(at: out, includingPropertiesForKeys: nil)
+        XCTAssertEqual(Set(try files.map { try String(contentsOf: $0, encoding: .utf8) }), ["one", "two"])
+    }
+
     func testForeignArchives() async throws {
         for name in ["rar4.rar", "rar5.rar", "sample.cab", "sample.lzh", "disk.dmg", "installer.pkg"] {
             // The last two are made by the build machine.
@@ -443,6 +464,24 @@ final class ConversionTests: XCTestCase {
             } catch { print("CHECKED downloads \(link): no, \(error.localizedDescription.prefix(200))") }
         }
         XCTAssertGreaterThanOrEqual(worked, 3)
+    }
+
+    /// Only what iOS left in this app's own Inbox may be thrown away after it was copied.
+    func testOnlyOurInboxIsCleaned() throws {
+        XCTAssertTrue(Paths.isInOurInbox(Paths.documents.appendingPathComponent("Inbox/a.pdf")))
+        for path in ["/private/var/mobile/Library/Mobile Documents/iCloud~other~app/Documents/Inbox/a.pdf", "/private/var/mobile/Containers/Shared/Other/Documents/Inbox/a.pdf", Paths.documents.appendingPathComponent("a.pdf").path, Paths.documents.appendingPathComponent("My/Inbox/a.pdf").path] {
+            XCTAssertFalse(Paths.isInOurInbox(URL(fileURLWithPath: path)), path)
+        }
+    }
+
+    /// The folder where a job started was deleted meanwhile: the result still gets a place.
+    func testResultsSurviveADeletedFolder() throws {
+        let made = try Paths.temporary().appendingPathComponent("result-\(UUID().uuidString.prefix(6)).txt")
+        try Data("done".utf8).write(to: made)
+        let kept = try Library.keep([made], name: "result", in: Paths.documents.appendingPathComponent("gone-\(UUID().uuidString)"))
+        defer { kept.forEach { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertEqual(try String(contentsOf: XCTUnwrap(kept.first), encoding: .utf8), "done")
+        XCTAssertTrue(Paths.isOurs(kept[0]))
     }
 
     func testUniqueNames() throws {

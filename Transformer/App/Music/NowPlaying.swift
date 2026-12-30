@@ -142,8 +142,9 @@ struct NowPlayingFace: View {
                 .buttonStyle(.plain).accessibilityLabel("Close the player").accessibilityIdentifier("now-close")
                 .frame(width: plan.size.width).offset(y: plan.insets.top - 4)
             stage
-            names.frame(width: plan.names.width, height: plan.names.height).offset(x: plan.names.minX, y: plan.names.minY)
-            controls.frame(width: plan.controls.width, height: plan.controls.height)
+            // These have a fixed place, so the letters can't grow without end.
+            names.dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: plan.names.width, height: plan.names.height).offset(x: plan.names.minX, y: plan.names.minY)
+            controls.dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: plan.controls.width, height: plan.controls.height)
                 .opacity(quiet && isLyrics ? 0 : 1).allowsHitTesting(!(quiet && isLyrics)).accessibilityHidden(quiet && isLyrics)
                 .offset(x: plan.controls.minX, y: plan.controls.minY)
             if quiet, isLyrics {
@@ -160,9 +161,9 @@ struct NowPlayingFace: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled { withAnimation(Motion.swap) { quiet = true } }
         }
-        .onChange(of: isLyrics) { UIApplication.shared.isIdleTimerDisabled = $0 }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = isLyrics }
+        .onChange(of: isLyrics && player.isPlaying) { Awake.set("lyrics", $0) }
+        .onDisappear { Awake.set("lyrics", false) }
+        .onAppear { Awake.set("lyrics", isLyrics && player.isPlaying) }
     }
 
     private func wake() {
@@ -176,7 +177,9 @@ struct NowPlayingFace: View {
         switch card.side {
         case .cover:
             if player.showsVideo {
-                let width = min(plan.size.width - 24, plan.cover.height * 16 / 9), height = width * 9 / 16
+                // Lying down, the right half belongs to the controls.
+                let room = plan.size.width > plan.size.height * 1.05 ? plan.stage.width : plan.size.width - 24
+                let width = min(room, plan.cover.height * 16 / 9), height = width * 9 / 16
                 ZStack {
                     Color.black
                     VideoStage(engine: player.engine)

@@ -52,6 +52,15 @@ enum Images {
         }
     }
 
+    /// One picture that iOS opens by itself.
+    static func isSingle(_ url: URL) -> Bool {
+        guard url.pathExtension.lowercased() != "svg", let source = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(source) as String? else { return false }
+        guard type != "public.tiff" || CGImageSourceGetCount(source) == 1 else { return false }
+        let info = CGImageSourceCopyPropertiesAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil) as? [CFString: Any]
+        return info?[kCGImagePropertyPixelWidth] is Int
+    }
+    static func first(_ url: URL) -> CGImage? { decode(url)?.first }
+
     static func isAnimated(_ url: URL) -> Bool {
         guard url.pathExtension.lowercased() == "gif", let s = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
         return CGImageSourceGetCount(s) > 1

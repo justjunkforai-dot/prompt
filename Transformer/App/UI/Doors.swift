@@ -44,7 +44,12 @@ final class Doors: ObservableObject {
             let choice: MusicChoice = way == .mix ? .mix : .liked, tunes = choice.tunes
             library.tab = .music
             // The first time there's nothing to play yet, but there's a place where it begins.
-            if tunes.isEmpty { library.music = way == .mix ? [] : [.liked]; player.isOpen = false } else { player.play(tunes, shuffled: way == .liked) }
+            guard !tunes.isEmpty else { library.music = way == .mix ? [] : [.liked]; return player.isOpen = false }
+            Task {
+                // Right after the start nobody has looked yet what's on the phone.
+                await Offline.shared.lookNow()
+                player.play(tunes, shuffled: way == .liked)
+            }
         case .search:
             player.isOpen = false
             library.tab = .music

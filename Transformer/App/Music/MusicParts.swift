@@ -212,6 +212,8 @@ struct ShelfView: View {
     var after = 0
     @EnvironmentObject private var library: Library
     @Environment(\.arrived) private var arrived
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var pill: CGFloat = 44
 
     private var isMoods: Bool { shelf.items.first?.kind == "mood" }
     private var isSongs: Bool { shelf.items.filter(\.plays).count * 2 > shelf.items.count }
@@ -243,7 +245,7 @@ struct ShelfView: View {
 
     private var columns: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: Array(repeating: GridItem(.fixed(56), spacing: 2), count: min(4, shelf.items.count)), spacing: 18) {
+            LazyHGrid(rows: Array(repeating: GridItem(.fixed(max(56, row)), spacing: 2), count: min(4, shelf.items.count)), spacing: 18) {
                 ForEach(shelf.items.prefix(24)) { TuneRow(tune: $0, among: shelf.items).frame(width: 310).cascades($0, in: shelf.items, arrived, after: after + 1) }
             }
             .snapTargets().padding(.horizontal, 20)
@@ -260,7 +262,7 @@ struct ShelfView: View {
 
     private var moods: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: Array(repeating: GridItem(.fixed(44), spacing: 10), count: 3), spacing: 10) {
+            LazyHGrid(rows: Array(repeating: GridItem(.fixed(max(44, pill)), spacing: 10), count: 3), spacing: 10) {
                 ForEach(shelf.items) { mood in
                     Button { library.music.append(.page(mood)) } label: { Text(mood.title).font(.subheadline.weight(.medium)).padding(.horizontal, 18).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
                         .buttonStyle(TileButton())

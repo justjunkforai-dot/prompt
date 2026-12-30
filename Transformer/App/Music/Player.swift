@@ -64,6 +64,8 @@ final class Player: NSObject, ObservableObject {
     private var fetchedWhole: Set<UUID> = []
     private var failures = 0
     private var resumeAfterCall = false
+    /// When something outside the app paused the music last.
+    private var pausedOutside = Date.distantPast
     private var sleeping: Task<Void, Never>?
     private var noticing: Task<Void, Never>?
     private var saving: Task<Void, Never>?
@@ -87,9 +89,12 @@ final class Player: NSObject, ObservableObject {
     /// How much of the current song was really heard.
     private var hearing: (entry: Entry, seconds: Double, last: Double)?
     /// Whether more than a moment of the current song came out of the speaker.
-    private var hasSounded: Bool { soundsSince.map { abs(engine.currentTime().seconds - $0) > 0.7 } ?? false }
+    private var hasSounded: Bool { heardOnce || soundsSince.map { abs(engine.currentTime().seconds - $0) > 0.7 } ?? false }
+    /// It was heard before the user jumped somewhere else in it.
+    private var heardOnce = false
     /// Where the current song was when it first really played.
     private var soundsSince: Double?
+    private var began = Date.distantPast
     private var pushes = 0
     private var pushing: Task<Void, Never>?
     /// Why it stopped last, when it wasn't the user. For the tests.
@@ -126,7 +131,7 @@ final class Player: NSObject, ObservableObject {
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak self] note in self?.interrupted(note) }.store(in: &watching)
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] note in
             // Headphones pulled out: nobody wants the speaker to go on.
-            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.stopped = "headphones"; self?.pause() }
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.stopped = "headphones"; self?.stopForGood() }
         }.store(in: &watching)
         center.publisher(for: UIApplication.didEnterBackgroundNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.save(); self?.store.save() }.store(in: &watching)
         store.likeChanged = { [weak self] tune, on in
@@ -184,6 +189,13 @@ final class Player: NSObject, ObservableObject {
         saveSoon()
     }
 
+    /// Also not when a call that's going on is over.
+    private func stopForGood() {
+        resumeAfterCall = false
+        pausedOutside = .distantPast
+        pause()
+    }
+
     func next() {
         failures = 0
         let skipped = leave(skipped: true)
@@ -210,6 +222,8 @@ final class Player: NSObject, ObservableObject {
         let target = max(0, clock.length > 0 ? min(time, clock.length - 0.2) : time)
         clock.time = target
         guard item != nil else { startTime = target; return }
+        // A jump isn't something that was heard.
+        if hasSounded { heardOnce = true } else { soundsSince = nil }
         seeking = true
         engine.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in self?.seeking = false; Beat.shared.check(); self?.tellSystem() }
@@ -290,7 +304,12 @@ final class Player: NSObject, ObservableObject {
 
     /// Endless music in the style of one song.
     func startRadio(_ tune: Tune) {
-        if self.tune?.id == tune.id, let entry { queue = [entry]; index = 0; if !isPlaying { resume() } } else { play([tune]) }
+        if self.tune?.id == tune.id, let entry {
+            queue = [entry]
+            index = 0
+            dropUpcoming()
+            if !isPlaying { resume() }
+        } else { play([tune]) }
         isShuffled = false
         flow.begin([tune], radio: true)
         say("Finding similar songs…")
@@ -572,7 +591,10 @@ final class Player: NSObject, ObservableObject {
         }
         if hearing?.entry.id != entry.id { listen() }
         Beat.shared.play(showsVideo || isLive ? nil : ready.file ?? ownFile)
+        Beat.shared.check()
         soundsSince = nil
+        heardOnce = false
+        began = Date()
         pushes = 0
         pushing?.cancel()
         pushing = nil
@@ -643,7 +665,7 @@ final class Player: NSObject, ObservableObject {
         }
         let quality = SoundQuality.chosen, tap = Equalizer.shared.isNeeded
         if let kept = SongCache.find(tune, quality), kept.file != nil || !whole && !(tap && kept.url?.contains(".m3u8") == true) { return kept }
-        let ready = try await Music.prepare(tune, quality, into: SongCache.folder(tune, quality), ahead: ahead, whole: whole, tap: tap)
+        let ready = SongCache.claim(try await Music.prepare(tune, quality, into: SongCache.folder(tune, quality), ahead: ahead, whole: whole, tap: tap), from: tune, quality)
         SongCache.remember(ready, as: tune, quality)
         if ready.file != nil {
             let safe = [tune, self.tune].compactMap { $0 }.map { SongCache.folder($0, quality) }
@@ -800,6 +822,13 @@ final class Player: NSObject, ObservableObject {
 
     // MARK: When it doesn't work
 
+    /// Gets the current song anew. What was paused stays paused.
+    private func reload(at time: Double, whole: Bool = false) {
+        let wasPlaying = isPlaying
+        load(index, at: time, whole: whole)
+        if !wasPlaying { isPlaying = false; tellSystem() }
+    }
+
     private func broke(_ error: Error?) {
         guard let entry, item != nil else { return }
         let time = clock.time
@@ -807,12 +836,12 @@ final class Player: NSObject, ObservableObject {
         if showsVideo {
             showsVideo = false
             say("The video stopped working, so this is the sound.")
-            return load(index, at: time)
+            return reload(at: time)
         }
         // Some sites cut streams off, and addresses run out. Fetching it whole gets around both.
         if !isLive, !fetchedWhole.contains(entry.id) {
             fetchedWhole.insert(entry.id)
-            return load(index, at: time, whole: true)
+            return reload(at: time, whole: true)
         }
         gaveUp(error ?? AppError.message("The sound stopped coming."))
     }
@@ -822,11 +851,13 @@ final class Player: NSObject, ObservableObject {
         loading = nil
         item = nil
         Beat.shared.play(nil)
+        // The next song leaves the engine too, but what was fetched of it is still good.
+        dropUpcoming(except: following?.id)
         engine.removeAllItems()
         releaseBackground()
         failures += 1
         let trouble = error as? Downloader.Problem ?? Downloader.Problem(message: error.localizedDescription)
-        if !trouble.browser, failures < 3, let place = place(after: index) {
+        if isPlaying, !trouble.browser, failures < 3, let place = place(after: index) {
             say("“\(tune?.title ?? "This song")” couldn't be played, so it was skipped.")
             return load(place)
         }
@@ -844,11 +875,9 @@ final class Player: NSObject, ObservableObject {
 
     func setVideo(_ on: Bool) {
         guard on != showsVideo, tune != nil else { return }
-        let time = clock.time, wasPlaying = isPlaying
         dropUpcoming()
         showsVideo = on
-        load(index, at: time)
-        if !wasPlaying { isPlaying = false }
+        reload(at: clock.time)
     }
 
     private func loadVideo(_ entry: Entry) async throws {
@@ -907,7 +936,7 @@ final class Player: NSObject, ObservableObject {
         guard let item, !isLoading else { return }
         if !Equalizer.shared.isNeeded { item.audioMix = nil; upcoming?.item.audioMix = nil; return }
         if item.audioMix != nil { return }
-        if (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8", !isLive, !showsVideo { return load(index, at: clock.time) }
+        if (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8", !isLive, !showsVideo { return reload(at: clock.time) }
         equalize(item)
         if let next = upcoming?.item { equalize(next) }
     }
@@ -928,7 +957,7 @@ final class Player: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
             if Task.isCancelled { return }
-            pause()
+            stopForGood()
             setSleep(nil)
         }
     }
@@ -958,10 +987,10 @@ final class Player: NSObject, ObservableObject {
         let status = engine.timeControlStatus  // the news may be old by the time it gets here
         if status == .paused, isPlaying, !isHeld, !isLoading, let item, item.status == .readyToPlay, engine.currentItem === item, clock.time < clock.length - 1.5 {
             // Paused from outside, like by the picture-in-picture window. But nobody pauses what they've hardly heard yet: then it only didn't start.
-            if hasSounded || pushes >= 4 { isPlaying = false; stopped = "from outside" } else { push(item) }
+            if hasSounded || pushes >= 4 { isPlaying = false; stopped = "from outside"; pausedOutside = Date() } else { push(item) }
         }
         if status == .playing {
-            if soundsSince == nil { soundsSince = engine.currentTime().seconds }
+            if soundsSince == nil, !seeking { soundsSince = engine.currentTime().seconds }
             if !isPlaying { isPlaying = true }
         }
         Beat.shared.check()
@@ -972,21 +1001,27 @@ final class Player: NSObject, ObservableObject {
     /// The system can be too busy to start a song, for example right after a call. It's asked again before giving up.
     private func push(_ new: AVPlayerItem) {
         guard pushing == nil else { return }
+        // The app may have slept since. Music that starts long after it was asked for only scares people.
+        guard Date().timeIntervalSince(began) < 30 else { return giveIn() }
         pushes += 1
         pushing = Task {
             defer { if !Task.isCancelled { pushing = nil } }
             for wait in [0.15, 0.4, 0.9, 1.6] {
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                 guard isPlaying, !isHeld, !isLoading, new === item, engine.currentItem === new, engine.timeControlStatus == .paused else { return }
+                guard Date().timeIntervalSince(began) < 30 else { return giveIn() }
                 activate()
                 engine.playImmediately(atRate: speed)
             }
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard isPlaying, !isHeld, new === item, engine.timeControlStatus == .paused else { return }
-            isPlaying = false
-            stopped = "it wouldn't start"
-            tellSystem()
+            giveIn()
         }
+    }
+    private func giveIn() {
+        isPlaying = false
+        stopped = "it wouldn't start"
+        tellSystem()
     }
 
     /// The current song as a file, if there is one apart from what the engine plays.
@@ -1020,7 +1055,11 @@ final class Player: NSObject, ObservableObject {
 
     private func interrupted(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-        if type == .began { resumeAfterCall = isPlaying; if isPlaying { stopped = "interrupted"; pause() } } else {
+        if type == .began {
+            // The engine often stops a moment before the news gets here.
+            resumeAfterCall = isPlaying || Date().timeIntervalSince(pausedOutside) < 1
+            if isPlaying { stopped = "interrupted"; pause() }
+        } else {
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             if resumeAfterCall, options.contains(.shouldResume) { resume() }
             resumeAfterCall = false
@@ -1047,7 +1086,7 @@ final class Player: NSObject, ObservableObject {
             }
         }
         on(remote.playCommand) { me, _ in me.resume() }
-        on(remote.pauseCommand) { me, _ in me.pause() }
+        on(remote.pauseCommand) { me, _ in me.stopForGood() }
         on(remote.togglePlayPauseCommand) { me, _ in me.toggle() }
         on(remote.nextTrackCommand) { me, _ in me.next() }
         on(remote.previousTrackCommand) { me, _ in me.previous() }

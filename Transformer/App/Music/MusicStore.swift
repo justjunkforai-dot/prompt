@@ -56,11 +56,16 @@ final class MusicStore: ObservableObject {
     private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("music.json")
 
     private init() {
-        guard let data = try? Data(contentsOf: Self.file) else { return }
-        if let found = try? JSONDecoder().decode(Contents.self, from: data) { all = found } else {
-            // Never write over something that can't be read.
-            try? FileManager.default.moveItem(at: Self.file, to: Self.file.deletingLastPathComponent().appendingPathComponent("music-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
-        }
+        if let found = Self.read(Contents.self, Self.file) { all = found }
+    }
+
+    /// What was saved in a file. Something that can't be read is put aside, so that nothing writes over it.
+    static func read<T: Decodable>(_ type: T.Type, _ file: URL) -> T? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        if let found = try? JSONDecoder().decode(type, from: data) { return found }
+        let name = file.deletingPathExtension().lastPathComponent + "-unreadable-\(Int(Date().timeIntervalSince1970)).json"
+        try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(name))
+        return nil
     }
 
     private func saveSoon() {
@@ -83,7 +88,7 @@ final class MusicStore: ObservableObject {
     func likes(_ tune: Tune) -> Bool { all.liked.contains { $0.id == tune.id } }
     func toggleLike(_ tune: Tune) {
         let on = !likes(tune)
-        if on { all.liked.insert(tune, at: 0) } else { all.liked.removeAll { $0.id == tune.id } }
+        if on { wantAgain([tune]); all.liked.insert(tune, at: 0) } else { all.liked.removeAll { $0.id == tune.id } }
         likeChanged?(tune, on)
     }
     /// Tells the queue, which picks songs by what's liked.
@@ -110,6 +115,7 @@ final class MusicStore: ObservableObject {
     /// Returns how many were new.
     @discardableResult func add(_ tunes: [Tune], to id: UUID) -> Int {
         var added = 0
+        wantAgain(tunes)
         change(id) { list in
             for tune in tunes where !list.tunes.contains(where: { $0.id == tune.id }) { list.tunes.append(tune); added += 1 }
         }
@@ -185,11 +191,46 @@ final class MusicStore: ObservableObject {
     // MARK: Downloads
 
     func downloaded(_ tune: Tune, to url: URL, format: String?, kind: SongFormat) {
-        let home = Paths.documents.standardizedFileURL.path + "/", path = url.standardizedFileURL.path
-        guard path.hasPrefix(home) else { return }
+        guard let path = Self.inside(url) else { return }
         // The better sound stays the one that's played.
         if kind == .mp4, file(of: tune) != nil { return }
-        all.downloads[tune.id] = Download(tune: tune, path: String(path.dropFirst(home.count)), format: format, kind: kind.rawValue)
+        removed.remove(tune.id)
+        all.downloads[tune.id] = Download(tune: tune, path: path, format: format, kind: kind.rawValue)
+    }
+
+    /// Where a file is in the app's own folder. That folder itself moves with every update.
+    private static func inside(_ url: URL) -> String? {
+        // The same place has two names, and which one comes depends on whether there's still something there.
+        func plain(_ url: URL) -> String { let path = url.standardizedFileURL.path; return path.hasPrefix("/private/") ? String(path.dropFirst(8)) : path }
+        let home = plain(Paths.documents) + "/", path = plain(url)
+        return path.hasPrefix(home) ? String(path.dropFirst(home.count)) : nil
+    }
+    private func downloads(at url: URL) -> [String: Download] {
+        guard let path = Self.inside(url) else { return [:] }
+        return all.downloads.filter { $0.value.path == path || $0.value.path.hasPrefix(path + "/") }
+    }
+
+    /// Songs the user deleted from the phone. Lists that are kept on it leave them out from then on.
+    private(set) var removed: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "removed-downloads") ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: "removed-downloads") }
+    }
+    func wantAgain(_ tunes: [Tune]) { removed.subtract(tunes.map(\.id)) }
+
+    /// A file or a folder got another name or place in this app.
+    func moved(_ old: URL, to new: URL) {
+        let mine = downloads(at: old)
+        guard !mine.isEmpty, let from = Self.inside(old), let to = Self.inside(new) else { return }
+        var next = all.downloads
+        for (id, download) in mine { next[id]?.path = to + download.path.dropFirst(from.count) }
+        all.downloads = next
+    }
+    /// A file or a folder was deleted in this app.
+    func deleted(_ url: URL) {
+        let mine = downloads(at: url)
+        guard !mine.isEmpty else { return }
+        removed.formUnion(mine.keys)
+        all.downloads = all.downloads.filter { mine[$0.key] == nil }
     }
 
     /// The saved file, if the user hasn't moved or deleted it since.
@@ -197,13 +238,18 @@ final class MusicStore: ObservableObject {
         guard let download = all.downloads[tune.id], FileManager.default.fileExists(atPath: download.url.path) else { return nil }
         return download
     }
+    /// One for each file, also when a song goes by two names.
     var downloads: [Tune] {
-        all.downloads.values.filter { FileManager.default.fileExists(atPath: $0.url.path) }.sorted { $0.date > $1.date }.map(\.tune)
+        var seen = Set<String>()
+        return all.downloads.values.filter { FileManager.default.fileExists(atPath: $0.url.path) }.sorted { $0.date > $1.date }.filter { seen.insert($0.path).inserted }.map(\.tune)
     }
+    /// All the names saved songs go by.
+    var downloadNames: Set<String> { Set(all.downloads.filter { FileManager.default.fileExists(atPath: $0.value.url.path) }.keys) }
     func removeDownload(_ tune: Tune) throws {
         guard let download = all.downloads[tune.id] else { return }
         if FileManager.default.fileExists(atPath: download.url.path) { try FileManager.default.removeItem(at: download.url) }
-        all.downloads[tune.id] = nil
+        deleted(download.url)
+        if all.downloads[tune.id] != nil { all.downloads[tune.id] = nil }
     }
 
     // MARK: Backup

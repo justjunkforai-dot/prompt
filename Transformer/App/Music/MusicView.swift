@@ -18,6 +18,11 @@ final class MusicFront: ObservableObject {
     }
 
     func load(again: Bool = false) async {
+        // Whoever began may be stopped before it's done, and then it's up to the next one.
+        if loading {
+            while loading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 200_000_000) }
+            if Task.isCancelled || page != nil || problem != nil { return }
+        }
         guard !loading, !Offline.shared.isOn, again || Date().timeIntervalSince(date) > 3600 * 2 else { return }
         loading = true
         problem = nil
@@ -729,6 +734,14 @@ struct SearchView: View {
             }
         }
         .padding(.vertical, 8)
+        // The results go by behind this, so they mustn't shine through.
+        .background(alignment: .bottom) {
+            VStack(spacing: 0) {
+                Theme.ink.opacity(0.97)
+                LinearGradient(colors: [Theme.ink.opacity(0.97), Theme.ink.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
+            }
+            .padding(.bottom, -16).ignoresSafeArea(edges: .top).allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder private var suggestions: some View {

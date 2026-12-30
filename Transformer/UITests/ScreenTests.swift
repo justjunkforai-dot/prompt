@@ -141,6 +141,62 @@ final class ScreenTests: XCTestCase {
         if field.exists, field.isHittable { for (n, one) in frames.enumerated() { XCTAssertFalse(one.intersects(field.frame), "\(names[n]) covers the search") } }
     }
 
+    /// The last line of a long list has to come out above the small player, not under it.
+    private func checkEnd(_ what: String) {
+        for _ in 0..<5 { app.swipeUp() }
+        sleep(1)
+        let bar = app.buttons["mini-player"].frame, lines = app.collectionViews.firstMatch.cells.allElementsBoundByIndex.map(\.frame)
+        XCTAssertFalse(lines.isEmpty, "\(what) should have lines")
+        if let last = lines.map(\.maxY).max() { XCTAssertLessThanOrEqual(last, bar.minY + 1, "the end of \(what) is covered") }
+    }
+
+    /// Very large letters, and the phone lying on its side: everything can still be reached.
+    func testBigLettersAndLyingDown() throws {
+        continueAfterFailure = false
+        defer { XCUIDevice.shared.orientation = .portrait }
+        start(["-samples", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        let mine = app.buttons["library-On this iPhone"]
+        XCTAssert(mine.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !mine.isHittable { app.swipeUp() }
+        mine.tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        app.buttons["tune-Harbour"].tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Files"].tap()
+        XCTAssert(app.buttons["Projects"].firstMatch.waitForExistence(timeout: 10))
+        checkEnd("the files")
+        snap("70-big-files")
+        let zip = app.buttons["Holiday.zip"].firstMatch
+        for _ in 0..<5 where !(zip.exists && zip.isHittable) { app.swipeDown() }
+        zip.tap()
+        XCTAssert(app.buttons["Extract"].waitForExistence(timeout: 20))
+        checkEnd("the archive")
+        snap("71-big-archive")
+        app.buttons["mini-player"].tap()
+        XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
+        sleep(2)
+        snap("72-big-player")
+        let controls = ["like", "now-more", "now-previous", "now-toggle", "now-next", "now-queue"]
+        checkBottom(controls)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("73-lying-player")
+        checkBottom(controls)
+        app.terminate()
+
+        app.launchArguments = ["-empty"]
+        app.launch()
+        app.tabBars.buttons["Files"].firstMatch.tap()
+        let link = app.buttons["Download from a link"].firstMatch
+        XCTAssert(link.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        sleep(1)
+        snap("74-lying-empty")
+        XCTAssert(link.isHittable, "the last button can be reached")
+    }
+
     private func find(_ link: String) {
         let field = app.textFields["link"]
         XCTAssert(field.waitForExistence(timeout: 10))

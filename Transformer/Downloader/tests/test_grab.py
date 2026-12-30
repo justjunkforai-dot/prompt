@@ -3,6 +3,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -240,6 +241,8 @@ class Grab(unittest.TestCase):
         os.remove(folder + '/2026-01-01 pic0.png')
         self.assertEqual(self.fetch({'token': token}, 'posts', folder=folder, count=0)['saved'], 0, 'deleted on purpose: only new ones')
         self.assertEqual(self.fetch({'token': token}, 'posts', folder=folder, count=0, onlyNew=False)['saved'], 1)
+        shutil.rmtree(folder)
+        self.assertEqual(self.fetch({'token': token}, 'posts', folder=folder, count=0)['saved'], 4, 'the whole folder was deleted: everything again')
 
     @unittest.skipUnless(os.environ.get('ONLINE'), 'needs PyPI')
     def test_updating(self):

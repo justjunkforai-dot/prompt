@@ -128,8 +128,8 @@ enum Downloader {
                 }
             }
         } onCancel: {
+            // Only a flag: what runs in this slot right now may be somebody else's. The loop above passes it on.
             cancelled.set()
-            tf_python_cancel(Int32(slot), 1)
         }
     }
 
@@ -274,6 +274,6 @@ enum Browser {
     @MainActor static func signOutEverywhere() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        for name in ["cookies.txt"] + (1..<8).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
+        for name in ["cookies.txt"] + (1..<queues.count).map({ "cookies-\($0).txt" }) { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
     }
 }

@@ -1,6 +1,16 @@
 import PhotosUI
 import SwiftUI
 
+/// Keeps the screen on for as long as somebody has a reason for it.
+@MainActor
+enum Awake {
+    private static var reasons = Set<String>()
+    static func set(_ reason: String, _ on: Bool) {
+        if on { reasons.insert(reason) } else { reasons.remove(reason) }
+        UIApplication.shared.isIdleTimerDisabled = !reasons.isEmpty
+    }
+}
+
 /// The user's files plus the queue of work being done on them.
 @MainActor
 final class Library: ObservableObject {
@@ -91,7 +101,7 @@ final class Library: ObservableObject {
         for lane in Lane.allCases {
             if let job = jobs.first(where: { $0.lane == lane }), running[job.id] == nil { start(job) }
         }
-        UIApplication.shared.isIdleTimerDisabled = !jobs.isEmpty
+        Awake.set("work", !jobs.isEmpty)
     }
 
     private func update(_ id: UUID, _ change: (inout Job) -> Void) {
@@ -177,7 +187,7 @@ final class Library: ObservableObject {
             Made(urls: try urls.map { url in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let target = Paths.unique(url.lastPathComponent, in: folder)
+                let target = Paths.unique(url.lastPathComponent, in: Paths.remaining(folder))
                 var failed: NSError?, inner: Error?
                 // The coordinator downloads iCloud files first.
                 NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &failed) { source in
@@ -185,7 +195,7 @@ final class Library: ObservableObject {
                 }
                 if let error = failed ?? inner { throw error }
                 // iOS leaves files sent by other apps in our Inbox; they'd take up space twice.
-                if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
+                if Paths.isInOurInbox(url) { try? FileManager.default.removeItem(at: url) }
                 return target
             }, opens: thenOpen && urls.count == 1)
         }
@@ -198,7 +208,7 @@ final class Library: ObservableObject {
             for (i, item) in photos.enumerated() {
                 try Task.checkCancellation()
                 guard let file = try await item.loadTransferable(type: PickedMedia.self) else { continue }
-                let target = Paths.unique(file.url.lastPathComponent, in: folder)
+                let target = Paths.unique(file.url.lastPathComponent, in: Paths.remaining(folder))
                 try FileManager.default.moveItem(at: file.url, to: target)
                 made.append(target)
                 progress(Double(i + 1) / Double(photos.count))
@@ -291,7 +301,8 @@ final class Library: ObservableObject {
 
     func move(_ urls: [URL], to folder: URL) {
         for url in urls where url.deletingLastPathComponent().standardizedFileURL != folder.standardizedFileURL {
-            do { try FileManager.default.moveItem(at: url, to: Paths.unique(url.lastPathComponent, in: folder)) } catch { fail(error.localizedDescription, about: url.lastPathComponent) }
+            let target = Paths.unique(url.lastPathComponent, in: folder)
+            do { try FileManager.default.moveItem(at: url, to: target); MusicStore.shared.moved(url, to: target) } catch { fail(error.localizedDescription, about: url.lastPathComponent) }
         }
         result = nil
         version += 1
@@ -314,8 +325,8 @@ final class Library: ObservableObject {
     }
 
     /// Moves finished files next to the original; several files get a folder of their own.
-    nonisolated private static func keep(_ made: [URL], name: String, in folder: URL) throws -> [URL] {
-        let fm = FileManager.default
+    nonisolated static func keep(_ made: [URL], name: String, in folder: URL) throws -> [URL] {
+        let fm = FileManager.default, folder = Paths.remaining(folder)
         if made.count == 1 {
             let target = Paths.unique(made[0].lastPathComponent, in: folder)
             try fm.moveItem(at: made[0], to: target)
@@ -359,7 +370,7 @@ final class Library: ObservableObject {
     }
 
     func delete(_ urls: [URL]) {
-        for url in urls { do { try FileManager.default.removeItem(at: url) } catch { failure = error.localizedDescription } }
+        for url in urls { do { try FileManager.default.removeItem(at: url); MusicStore.shared.deleted(url) } catch { failure = error.localizedDescription } }
         if let result, urls.contains(result) { self.result = nil }
         version += 1
     }
@@ -367,7 +378,8 @@ final class Library: ObservableObject {
     func rename(_ url: URL, to name: String) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
         guard !clean.isEmpty, clean != url.lastPathComponent, !clean.hasPrefix(".") else { return }
-        do { try FileManager.default.moveItem(at: url, to: Paths.unique(clean, in: url.deletingLastPathComponent())) } catch { failure = error.localizedDescription }
+        let target = Paths.unique(clean, in: url.deletingLastPathComponent())
+        do { try FileManager.default.moveItem(at: url, to: target); MusicStore.shared.moved(url, to: target) } catch { failure = error.localizedDescription }
         version += 1
     }
 

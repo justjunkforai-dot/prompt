@@ -44,6 +44,8 @@ struct LyricsView: View {
     var moved: () -> Void = {}
     @State private var lyrics: Lyrics?
     @State private var lines: [LyricLine] = []
+    /// Which song the lines belong to. Right after a change that's still the one before.
+    @State private var owner = ""
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
     @MainActor static var kept: [String: Lyrics] = [:]
@@ -51,7 +53,7 @@ struct LyricsView: View {
     var body: some View {
         Group {
             if let lyrics, !lyrics.lines.isEmpty {
-                if lyrics.timed { FlowingLyrics(lines: lines, from: lyrics.from, moved: moved).id(tune.id) } else { plain(lyrics) }
+                if lyrics.timed { FlowingLyrics(lines: lines, from: lyrics.from, moved: moved).id(owner) } else { plain(lyrics) }
             } else if lyrics != nil {
                 VStack(spacing: 10) { Image(systemName: "quote.bubble").font(.largeTitle); Text("No lyrics were found for this one.") }.foregroundStyle(.white.opacity(0.6))
             } else { Waiting(problem: problem) { attempt += 1 } }
@@ -66,12 +68,14 @@ struct LyricsView: View {
             do {
                 let found = try await Music.lyrics(tune)
                 Self.kept[tune.id] = found
+                guard !Task.isCancelled else { return }  // meanwhile another song plays
                 withAnimation(Motion.fade) { show(found) }
             } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
 
     private func show(_ found: Lyrics) {
+        owner = tune.id
         lines = LyricLine.from(found)
         lyrics = found
     }
@@ -150,6 +154,8 @@ private struct FlowingLyrics: View {
         .task {
             // The player's own clock ticks twice a second. That's too coarse to sing along.
             while !Task.isCancelled {
+                // Behind the lock screen nobody reads along.
+                if UIApplication.shared.applicationState == .background { try? await Task.sleep(nanoseconds: 500_000_000); continue }
                 let new = LyricLine.current(lines, at: Player.shared.now)
                 if new != now { Frames.shared.move(1.4); now = new }
                 try? await Task.sleep(nanoseconds: 40_000_000)

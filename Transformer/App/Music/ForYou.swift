@@ -42,7 +42,7 @@ final class ForYou: ObservableObject {
 
     private init() {
         watching = store.$all.sink { [weak self] _ in self?.known = nil }
-        if let data = try? Data(contentsOf: Self.file), let found = try? JSONDecoder().decode(Taste.self, from: data) { taste = found }
+        if let found = MusicStore.read(Taste.self, Self.file) { taste = found }
         if let data = try? Data(contentsOf: Self.pageFile), let found = try? JSONDecoder().decode(Page.self, from: data) { page = found }
     }
 
@@ -274,7 +274,8 @@ struct ForYouView: View {
     @Environment(\.arrived) private var arrived
 
     var body: some View {
-        Group {
+        // A stack and not a group: with nothing to show yet, a group wouldn't even start looking.
+        VStack(alignment: .leading, spacing: 26) {
             if mine.knowsSomething {
                 let cards = mine.cards
                 if !cards.isEmpty {

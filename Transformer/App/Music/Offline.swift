@@ -64,7 +64,7 @@ final class Offline: ObservableObject {
     func has(_ tune: Tune) -> Bool { tune.source == "file" || here.contains(tune.id) }
     func canPlay(_ tune: Tune) -> Bool { !isOn || has(tune) }
     /// Everything that plays without internet, except the user's own files.
-    var songs: [Tune] { let saved = store.downloads, ids = Set(saved.map(\.id)); return saved + cached.filter { !ids.contains($0.id) } }
+    var songs: [Tune] { let saved = store.downloads, ids = store.downloadNames; return saved + cached.filter { !ids.contains($0.id) } }
 
     /// Sees what's on the phone. Waits for nobody.
     func look() {
@@ -75,7 +75,7 @@ final class Offline: ObservableObject {
         let found = await Task.detached(priority: .utility) { SongCache.songs() }.value
         guard !Task.isCancelled else { return }
         cached = found
-        here = Set(store.downloads.map(\.id) + found.map(\.id))
+        here = store.downloadNames.union(found.map(\.id))
         objectWillChange.send()
     }
 
@@ -86,6 +86,7 @@ final class Offline: ObservableObject {
         if on { kept.insert(key) } else { kept.remove(key) }
         UserDefaults.standard.set(kept.sorted(), forKey: "kept-lists")
         failed = []
+        if on { store.wantAgain(lists.first { $0.key == key }?.tunes ?? []) }
         if on, isMobile, !mayUseMobileData { Player.shared.say("The songs are downloaded as soon as you're on Wi-Fi.") }
         sync(after: 0)
     }
@@ -100,8 +101,9 @@ final class Offline: ObservableObject {
         syncing = Task {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled, !isOn, !isMobile || mayUseMobileData, let library else { return }
+            let removed = store.removed
             for list in lists {
-                let missing = list.tunes.filter { $0.plays && !$0.isLive && $0.source != "file" && $0.source != "match" && !pending.contains($0.id) && !failed.contains($0.id) && store.file(of: $0) == nil }
+                let missing = list.tunes.filter { $0.plays && !removed.contains($0.id) && !$0.isLive && $0.source != "file" && $0.source != "match" && !pending.contains($0.id) && !failed.contains($0.id) && store.file(of: $0) == nil }
                 guard !missing.isEmpty else { continue }
                 let ids = Set(missing.map(\.id))
                 pending.formUnion(ids)
@@ -227,7 +229,7 @@ struct KeepOfflineToggle: View {
     @ObservedObject private var store = MusicStore.shared
 
     var body: some View {
-        let on = offline.keeps(key), wanted = tunes.filter { !$0.isLive && $0.source != "file" }, have = on ? wanted.filter { store.all.downloads[$0.id] != nil }.count : 0
+        let on = offline.keeps(key), gone = on ? store.removed : [], wanted = tunes.filter { !$0.isLive && $0.source != "file" && !gone.contains($0.id) }, have = on ? wanted.filter { store.all.downloads[$0.id] != nil }.count : 0
         if !wanted.isEmpty || on {
             Toggle(isOn: Binding(get: { on }, set: { offline.keep(key, $0) })) {
                 VStack(alignment: .leading, spacing: 2) {

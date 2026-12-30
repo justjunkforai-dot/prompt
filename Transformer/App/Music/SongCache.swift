@@ -30,9 +30,23 @@ enum SongCache {
         return Date().timeIntervalSince(note.date) < 3600 * 2 ? note.ready : nil
     }
 
-    static func remember(_ ready: Music.Ready, as tune: Tune, _ quality: SoundQuality) {
+    /// An imported name became a real song: its file goes where that song is looked for from now on.
+    static func claim(_ ready: Music.Ready, from name: Tune, _ quality: SoundQuality) -> Music.Ready {
+        let old = folder(name, quality), new = folder(ready.item, quality)
+        guard name.source == "match", old != new, let file = ready.file, file.hasPrefix(old.path) else { return ready }
+        // Maybe it was played before under its real name.
+        if let kept = find(ready.item, quality), kept.file != nil { try? FileManager.default.removeItem(at: old); return kept }
+        try? FileManager.default.removeItem(at: new)
+        guard (try? FileManager.default.moveItem(at: old, to: new)) != nil else { return ready }
+        var ready = ready
+        ready.file = new.appendingPathComponent((file as NSString).lastPathComponent).path
+        return ready
+    }
+
+    static func remember(_ ready: Music.Ready, as asked: Tune, _ quality: SoundQuality) {
+        let tune = asked.source == "match" ? ready.item : asked
         guard ready.live != true, let data = try? JSONEncoder().encode(Note(ready: ready, date: Date(), tune: tune)) else { return }
-        for name in Set([tune.id, ready.item.id]) {
+        for name in Set([asked.id, ready.item.id]) {
             // The file is only in the folder it was fetched into.
             let folder = folder(name + "|" + quality.rawValue)
             if let file = ready.file, !file.hasPrefix(folder.path) { continue }

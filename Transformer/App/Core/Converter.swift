@@ -397,7 +397,7 @@ enum Converter {
 
     private static func fromArchive(_ url: URL, name: String, to output: URL, format: String, options: ConvertOptions, progress: @escaping (Double) -> Void) async throws -> URL {
         if ["txt", "csv", "json"].contains(format) {
-            let entries = try Archive.list(url)
+            let entries = try Archive.list(url, password: options.password)
             let rows = [["name", "size"]] + entries.map { [$0.path, $0.size < 0 ? "" : String($0.size)] }
             return try Tables.write([Sheet(name: name, rows: rows)], to: output.deletingLastPathComponent(), name: name, ext: format)[0]
         }
@@ -408,9 +408,21 @@ enum Converter {
             .filter { FileKind.quick($0) == .image }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         guard !files.isEmpty else { throw AppError.message("There are no pictures inside this archive.") }
         if format == "pptx" {
-            var images: [CGImage] = []
-            for f in files { images += try await Images.load(f) }
-            try Slides.write(count: images.count, to: output) { images[$0] }
+            // A comic has hundreds of pages, so they're opened one at a time.
+            var pages: [URL] = []
+            let made = try Paths.temporary()
+            for f in files {
+                try Task.checkCancellation()
+                if Images.isSingle(f) { pages.append(f); continue }
+                for image in try await Images.load(f) {
+                    pages.append(made.appendingPathComponent("\(pages.count).png"))
+                    try await Images.write(image, to: pages[pages.count - 1], ext: "png", quality: .best)
+                }
+            }
+            try Slides.write(count: pages.count, to: output) { n in
+                progress(0.5 + Double(n) / Double(pages.count) / 2)
+                return Images.first(pages[n])
+            }
         } else { try await combine(files, to: output) { progress(0.5 + $0 / 2) } }
         return output
     }

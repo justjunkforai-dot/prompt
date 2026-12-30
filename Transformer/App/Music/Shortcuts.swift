@@ -33,7 +33,8 @@ struct PlayMusicIntent: AppIntent {
     @Parameter(title: "Music", default: .mix) var choice: MusicChoice
 
     @MainActor func perform() async throws -> some IntentResult {
-        if choice == .phone { await Offline.shared.lookNow() }
+        // Right after the start nobody has looked yet what's on the phone.
+        await Offline.shared.lookNow()
         let tunes = choice.tunes
         guard !tunes.isEmpty else { throw SpokenProblem(text: "There's nothing in there yet. Play and like some songs first.") }
         Player.shared.play(tunes, shuffled: choice != .mix && choice != .weekly)

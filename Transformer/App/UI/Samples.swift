@@ -129,7 +129,7 @@ enum Samples {
         Equalizer.shared.sings = false
         UserDefaults.standard.set(true, forKey: "cover-hint")
         FrameLog.shared.begin()
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "removed-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
         guard arguments.contains("-samples") else { return }

@@ -100,7 +100,7 @@ struct ConvertView: View {
         var options = ConvertOptions(quality: quality)
         if group == "Archives", Archive.encryptable.contains(format), !password.isEmpty { options.newPassword = password }
         // Several files into an archive means one archive, unless the format holds a single file or they're already archives.
-        if group == "Archives", urls.count > 1 || kinds.first == .folder, !Archive.singleFile.contains(format), !kinds.contains(.archive) || urls.count > 1 {
+        if group == "Archives", urls.count > 1 || kinds.first == .folder, !Archive.singleFile.contains(format), !kinds.allSatisfy({ $0 == .archive }) {
             library.compress(urls, format: format, options: options)
         } else {
             library.convert(urls, to: format, group: group, options: options)

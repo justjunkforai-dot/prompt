@@ -111,6 +111,7 @@ final class CoverStageView: UIView, TouchListener {
         // The arm wanders on.
         Player.shared.clock.$time.throttle(for: 2, scheduler: DispatchQueue.main, latest: true).sink { [weak self] _ in if self?.look.isRecord == true { self?.wake() } }.store(in: &watching)
         NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(away), name: UIApplication.didEnterBackgroundNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -318,6 +319,8 @@ final class CoverStageView: UIView, TouchListener {
         }
     }
 
+    /// The music keeps the app awake while the phone is locked. The sensors don't have to be.
+    @objc private func away() { motion.stopDeviceMotionUpdates(); level = nil }
     @objc private func back() { sense(); dance(); record.rest(); isAwake = false; wake() }
 
     override func didMoveToWindow() {

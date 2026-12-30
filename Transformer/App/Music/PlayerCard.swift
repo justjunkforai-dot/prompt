@@ -151,7 +151,7 @@ struct PlayerCard: View {
         let up = card.isUp, still = UIAccessibility.isReduceMotionEnabled
         let part = min(1, max(0, down) / size.height)
         let whole = CGRect(origin: .zero, size: size), rect = up ? whole.offsetBy(dx: 0, dy: max(0, down)) : still ? whole : home
-        let plan = CardPlan(size, insets, side: card.side, quiet: quiet, nameHeight: nameHeight)
+        let plan = CardPlan(size, insets, side: card.side, quiet: quiet, nameHeight: min(nameHeight, 80))
         let corner: CGFloat = !up ? min(MiniPlayer.radius, rect.height / 2) : isResting && down <= 0 ? 0 : insets.top > 24 || insets.leading > 24 ? 50 : 14
         return ZStack(alignment: .topLeading) {
             Color.black.opacity(up ? 0.55 * (1 - part) : 0).frame(width: size.width, height: size.height).allowsHitTesting(up)
@@ -240,6 +240,8 @@ struct PlayerCard: View {
         let spot = card.place ?? CGRect(x: 10, y: size.height - 150, width: size.width - 20, height: MiniPlayer.height)
         if open {
             guard !card.isUp else { return }
+            // The keyboard would stay in front of it.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             home = spot
             last = player.tune
             quiet = false

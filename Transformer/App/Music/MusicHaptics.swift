@@ -392,7 +392,10 @@ final class MusicHaptics: ObservableObject {
             fetching = Task {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled, Beat.shared.isDeaf, !Player.shared.showsVideo, !Offline.shared.isOn, SongCache.find(tune, quality)?.file == nil else { return }
-                if let ready = try? await Music.stock(tune, into: SongCache.folder(tune, quality)) { SongCache.remember(ready, as: tune, quality) }
+                if let ready = try? await Music.stock(tune, into: SongCache.folder(tune, quality)) {
+                    SongCache.remember(ready, as: tune, quality)
+                    Task.detached(priority: .background) { SongCache.prune(keeping: [SongCache.folder(tune, quality)]) }
+                }
             }
         }
         // Apple's own haptics go by the number of the recording. They go on when the screen is locked.
