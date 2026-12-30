@@ -222,6 +222,47 @@ private struct FlowingLyrics: View {
     }
 }
 
+/// A microphone. Tapped, it grows into a slider for how loud the singer is.
+struct SingControl: View {
+    var touched: () -> Void = {}
+    @ObservedObject private var sound = Equalizer.shared
+    @State private var start: Float?
+    private let width: CGFloat = 46, height: CGFloat = 168
+
+    var body: some View {
+        let on = sound.sings
+        ZStack(alignment: .bottom) {
+            Capsule().fill(.white.opacity(0.16))
+            Rectangle().fill(.white.opacity(0.92)).frame(height: on ? width + (height - width) * CGFloat(sound.voice) : 0)
+            Image(systemName: "music.mic").font(.body.weight(.semibold)).foregroundStyle(on ? .black : .white).frame(width: width, height: width)
+                .contentTransition(.opacity)
+        }
+        .frame(width: width, height: on ? height : width)
+        .clipShape(Capsule())
+        .contentShape(Capsule())
+        .scaleEffect(start == nil ? 1 : 1.05, anchor: .bottomTrailing)
+        .gesture(DragGesture(minimumDistance: 4)
+            .onChanged { drag in
+                guard sound.sings else { return }
+                if start == nil { withAnimation(Motion.touch) { start = sound.voice } }
+                let new = min(1, max(0, (start ?? sound.voice) - Float(drag.translation.height / (height - width))))
+                if (new == 0 || new == 1), new != sound.voice { Feel.tick() }
+                sound.voice = new
+                touched()
+            }
+            .onEnded { _ in withAnimation(Motion.touch) { start = nil } })
+        .simultaneousGesture(TapGesture().onEnded {
+            Feel.land()
+            touched()
+            withAnimation(Motion.swap) { sound.sings.toggle() }
+        })
+        .accessibilityElement().accessibilityLabel("Sing").accessibilityValue(on ? "Voice \(Int(sound.voice * 100)) percent" : "Off").accessibilityHint("Turns the singer down")
+        .accessibilityAddTraits(.isButton).accessibilityIdentifier("sing")
+        .accessibilityAction { withAnimation(Motion.swap) { sound.sings.toggle() } }
+        .accessibilityAdjustableAction { sound.voice = min(1, max(0, sound.voice + ($0 == .increment ? 0.1 : -0.1))) }
+    }
+}
+
 /// Three dots that fill while the music plays, breathe, and bow out when the singing starts.
 private struct BreathingDots: View {
     let line: LyricLine

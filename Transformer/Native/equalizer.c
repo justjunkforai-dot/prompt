@@ -1,5 +1,6 @@
 // An eight-band equalizer that sits between AVPlayer and the speaker. Switched off, it leaves every sample as it was.
 #include "equalizer.h"
+#include "sing.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -16,6 +17,7 @@ typedef struct {
     int version, floats, interleaved, channels;
     Filter filters[TF_BANDS];
     double z[CHANNELS][TF_BANDS][2];
+    Sing *sing;
 } Equalizer;
 
 /// Low shelf, six peaks, high shelf (from Robert Bristow-Johnson's cookbook).
@@ -83,12 +85,18 @@ void tf_equalizer_try(float *samples, int frames, double rate) {
 // MARK: The tap
 
 static void tap_init(MTAudioProcessingTapRef tap, void *client, void **storage) { *storage = calloc(1, sizeof(Equalizer)); }
-static void tap_finalize(MTAudioProcessingTapRef tap) { free(MTAudioProcessingTapGetStorage(tap)); }
+static void tap_finalize(MTAudioProcessingTapRef tap) {
+    Equalizer *e = MTAudioProcessingTapGetStorage(tap);
+    if (e) tf_sing_free(e->sing);
+    free(e);
+}
 
 static void tap_prepare(MTAudioProcessingTapRef tap, CMItemCount frames, const AudioStreamBasicDescription *format) {
     Equalizer *e = MTAudioProcessingTapGetStorage(tap);
     if (!e) return;
+    tf_sing_free(e->sing);
     memset(e, 0, sizeof *e);
+    e->sing = format->mChannelsPerFrame == 2 ? tf_sing_new(format->mSampleRate) : NULL;
     e->rate = format->mSampleRate;
     e->version = -1;
     e->floats = format->mFormatID == kAudioFormatLinearPCM && format->mFormatFlags & kAudioFormatFlagIsFloat && format->mBitsPerChannel == 32;
@@ -102,7 +110,12 @@ static void tap_process(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudio
                         CMItemCount *framesOut, MTAudioProcessingTapFlags *flagsOut) {
     if (MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, NULL, framesOut) != noErr) return;
     Equalizer *e = MTAudioProcessingTapGetStorage(tap);
-    if (!e || !e->floats || !atomic_load(&active)) return;
+    if (!e || !e->floats) return;
+    if (tf_sing_active(e->sing) && e->channels == 2) {
+        if (e->interleaved) tf_sing_run(e->sing, buffers->mBuffers[0].mData, (float *)buffers->mBuffers[0].mData + 1, 2, (int)*framesOut);
+        else if (buffers->mNumberBuffers == 2) tf_sing_run(e->sing, buffers->mBuffers[0].mData, buffers->mBuffers[1].mData, 1, (int)*framesOut);
+    }
+    if (!atomic_load(&active)) return;
     refresh(e);
     if (e->interleaved) {
         for (int c = 0; c < e->channels && c < CHANNELS; c++) run(e, (float *)buffers->mBuffers[0].mData + c, (int)*framesOut, e->channels, c);

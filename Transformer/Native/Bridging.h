@@ -1,5 +1,6 @@
 #include "engines.h"
 #include "equalizer.h"
+#include "sing.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <locale.h>

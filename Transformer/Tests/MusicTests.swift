@@ -225,6 +225,51 @@ final class MusicTests: XCTestCase {
         Player.shared.close()
     }
 
+    /// The singer is in the middle of the mix, the guitar on the left, the bass below.
+    func testSingingAlong() async throws {
+        let rate = 44100.0, count = Int(rate) * 4
+        func wave(_ pitch: Double, _ loud: Double) -> [Float] { (0..<count).map { Float(loud * sin(2 * .pi * pitch * Double($0) / rate)) } }
+        let voice = wave(900, 0.3), guitar = wave(1500, 0.3), bass = wave(60, 0.3)
+        /// How much of one wave is in the sound. The result comes 2048 samples late.
+        func loudness(_ sound: [Float], _ of: [Float]) -> Double {
+            var both = 0.0, own = 0.0
+            for i in Int(rate) * 2..<count {
+                let was = Double(of[i - 2048])
+                both += Double(sound[i]) * was
+                own += was * was
+            }
+            return both / own
+        }
+        var left = [Float](repeating: 0, count: count), right = left
+        for i in 0..<count {
+            right[i] = voice[i] + bass[i]
+            left[i] = right[i] + guitar[i]
+        }
+        tf_sing_set(0)
+        let sing = try XCTUnwrap(tf_sing_new(rate))
+        for start in stride(from: 0, to: count, by: 1024) {
+            left.withUnsafeMutableBufferPointer { l in right.withUnsafeMutableBufferPointer { r in tf_sing_run(sing, l.baseAddress! + start, r.baseAddress! + start, 1, Int32(min(1024, count - start))) } }
+        }
+        tf_sing_free(sing)
+        tf_sing_set(1)
+        XCTAssertLessThan(abs(loudness(left, voice)), 0.12)
+        XCTAssertGreaterThan(loudness(left, guitar), 0.8)
+        XCTAssertGreaterThan(loudness(right, bass), 0.95)
+
+        let sound = Equalizer.shared
+        sound.isOn = false
+        Player.shared.play([Tune.file(try tone("sing.wav", seconds: 8))])
+        try await wait("it should play") { Player.shared.clock.time > 0.5 }
+        XCTAssertNil(Player.shared.engine.currentItem?.audioMix)
+        sound.sings = true
+        try await wait("the sound should come through the app") { Player.shared.engine.currentItem?.audioMix != nil }
+        let time = Player.shared.clock.time
+        try await wait("it should go on playing") { Player.shared.clock.time > time + 1 }
+        sound.sings = false
+        try await wait("the sound should be left alone again") { Player.shared.engine.currentItem?.audioMix == nil }
+        Player.shared.close()
+    }
+
     func testLibraryAndBackup() throws {
         let store = MusicStore.shared, song = tune("song.m4a", "Kept \(UUID().uuidString.prefix(4))")
         let list = store.makePlaylist("Mine", [song])

@@ -603,7 +603,7 @@ final class Player: NSObject, ObservableObject {
             guard let kept = SoundQuality.allCases.lazy.compactMap({ SongCache.find(tune, $0) }).first(where: { $0.file != nil }) else { throw AppError.message("“\(tune.title)” isn't on this iPhone, and you're offline.") }
             return kept
         }
-        let quality = SoundQuality.chosen, tap = Equalizer.shared.isOn
+        let quality = SoundQuality.chosen, tap = Equalizer.shared.isNeeded
         if let kept = SongCache.find(tune, quality), kept.file != nil || !whole && !(tap && kept.url?.contains(".m3u8") == true) { return kept }
         let ready = try await Music.prepare(tune, quality, into: SongCache.folder(tune, quality), ahead: ahead, whole: whole, tap: tap)
         SongCache.remember(ready, as: tune, quality)
@@ -851,7 +851,7 @@ final class Player: NSObject, ObservableObject {
 
     private func equalize(_ item: AVPlayerItem) {
         // Switched off, nothing at all sits between the file and the speaker.
-        guard Equalizer.shared.isOn, item.audioMix == nil else { return }
+        guard Equalizer.shared.isNeeded, item.audioMix == nil else { return }
         Task {
             guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, let tap = tf_equalizer_tap() else { return }
             let input = AVMutableAudioMixInputParameters(track: track)
@@ -864,7 +864,8 @@ final class Player: NSObject, ObservableObject {
 
     private func equalizerChanged() {
         guard let item, !isLoading else { return }
-        if !Equalizer.shared.isOn { item.audioMix = nil; upcoming?.item.audioMix = nil; return }
+        if !Equalizer.shared.isNeeded { item.audioMix = nil; upcoming?.item.audioMix = nil; return }
+        if item.audioMix != nil { return }
         if (item.asset as? AVURLAsset)?.url.pathExtension == "m3u8", !isLive, !showsVideo { return load(index, at: clock.time) }
         equalize(item)
         if let next = upcoming?.item { equalize(next) }

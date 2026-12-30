@@ -164,6 +164,12 @@ struct NowPlayingFace: View {
             }
         case .lyrics:
             LyricsView(tune: tune, moved: { touches += 1; if quiet { withAnimation(Motion.swap) { quiet = false } } })
+                .overlay(alignment: .bottomTrailing) {
+                    if !player.isLive {
+                        SingControl { touches += 1 }.padding(.trailing, 12).padding(.bottom, 14)
+                            .opacity(quiet ? 0 : 1).allowsHitTesting(!quiet).accessibilityHidden(quiet)
+                    }
+                }
                 .frame(width: plan.stage.width + 24, height: max(1, plan.stage.height)).offset(x: plan.stage.minX - 12, y: plan.stage.minY)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 46)), removal: .opacity))
         case .queue:

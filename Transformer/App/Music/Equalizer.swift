@@ -21,6 +21,21 @@ final class Equalizer: ObservableObject {
 
     @Published var isOn: Bool { didSet { apply(); if isOn != oldValue { changed?() } } }
     @Published var bands: [Float] { didSet { apply() } }
+    /// Sing along: the singer steps back.
+    @Published var sings = false {
+        didSet {
+            tf_sing_set(sings ? voice : 1)
+            guard sings != oldValue else { return }
+            if sings { changed?() } else {
+                // The voice fades back in before the sound is left alone again.
+                Task { try? await Task.sleep(nanoseconds: 700_000_000); if !sings { changed?() } }
+            }
+        }
+    }
+    /// How much is left of the singer then, from 0 to 1.
+    @Published var voice: Float = 0.25 { didSet { tf_sing_set(sings ? voice : 1) } }
+    /// The sound has to come through here at all.
+    var isNeeded: Bool { isOn || sings }
     /// Called when it's switched on or off.
     var changed: (() -> Void)?
 
