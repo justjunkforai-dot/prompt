@@ -17,6 +17,8 @@ typedef struct {
 int af_media_probe(const char *path, AFMediaInfo *info);
 /// Puts the sound of one file into another container, bit for bit. Doesn't wait for ffmpeg to be free. Returns 0 on success.
 int af_copy_sound(const char *input, const char *output);
+/// How loud a song is to people, in LUFS (ITU-R BS.1770). -100 when that can't be told.
+double af_loudness(const char *path);
 /// Runs an ffmpeg command line. Not re-entrant: callers must serialise.
 int af_ffmpeg_run(int argc, char **argv);
 void af_ffmpeg_cancel(void);

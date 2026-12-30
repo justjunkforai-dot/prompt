@@ -107,6 +107,13 @@ final class ForYou: ObservableObject {
         return count.filter { $0.value.0 >= atLeast && !taste.isBlocked($0.value.1) }.sorted { ($0.value.0, $0.key) > ($1.value.0, $1.key) }.prefix(40).map(\.value.1)
     }
 
+    /// The songs that were heard most since a day.
+    func favourites(since date: Date, count: Int) -> [(tune: Tune, times: Int)] {
+        var times: [String: (Tune, Int)] = [:]
+        for listen in taste.listens where listen.date > date && listen.share > 0.4 { times[Taste.song(listen.tune), default: (listen.tune, 0)].1 += 1 }
+        return times.sorted { ($0.value.1, $1.key) > ($1.value.1, $0.key) }.prefix(count).map { ($0.value.0, $0.value.1) }
+    }
+
     var cards: [Mix] {
         var cards = page.mixes
         if let weekly = page.weekly, !weekly.tunes.isEmpty { cards.insert(weekly, at: min(1, cards.count)) }
@@ -455,17 +462,30 @@ struct TasteView: View {
     @ObservedObject private var mine = ForYou.shared
     @EnvironmentObject private var library: Library
     @State private var forgetting = false
+    @State private var days = 30
 
     var body: some View {
-        let profile = mine.profile, month = Date().addingTimeInterval(-86400 * 30)
+        let profile = mine.profile, month = days == 0 ? .distantPast : Date().addingTimeInterval(-86400 * Double(days)), top = mine.favourites(since: month, count: 10)
         let recent = mine.taste.listens.filter { $0.date > month }
         let minutes = Int(recent.reduce(0) { $0 + ($1.tune.duration ?? 200) * $1.share } / 60)
         let artists = ForYou.favourites(mine.taste, profile, count: 10), strongest = artists.first.flatMap { profile.artists[Taste.artists($0).first ?? ""] } ?? 1
         List {
-            Section("The last 30 days") {
+            Section {
+                Picker("Time", selection: $days) { Text("Week").tag(7); Text("Month").tag(30); Text("Year").tag(365); Text("Always").tag(0) }.pickerStyle(.segmented)
                 row("Listened", minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min")
                 row("Songs played", "\(recent.filter { $0.share > 0.3 }.count)")
                 row("Skipped", "\(recent.filter(\.skipped).count)")
+            }
+            if !top.isEmpty {
+                Section("Your songs") {
+                    ForEach(Array(top.enumerated()), id: \.element.tune.id) { n, one in
+                        HStack(spacing: 12) {
+                            Text("\(n + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 22)
+                            TuneRow(tune: one.tune, among: top.map(\.tune))
+                            Text("\(one.times)×").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             if !artists.isEmpty {
                 Section("Your artists") {

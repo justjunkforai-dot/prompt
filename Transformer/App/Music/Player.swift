@@ -66,6 +66,8 @@ final class Player: NSObject, ObservableObject {
     private var artwork: (id: String, art: MPMediaItemArtwork)?
     private var background = UIBackgroundTaskIdentifier.invalid
     private(set) var flow = Flow()
+    /// Quieter than full, so that every song sounds as loud as the others.
+    private var level: Float = 1
     /// Songs that were heard since the last time something was picked.
     private var lessons = 0
     /// Where the songs come from that go with others.
@@ -507,6 +509,8 @@ final class Player: NSObject, ObservableObject {
         isLoading = false
         isLive = ready.live == true
         format = ready.format ?? ""
+        level = Self.level(ready.loudness)
+        engine.volume = level
         // What the site knows is better than what the list said; an imported name becomes the real song.
         if let i = queue.firstIndex(where: { $0.id == entry.id }), queue[i].tune != ready.item, entry.tune.source != "file" {
             store.found(ready.item, for: entry.tune)
@@ -556,7 +560,19 @@ final class Player: NSObject, ObservableObject {
         AVURLAsset(url: url, options: url.isFileURL || headers?.isEmpty != false ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers ?? [:]])
     }
 
+    /// Loud songs are turned down to what streaming services play at. Quiet ones stay: more would distort them.
+    private static func level(_ loudness: Double?) -> Float { UserDefaults.standard.bool(forKey: "even-loudness") ? loudness.map { $0 > -70 ? Float(min(1, pow(10, (-14 - $0) / 20))) : 1 } ?? 1 : 1 }
+
     private func prepare(_ tune: Tune, ahead: Bool, whole: Bool = false) async throws -> Music.Ready {
+        var ready = try await fetch(tune, ahead: ahead, whole: whole)
+        if UserDefaults.standard.bool(forKey: "even-loudness"), ready.loudness == nil, ready.live != true, let file = ready.file {
+            ready.loudness = await Task.detached(priority: .userInitiated) { af_loudness(file) }.value
+            if tune.source != "file", store.file(of: tune) == nil { SongCache.remember(ready, as: tune, SoundQuality.chosen) }
+        }
+        return ready
+    }
+
+    private func fetch(_ tune: Tune, ahead: Bool, whole: Bool) async throws -> Music.Ready {
         if let kept = store.file(of: tune) { return try await Self.own(kept.url, tune, kept.format) }
         if let file = tune.fileURL {
             guard FileManager.default.fileExists(atPath: file.path) else { throw AppError.message("“\(tune.title)” isn't on this iPhone any more.") }
@@ -786,14 +802,14 @@ final class Player: NSObject, ObservableObject {
     func setSleep(_ new: Sleep?) {
         sleep = new
         sleeping?.cancel()
-        engine.volume = 1
+        engine.volume = level
         updateEnding()
         guard case .at(let date) = new else { return }
         sleeping = Task {
             try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow - 8) * 1e9))
             for step in 0..<40 {
                 if Task.isCancelled { return }
-                engine.volume = 1 - Float(step) / 40
+                engine.volume = level * (1 - Float(step) / 40)
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
             if Task.isCancelled { return }

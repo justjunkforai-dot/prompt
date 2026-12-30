@@ -224,6 +224,35 @@ struct PlayButtons: View {
 
 // MARK: Lists
 
+enum Order: String, CaseIterable, Identifiable {
+    case own, title, artist, album, longest, shortest
+    var id: String { rawValue }
+    var name: String { self == .own ? "Own order" : rawValue.capitalized }
+    func sort(_ tunes: [Tune]) -> [Tune] {
+        func by(_ text: (Tune) -> String) -> [Tune] {
+            tunes.enumerated().sorted { a, b in
+                let order = text(a.element).localizedStandardCompare(text(b.element))
+                return order == .orderedSame ? a.offset < b.offset : order == .orderedAscending
+            }.map(\.element)
+        }
+        switch self {
+        case .own: return tunes
+        case .title: return by { $0.title }
+        case .artist: return by { $0.artist ?? "" }
+        case .album: return by { $0.album ?? "" }
+        case .longest: return tunes.sorted { $0.duration ?? 0 > $1.duration ?? 0 }
+        case .shortest: return tunes.sorted { $0.duration ?? .infinity < $1.duration ?? .infinity }
+        }
+    }
+}
+
+struct SortMenu: View {
+    @Binding var order: Order
+    var body: some View {
+        Menu { Picker("Sort", selection: $order) { ForEach(Order.allCases) { Text($0.name).tag($0) } } } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
+    }
+}
+
 struct SongList: View {
     enum Kind { case fixed([Tune]), liked, downloads, files, recent, most, saved }
     let title: String
@@ -232,6 +261,7 @@ struct SongList: View {
     @ObservedObject private var store = MusicStore.shared
     @State private var files: [Tune]?
     @State private var filter = ""
+    @State private var order = Order.own
 
     private var tunes: [Tune] {
         switch kind {
@@ -256,7 +286,7 @@ struct SongList: View {
     }
 
     var body: some View {
-        let all = tunes, shown = filter.isEmpty ? all : all.filter { ($0.title + " " + $0.line).localizedCaseInsensitiveContains(filter) }, songs = shown.filter(\.plays)
+        let all = order.sort(tunes), shown = filter.isEmpty ? all : all.filter { ($0.title + " " + $0.line).localizedCaseInsensitiveContains(filter) }, songs = shown.filter(\.plays)
         List {
             if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).plainRow() }
             if case .liked = kind, filter.isEmpty { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
@@ -277,6 +307,7 @@ struct SongList: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if all.count > 1 { SortMenu(order: $order) }
                     if !songs.isEmpty {
                         Button { Player.shared.addToQueue(songs) } label: { Label("Add all to queue", systemImage: "text.append") }
                         Button { library.filing = .init(tunes: songs) } label: { Label("Add all to playlist…", systemImage: "music.note.list") }
@@ -329,9 +360,11 @@ struct PlaylistView: View {
     @State private var deleting = false
     @State private var name = ""
     @State private var editing = EditMode.inactive
+    @State private var order = Order.own
 
     var body: some View {
         if let list = store.playlist(id) {
+            let shown = order.sort(list.tunes)
             List {
                 VStack(spacing: 16) {
                     PlaylistCover(tunes: list.tunes).frame(width: 190, height: 190).shadow(color: .black.opacity(0.5), radius: 24, y: 12)
@@ -339,7 +372,7 @@ struct PlaylistView: View {
                         Text(list.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                         Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
                     }
-                    PlayButtons(tunes: list.tunes)
+                    PlayButtons(tunes: shown)
                     KeepOfflineToggle(key: id.uuidString, tunes: list.tunes)
                 }
                 .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 12).plainRow()
@@ -350,8 +383,8 @@ struct PlaylistView: View {
                     }
                     .frame(maxWidth: .infinity).padding(24).plainRow()
                 }
-                ForEach(list.tunes) { TuneRow(tune: $0, among: list.tunes).plainRow() }
-                    .onDelete { places in store.change(id) { $0.tunes.remove(atOffsets: places) } }
+                ForEach(shown) { TuneRow(tune: $0, among: shown).plainRow() }
+                    .onDelete { places in let gone = Set(places.map { shown[$0].id }); store.change(id) { $0.tunes.removeAll { gone.contains($0.id) } } }
                     .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
                 if !list.tunes.isEmpty, !editing.isEditing { FittingSongs(list: list).plainRow() }
             }
@@ -362,7 +395,8 @@ struct PlaylistView: View {
                 ToolbarItem(placement: .primaryAction) {
                     if editing.isEditing { Button("Done") { editing = .inactive }.fontWeight(.semibold) } else {
                         Menu {
-                            Button { editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
+                            SortMenu(order: $order)
+                            Button { order = .own; editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
                             Button { name = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                             Button { Player.shared.playWithDiscoveries(list.tunes) } label: { Label("Shuffle with new songs", systemImage: "sparkles") }
                             Button { Player.shared.playNext(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }

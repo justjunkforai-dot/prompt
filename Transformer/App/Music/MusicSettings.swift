@@ -7,6 +7,7 @@ struct MusicSettings: View {
     @ObservedObject private var equalizer = Equalizer.shared
     @AppStorage("sound-quality") private var quality = SoundQuality.original.rawValue
     @AppStorage("autoplay") private var autoplay = true
+    @AppStorage("even-loudness") private var even = false
     @AppStorage("song-cache") private var room = 1000
     @State private var used: Int?
     @State private var backup: URL?
@@ -34,6 +35,7 @@ struct MusicSettings: View {
                 OfflineSettings()
                 Section("Playing") {
                     Toggle("Autoplay similar songs", isOn: $autoplay)
+                    Toggle(isOn: $even) { VStack(alignment: .leading, spacing: 3) { Text("Even loudness"); Text("Turns loud songs down so that all sound alike. Works from the next song.").font(.footnote).foregroundStyle(.secondary) } }
                     Button { dismiss(); library.music.append(.taste) } label: { HStack { Text("Your taste"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()) }.buttonStyle(.plain)
                     NavigationLink { EqualizerView(isSheet: false) } label: { HStack { Text("Equalizer"); Spacer(); Text(equalizer.isOn ? equalizer.preset ?? "Custom" : "Off").foregroundStyle(.secondary) } }
                 }

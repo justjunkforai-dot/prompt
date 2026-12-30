@@ -136,6 +136,29 @@ final class MusicTests: XCTestCase {
         }
     }
 
+    func testEvenLoudness() async throws {
+        let loud = try tone("loud.wav", seconds: 3, pitch: 997)
+        var wave = try Data(contentsOf: loud)
+        // Ten times as loud as the tests' usual tone would clip; five times is close to what's in the charts.
+        for i in stride(from: 44, to: wave.count - 1, by: 2) {
+            let value = Int16(bitPattern: UInt16(wave[i]) | UInt16(wave[i + 1]) << 8), more = UInt16(bitPattern: value * 5)
+            wave[i] = UInt8(more & 255); wave[i + 1] = UInt8(more >> 8)
+        }
+        let quiet = af_loudness(loud.path)
+        try wave.write(to: loud)
+        let measured = af_loudness(loud.path)
+        XCTAssertEqual(measured - quiet, 20 * log10(5), accuracy: 0.2)
+        XCTAssertEqual(measured, 20 * log10(30000 / 32768) - 3.01, accuracy: 0.3)
+        XCTAssertLessThan(af_loudness("/nothing"), -90)
+        UserDefaults.standard.set(true, forKey: "even-loudness")
+        defer { UserDefaults.standard.set(false, forKey: "even-loudness"); Player.shared.close() }
+        Player.shared.play([Tune.file(loud)])
+        try await wait("it should play") { Player.shared.clock.time > 0.3 }
+        XCTAssertEqual(Double(Player.shared.engine.volume), pow(10, (-14 - measured) / 20), accuracy: 0.02)
+        let start = Date(), opus = try await Music.prepare(tune("song.webm"), .original, into: Paths.temporary(), ahead: false)
+        print("CHECKED loudness: \(measured), of an Opus song \(af_loudness(opus.file ?? "")) in \(Date().timeIntervalSince(start)) s with fetching")
+    }
+
     func testEqualizer() {
         func strength(_ pitch: Double, _ bands: [Float], _ on: Bool) -> Float {
             var wave = (0..<44100).map { Float(sin(Double($0) * 2 * .pi * pitch / 44100) * 0.25) }

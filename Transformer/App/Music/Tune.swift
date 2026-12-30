@@ -146,6 +146,8 @@ enum Music {
         var format: String?
         var length: Double?
         var live: Bool?
+        /// In LUFS, once it was measured.
+        var loudness: Double?
     }
 
     static func words(_ text: String) async throws -> [String] {
