@@ -233,7 +233,9 @@ private class Pptx(val zip: Package) {
         val anchor = when (bodies.firstNotNullOfOrNull { it["anchor"] }) { "ctr" -> 0; "b" -> 1; else -> -1 }
         val where = box(look) ?: parents.firstNotNullOfOrNull { box(it.first("spPr")) }
         if (lines.all { it.runs.isEmpty() } && color == null && edge == null) return null
-        val form = if (node.name == "cxnSp") "line" else look?.first("prstGeom")?.get("prst") ?: "rect"
+        val x = look?.first("xfrm")
+        val geometry = look?.first("prstGeom")?.get("prst") ?: "rect"
+        val form = if (node.name == "cxnSp" || geometry == "line") if ((x?.get("flipH") == "1") != (x?.get("flipV") == "1")) "lineUp" else "line" else geometry
         return SlideShow.Shape(where?.let(place), isTitle, lines, fill = color, edge = edge, edgeWidth = (ln?.get("w")?.toDoubleOrNull() ?: 9525.0) / 12700, form = form, path = look?.first("custGeom")?.let(::path), anchor = anchor, inset = inset)
     }
 

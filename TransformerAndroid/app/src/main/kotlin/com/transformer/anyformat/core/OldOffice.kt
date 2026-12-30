@@ -338,7 +338,7 @@ internal object OldWord {
             if (false in shown) return
             when (c) {
                 '\r', '\u0007', '\u000C' -> return end(c, shape())
-                '\u0001', '\u0008' -> { if (look != null && look.picture >= 0 && data != null) runCatching { Compound.picture(data, look.picture, look.picture + data.i32(look.picture)) }.getOrNull()?.let(RichDoc::picture)?.let(doc::picture); return }
+                '\u0001', '\u0008' -> { val from = data; if (look != null && look.picture >= 0 && from != null) runCatching { Compound.picture(from, look.picture, look.picture + from.i32(look.picture)) }.getOrNull()?.let(RichDoc::picture)?.let(doc::picture); return }
             }
             if (look?.hidden == true || look?.special == true) return
             val letter = when (c) { '\u000B' -> '\n'; '\u001E' -> '-'; '\u001F' -> return; else -> if (c < ' ' && c != '\t') return else c }

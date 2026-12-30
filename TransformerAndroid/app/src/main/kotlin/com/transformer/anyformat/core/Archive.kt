@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 class LittleEndian {
     private val out = ByteArrayOutputStream()
     val data: ByteArray get() = out.toByteArray()
+    val size: Int get() = out.size()
     fun add8(vararg values: Int) = apply { for (n in values) out.write(n) }
     fun add16(vararg values: Int) = apply { for (n in values) add8(n, n shr 8) }
     fun add32(vararg values: Int) = apply { for (n in values) add8(n, n shr 8, n shr 16, n shr 24) }
