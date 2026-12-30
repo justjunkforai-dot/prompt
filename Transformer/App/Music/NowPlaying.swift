@@ -15,7 +15,7 @@ struct MiniPlayer: View {
                             CoverView(tune: tune, size: 42, radius: 9)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(tune.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text(tune.artist ?? tune.detail ?? "").font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                                if let by = tune.artist ?? tune.detail, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                             }
                             Spacer(minLength: 0)
                         }
@@ -134,8 +134,10 @@ struct NowPlayingView: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tune.title).font(.title3.weight(.bold)).lineLimit(1).accessibilityIdentifier("now-title")
-                    Button(tune.artist ?? tune.detail ?? " ") { if let artist = tune.artistPage { Go.open(artist, library) } }
-                        .font(.body).foregroundStyle(.white.opacity(0.65)).lineLimit(1).disabled(tune.artistId == nil)
+                    if let by = tune.artist ?? tune.detail, !by.isEmpty {
+                        Button(by) { if let artist = tune.artistPage { Go.open(artist, library) } }
+                            .font(.body).foregroundStyle(.white.opacity(0.65)).lineLimit(1).disabled(tune.artistId == nil)
+                    }
                 }
                 Spacer(minLength: 0)
                 Button { store.toggleLike(tune); UIImpactFeedbackGenerator(style: .light).impactOccurred() } label: {
@@ -379,7 +381,7 @@ struct QueueView: View {
                                 CoverView(tune: entry.tune, size: 42, radius: 8)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(entry.tune.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(entry.tune.artist ?? "").font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                                    if let by = entry.tune.artist, !by.isEmpty { Text(by).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
                                     if let reason = entry.reason { Text(reason).font(.caption2).foregroundStyle(.white.opacity(0.42)).lineLimit(1) }
                                 }
                                 Spacer(minLength: 0)

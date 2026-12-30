@@ -199,7 +199,7 @@ extension ScreenTests {
         snap("34-song-menu")
         app.buttons["Equalizer"].tap()
         XCTAssert(app.switches["equalizer"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Rock"].tap()
+        app.buttons["Bass boost"].tap()
         sleep(1)
         snap("35-equalizer")
         app.buttons["Done"].firstMatch.tap()
@@ -266,7 +266,9 @@ extension ScreenTests {
             }
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }
-        app.buttons["filter-soundcloud"].tap()
+        let chip = app.buttons["filter-soundcloud"], first = app.buttons["filter-songs"]
+        for _ in 0..<4 where !chip.isHittable { (first.isHittable ? first : app.buttons["filter-videos"]).swipeLeft() }
+        chip.tap()
         let song = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tune-'")).firstMatch
         guard song.waitForExistence(timeout: 60) else { throw XCTSkip("SoundCloud didn't answer") }
         sleep(3)

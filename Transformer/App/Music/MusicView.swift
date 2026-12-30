@@ -288,7 +288,7 @@ struct SongList: View {
     var body: some View {
         let all = order.sort(tunes), shown = filter.isEmpty ? all : all.filter { ($0.title + " " + $0.line).localizedCaseInsensitiveContains(filter) }, songs = shown.filter(\.plays)
         List {
-            if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).plainRow() }
+            if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).padding(.vertical, 8).plainRow() }
             if case .liked = kind, filter.isEmpty { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
             ForEach(shown) { tune in
                 TuneRow(tune: tune, among: songs).plainRow()

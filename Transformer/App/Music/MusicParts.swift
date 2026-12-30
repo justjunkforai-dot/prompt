@@ -138,9 +138,11 @@ struct TuneRow: View {
                             Text(tune.title).font(.body.weight(isCurrent ? .semibold : .regular)).lineLimit(1)
                             if tune.explicit == true { Image(systemName: "e.square.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Explicit") }
                         }
-                        HStack(spacing: 5) {
-                            if store.all.downloads[tune.id] != nil { Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Downloaded") }
-                            Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        if !line.isEmpty || store.all.downloads[tune.id] != nil {
+                            HStack(spacing: 5) {
+                                if store.all.downloads[tune.id] != nil { Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Downloaded") }
+                                Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                     }
                     Spacer(minLength: 0)

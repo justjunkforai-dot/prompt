@@ -88,25 +88,29 @@ struct EqualizerView: View {
 
     private var content: some View {
         ScrollView {
-            VStack(spacing: 24) {
+            VStack(spacing: 18) {
                 Toggle(isOn: $equalizer.isOn) {
                     VStack(alignment: .leading, spacing: 3) { Text("Equalizer").font(.body.weight(.medium)); Text("Off plays the sound exactly as it is.").font(.footnote).foregroundStyle(.secondary) }
                 }
                 .tint(Color(white: 0.55)).padding(16).pane(18).accessibilityIdentifier("equalizer")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Equalizer.presets, id: \.name) { preset in
+                            let on = equalizer.isOn && equalizer.preset == preset.name
+                            Button { equalizer.bands = preset.bands; equalizer.isOn = true } label: {
+                                Text(preset.name).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 36).foregroundStyle(on ? .black : .white)
+                                    .background { if on { Capsule().fill(Theme.silver) } else { Capsule().fill(.white.opacity(0.08)) } }
+                            }
+                            .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .padding(.horizontal, -20)
                 HStack(spacing: 6) {
                     ForEach(Equalizer.names.indices, id: \.self) { n in BandSlider(name: Equalizer.names[n], value: $equalizer.bands[n]) }
                 }
                 .frame(height: 210).padding(16).pane(18)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
-                    ForEach(Equalizer.presets, id: \.name) { preset in
-                        Button { equalizer.bands = preset.bands; equalizer.isOn = true } label: {
-                            Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 44)
-                                .foregroundStyle(equalizer.preset == preset.name ? .black : .white)
-                                .background { if equalizer.preset == preset.name { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.silver) } }
-                        }
-                        .buttonStyle(TileButton())
-                    }
-                }
             }
             .padding(20)
         }
