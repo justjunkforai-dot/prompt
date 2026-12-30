@@ -103,7 +103,7 @@ struct FolderView: View {
             VStack(spacing: 12) {
                 Button { picking = true } label: { Text("Choose files").frame(maxWidth: .infinity) }.buttonStyle(SilverButton())
                 Button { pickingPhotos = true } label: { Text("Choose photos").frame(maxWidth: .infinity) }.buttonStyle(GlassButton())
-                Button { library.linking = .init() } label: { Text("Download from a link").frame(maxWidth: .infinity) }.buttonStyle(GlassButton())
+                Button { library.linking = .init() } label: { Text("Download from a link").frame(maxWidth: .infinity) }.buttonStyle(GlassButton()).accessibilityIdentifier("empty-link")
             }
             .frame(maxWidth: 300).padding(.top, 18)
         }

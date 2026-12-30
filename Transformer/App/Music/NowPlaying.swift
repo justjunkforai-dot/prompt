@@ -11,7 +11,7 @@ struct MiniPlayer: View {
         VStack(spacing: 8) {
             if let notice = player.notice, !player.isOpen { NoticeText(text: notice) }
             if let tune = player.tune {
-                MiniFace(tune: tune)
+                MiniFace(tune: tune).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(height: Self.height)
                     .background { CardSpot() }
                     .frame(maxWidth: 560)

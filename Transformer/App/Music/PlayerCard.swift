@@ -159,7 +159,7 @@ struct PlayerCard: View {
                 backdrop(tune, plan).frame(width: size.width, height: size.height)
                     .opacity(up ? 1 : 0).animation(up ? .easeOut(duration: 0.2) : .easeIn(duration: 0.34), value: up)
                 if !card.covers {
-                    MiniFace(tune: tune, showsCover: false).frame(width: max(home.width, 1), height: max(home.height, 1))
+                    MiniFace(tune: tune, showsCover: false).dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: max(home.width, 1), height: max(home.height, 1))
                         .opacity(up ? 0 : 1).animation(up ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.18), value: up)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }

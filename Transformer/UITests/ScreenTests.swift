@@ -21,6 +21,8 @@ final class ScreenTests: XCTestCase {
 
     /// On failure, shows what was really on screen.
     override func tearDown() {
+        // Here and not in the test: a failure ends that one on the spot.
+        defer { XCUIDevice.shared.orientation = .portrait }
         // Also after a failure, or the film would never end.
         if let folder = ProcessInfo.processInfo.environment["RESULTS"] { try? FileManager.default.removeItem(atPath: folder + "/film") }
         if (testRun?.failureCount ?? 0) > 0 {
@@ -153,7 +155,6 @@ final class ScreenTests: XCTestCase {
     /// Very large letters, and the phone lying on its side: everything can still be reached.
     func testBigLettersAndLyingDown() throws {
         continueAfterFailure = false
-        defer { XCUIDevice.shared.orientation = .portrait }
         start(["-samples", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
         app.buttons["Library"].firstMatch.tap()
@@ -189,7 +190,7 @@ final class ScreenTests: XCTestCase {
         app.launchArguments = ["-empty"]
         app.launch()
         app.tabBars.buttons["Files"].firstMatch.tap()
-        let link = app.buttons["Download from a link"].firstMatch
+        let link = app.buttons["empty-link"].firstMatch
         XCTAssert(link.waitForExistence(timeout: 20))
         for _ in 0..<4 where !link.isHittable { app.swipeUp() }
         sleep(1)
