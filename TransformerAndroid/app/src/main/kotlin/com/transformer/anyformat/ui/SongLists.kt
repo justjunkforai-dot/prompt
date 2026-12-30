@@ -1,12 +1,10 @@
 package com.transformer.anyformat.ui
 
-import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -47,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -68,14 +64,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.transformer.anyformat.core.FileKind
-import com.transformer.anyformat.core.Native
-import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.music.ForYou
+import com.transformer.anyformat.music.LocalMusic
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +77,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Suppress("EnumEntryName") enum class Order(val title: String) {
+@Suppress("EnumEntryName") enum class Order(val label: String) {
     own("Own order"), title("Title"), artist("Artist"), album("Album"), longest("Longest"), shortest("Shortest");
 
     /** Slow for long lists: not on the main thread. What's the same stays in its own order. */
@@ -113,7 +106,7 @@ import kotlinx.coroutines.withContext
 }
 @Composable internal fun SortItems(order: Order, back: (() -> Unit)? = null, choose: (Order) -> Unit) {
     back?.let { MenuBack("Sort", it) }
-    for (one in Order.entries) MenuItem(one.title, chosen = one == order) { Feel.tick(); choose(one) }
+    for (one in Order.entries) MenuItem(one.label, chosen = one == order) { Feel.tick(); choose(one) }
 }
 
 fun summary(tunes: List<Tune>): String {
@@ -125,40 +118,20 @@ fun summary(tunes: List<Tune>): String {
 }
 fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 
-/** The user's own audio files, wherever they are in the Files tab. */
-object LocalMusic {
-    /** What's written in the files that were read already. */
-    val known = mutableStateMapOf<String, Tune>()
-
-    /** Not on the main thread. */
-    fun find(): List<Tune> = Paths.documents.walk().onEnter { !it.name.startsWith(".") }.filter { !it.name.startsWith(".") && FileKind.byName(it.name) == FileKind.AUDIO && it.isFile }
-        .map { it to it.lastModified() }.sortedByDescending { it.second }.map { Tune.file(it.first) }.toList()
-
-    /** Fills in the name, artist and album written in the file. */
-    fun read(tune: Tune): Tune {
-        val file = tune.file ?: return tune
-        val reader = MediaMetadataRetriever()
-        var better = tune
-        try {
-            reader.setDataSource(file.path)
-            fun text(key: Int) = reader.extractMetadata(key)?.trim()?.ifEmpty { null }
-            better = tune.copy(title = text(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: tune.title, artist = text(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: text(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                album = text(MediaMetadataRetriever.METADATA_KEY_ALBUM), duration = text(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()?.div(1000)?.takeIf { it > 0 })
-        } catch (_: Exception) {} finally { runCatching { reader.release() } }
-        return if (better.duration != null) better else better.copy(duration = runCatching { Native.probe(file.path)?.duration }.getOrNull()?.takeIf { it > 0 })
-    }
-}
 /** The user's own files without what was downloaded; null as long as nobody has looked. The names written in them come in one after the other. */
 @Composable fun rememberFiles(): List<Tune>? {
     val version = Library.version
     val found by produceState<List<Tune>?>(null, version) {
         val mine = MusicStore.all.downloads.values.mapTo(HashSet()) { it.path }
         val all = withContext(Dispatchers.IO) { LocalMusic.find().filter { it.key !in mine } }
-        value = all
-        for (tune in all) if (tune.id !in LocalMusic.known) LocalMusic.known[tune.id] = withContext(Dispatchers.IO) { LocalMusic.read(tune) }
+        value = all.map { LocalMusic.known[it.id] ?: it }
+        // A few at a time: every new list is laid out anew.
+        for (some in all.filter { it.id !in LocalMusic.known }.chunked(8)) {
+            LocalMusic.known = LocalMusic.known + some.map { it.id to LocalMusic.read(it) }
+            value = all.map { LocalMusic.known[it.id] ?: it }
+        }
     }
-    val files = found ?: return null
-    return files.map { LocalMusic.known[it.id] ?: it }
+    return found
 }
 /** What was downloaded and is still here. Looking at every file takes a moment, so what should be here is shown first. */
 @Composable fun rememberDownloads(): List<Tune> {
@@ -226,10 +199,19 @@ object LocalMusic {
             if (songs.size > 1) item("play", "play") { PlayButtons(songs, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
             if (kind == SongsOf.liked && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
             tuneRows(shown, keys, songs, after = 1)
+            if (kind == SongsOf.files && tunes != null && filter.isBlank() && !LocalMusic.isAllowed) item("allow", "allow") { AllowPhone(Modifier.padding(horizontal = 20.dp).padding(top = if (shown.isEmpty()) 8.dp else 20.dp)) }
         }
         if (tunes == null) Centered { CircularProgressIndicator(Modifier.size(34.dp), Color.White, 3.dp) }
         else if (shown.isEmpty()) Centered { EmptyText(if (filter.isBlank()) kind.empty else "Nothing matches “${filter.trim()}”") }
     }
+}
+
+/** Songs of other players only show up when the user allows it. */
+@Composable private fun AllowPhone(modifier: Modifier) = Column(modifier.fillMaxWidth().pane(20.dp).padding(18.dp), Arrangement.spacedBy(12.dp)) {
+    var isRefused by remember { mutableStateOf(false) }
+    Text("Music that's already here", style = Type.headline)
+    Text(if (isRefused) "Allow “Music and audio” for Transformer in the phone's settings first." else "Songs that other apps put on this phone can be played here too. Android asks you first.", style = Type.subheadline, color = Theme.second)
+    GlassButton("Show all music on this phone", Modifier.fillMaxWidth().testTag("allow-music")) { LocalMusic.ask { yes -> isRefused = !yes; if (yes) Library.changed() } }
 }
 
 // MARK: Playlists

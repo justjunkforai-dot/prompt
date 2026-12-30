@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.music.Music
+import com.transformer.anyformat.music.LocalMusic
 import com.transformer.anyformat.music.MusicPage
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Offline
@@ -107,7 +108,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
             Offline.lookNow()
             val words = asked.lowercase().split(' ').filter { it.isNotEmpty() }
             val songs = Offline.songs
-            val known = LocalMusic.known.toMap()
+            val known = LocalMusic.known
             page = MusicPage(shelves = listOf(Shelf("On this phone", withContext(Dispatchers.IO) {
                 (songs + LocalMusic.find().map { known[it.id] ?: it }).distinctBy { it.id }.filter { tune -> val all = "${tune.title} ${tune.line}".lowercase(); words.all { it in all } }
             })))

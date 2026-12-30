@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -247,7 +246,7 @@ fun picturesOf(mix: Mix): List<Tune> {
     val shape = RoundedCornerShape(radius)
     Layout({
         // The last one lies at the bottom.
-        for (n in front.indices.reversed()) CoverPicture(front[n], Modifier.graphicsLayer { rotationZ = look.places[n].turn; shadowElevation = 10.dp.toPx(); this.shape = RoundedCornerShape(10) }, radius = 0.dp.coerceAtLeast(6.dp))
+        for (n in front.indices.reversed()) CoverPicture(front[n], Modifier.graphicsLayer { rotationZ = look.places[n].turn; shadowElevation = 10.dp.toPx(); this.shape = RoundedCornerShape(10) }, radius = 6.dp)
     }, modifier.clip(shape).drawWithCache {
         val side = size.minDimension
         val colours = shades?.let { glow(it) }
@@ -267,7 +266,7 @@ fun picturesOf(mix: Mix): List<Tune> {
             drawText(title, topLeft = Offset(room, size.height - room - title.size.height))
             translate(size.width - room - mark, size.height - room - mark - side * 0.012f) { with(icon) { draw(Size(mark, mark), 0.85f, white) } }
             val line = 0.7.dp.toPx()
-            drawRoundRect(Theme.edge, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(radius.toPx()), Stroke(line))
+            drawRoundRect(Theme.edge, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(radius.toPx()), style = Stroke(line))
         }
     }) { parts, room ->
         val side = minOf(room.maxWidth, room.maxHeight)

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +123,21 @@ private val quiet = androidx.compose.ui.graphics.SolidColor(Color.White.copy(0.0
     Column(Modifier.fillMaxWidth().pane(20.dp), content = content)
     about?.let { Text(it, Modifier.padding(horizontal = 14.dp), style = Type.footnote, color = Theme.third) }
 }
+/** One list among others: its picture, its name, and a word about it. [items] are for its menu, when it's held. */
+@Composable fun ListRow(name: String, about: String, modifier: Modifier = Modifier, tag: String = "", picture: @Composable (Modifier) -> Unit, end: @Composable RowScope.() -> Unit = { Onward() }, items: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null, onTap: () -> Unit) {
+    val held = remember { Held() }
+    Box(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Row((if (items != null) Modifier.tapOrHold(held, 0.982f, lights = true, onTap = onTap) else Modifier.tap(scale = 0.982f, onTap = onTap)).testTag(tag).fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 5.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            picture(Modifier.size(54.dp))
+            Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+                Text(name, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(about, style = Type.footnote, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            end()
+        }
+        if (items != null) HeldMenu(held, items)
+    }
+}
 /** Between two lines of a [Section]. */
 @Composable fun Line() = Box(Modifier.fillMaxWidth().padding(start = 16.dp).heightIn(min = 0.7.dp, max = 0.7.dp).background(Color.White.copy(0.08f)))
 @Composable fun RowScope.Onward() = Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), Theme.third)
@@ -139,11 +155,13 @@ private val quiet = androidx.compose.ui.graphics.SolidColor(Color.White.copy(0.0
 /** A line with something to drag. [done] comes when the finger leaves. */
 @Composable fun SliderRow(title: String, text: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int, tag: String, about: String? = null, done: () -> Unit = {}, change: (Float) -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(2.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f), style = Type.body); Chosen(text) }
-    Slider(value, { if (it != value) { Feel.tick(); change(it) } }, Modifier.testTag(tag).semantics { contentDescription = title; stateDescription = text }, valueRange = range, steps = steps, onValueChangeFinished = done,
+    val state = remember(range, steps) { SliderState(value, steps, range) }
+    state.value = value
+    Slider(state, { if (it != value) { Feel.tick(); change(it) } }, Modifier.testTag(tag).semantics { contentDescription = title; stateDescription = text }, onValueChangeFinished = done,
         colors = SliderDefaults.colors(Color.White, Color.White.copy(0.75f), Color.Transparent, Color.White.copy(0.14f), Color.Transparent),
         thumb = { Box(Modifier.size(22.dp).background(Theme.silver, CircleShape)) },
-        track = { state ->
-            val part = (state.value - range.start) / (range.endInclusive - range.start)
+        track = {
+            val part = (value - range.start) / (range.endInclusive - range.start)
             // Something that has a middle fills up from there.
             val middle = if (range.start < 0f) 0.5f else 0f
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().heightIn(min = 6.dp)) {
