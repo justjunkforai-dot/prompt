@@ -95,7 +95,12 @@ if radio:
 listed = show(ask('link', url='https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'))
 show(ask('link', url='https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa'))
 if listed:
-    print('      matched:', brief(music.find_match({}, listed[0])) if listed else '')
+    found = ask('match', items=listed[:12]).get('found') or []
+    print('      matched: %d of %d for sure' % (sum(f['sure'] for f in found), len(found)))
+    for name, f in list(zip(listed, found))[:12]:
+        print('         %s — %s [%s] → %s' % (name['title'][:40], name.get('artist', '')[:30], 'sure' if f['sure'] else 'NOT SURE', brief(f['items'][0]) if f['items'] else 'nothing'))
+for url in ('https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb', 'https://music.apple.com/us/album/random-access-memories/617154241', 'https://www.deezer.com/en/playlist/3155776842'):
+    show(ask('link', url=url))
 for url in ('https://music.youtube.com/watch?v=5NV6Rdv1a3I', 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI', 'https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy',
             'https://soundcloud.com/ethmusic', 'https://amandapalmer.bandcamp.com/album/theatre-is-evil', 'https://archive.org/details/gd1977-05-08.shure57.stevenson.29303.flac16'):
     found = show(ask('link', url=url))

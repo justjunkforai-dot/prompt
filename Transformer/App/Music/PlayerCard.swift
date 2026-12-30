@@ -135,7 +135,7 @@ struct PlayerCard: View {
                     .opacity(up ? 0 : 1).animation(up ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2).delay(0.18), value: up)
                     .allowsHitTesting(false).accessibilityHidden(true)
                 NowPlayingFace(plan: plan, tune: tune, quiet: $quiet, equalizer: $equalizer)
-                    .frame(width: size.width, height: size.height)
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .offset(x: up || still ? 0 : (home.width - size.width) / 2)
                     .opacity(up ? 1 : 0).animation(up ? .easeOut(duration: 0.28).delay(0.08) : .easeOut(duration: 0.16), value: up)
                 cover(tune, plan)

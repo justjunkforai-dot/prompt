@@ -166,6 +166,8 @@ private struct FlowingLyrics: View {
     @ViewBuilder private func row(_ line: LyricLine, _ place: Int, _ shift: CGFloat) -> some View {
         let isNow = line.id == now, distance = abs(line.id - place), reading = free != nil
         let near = reading || distance < 11
+        let light: Double = isNow ? 1 : reading ? 0.55 : near ? max(0.16, 0.42 - Double(distance) * 0.03) : 0
+        let soft: CGFloat = isNow || reading || still || !near ? 0 : min(5, 0.9 + CGFloat(distance) * 0.75)
         Group {
             if line.isDots { BreathingDots(line: line, isNow: isNow) } else {
                 Text(line.text).font(.system(size: letter, weight: .bold)).lineSpacing(1).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -174,8 +176,8 @@ private struct FlowingLyrics: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 11).padding(.horizontal, 12)
         .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(touched == line.id ? 0.13 : 0)) }
-        .foregroundStyle(.white.opacity(isNow ? 1 : reading ? 0.55 : near ? max(0.16, 0.42 - Double(distance) * 0.03) : 0))
-        .blur(radius: isNow || reading || still || !near ? 0 : min(5, 0.9 + CGFloat(distance) * 0.75))
+        .foregroundStyle(.white.opacity(light))
+        .blur(radius: soft)
         .scaleEffect(isNow ? 1 : 0.955, anchor: .leading)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -272,18 +274,27 @@ private struct BreathingDots: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 40, paused: !isNow || !player.isPlaying)) { tick in
-            let time = player.now, length = max(0.5, (line.end ?? 0) - line.start), part = min(1, max(0, (time - line.start) / length)), left = (line.end ?? 0) - time
-            let breath = still ? 1 : 1 + 0.085 * sin(tick.date.timeIntervalSinceReferenceDate * 2 * .pi / 3.4)
-            // One last deep breath, and gone.
-            let bow = left > 0.9 ? 1 : left > 0.35 ? 1 + 0.22 * (0.9 - left) / 0.55 : max(0.01, 1.22 * left / 0.35)
+            let time = player.now
             HStack(spacing: 9) {
-                ForEach(0..<3, id: \.self) { n in
-                    Circle().frame(width: 13, height: 13).opacity(0.28 + 0.72 * min(1, max(0, part * 3.15 - Double(n))))
-                }
+                ForEach(0..<3, id: \.self) { n in Circle().frame(width: 13, height: 13).opacity(light(n, time)) }
             }
-            .scaleEffect(isNow ? breath * bow : 0.6, anchor: .leading)
+            .scaleEffect(isNow ? size(time, tick.date) : 0.6, anchor: .leading)
             .opacity(isNow ? 1 : 0)
         }
         .frame(height: 30)
+    }
+
+    /// One dot after the other lights up.
+    private func light(_ n: Int, _ time: Double) -> Double {
+        let length: Double = max(0.5, (line.end ?? 0) - line.start), part: Double = min(1, max(0, (time - line.start) / length))
+        return 0.28 + 0.72 * min(1, max(0, part * 3.15 - Double(n)))
+    }
+
+    private func size(_ time: Double, _ date: Date) -> CGFloat {
+        let left: Double = (line.end ?? 0) - time
+        // One last deep breath, and gone.
+        if left <= 0.35 { return CGFloat(max(0.01, 1.22 * left / 0.35)) }
+        if left <= 0.9 { return CGFloat(1 + 0.4 * (0.9 - left)) }
+        return still ? 1 : CGFloat(1 + 0.085 * sin(date.timeIntervalSinceReferenceDate * 1.85))
     }
 }

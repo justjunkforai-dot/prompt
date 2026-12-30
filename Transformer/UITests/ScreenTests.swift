@@ -13,6 +13,8 @@ final class ScreenTests: XCTestCase {
 
     /// On failure, shows what was really on screen.
     override func tearDown() {
+        // Also after a failure, or the film would never end.
+        if let folder = ProcessInfo.processInfo.environment["RESULTS"] { try? FileManager.default.removeItem(atPath: folder + "/film") }
         if (testRun?.failureCount ?? 0) > 0 {
             snap("failed-" + name.filter(\.isLetter))
             print("SCREEN-TREE\n" + app.debugDescription.prefix(6000))

@@ -10,6 +10,7 @@ passed on as it is.
 """
 import base64
 import concurrent.futures
+import html
 import json
 import os
 import re
@@ -473,6 +474,10 @@ def link(arg):
     page = lambda **item: open_item({**arg, 'item': {'source': 'youtube', 'title': '', **item}})
     if site == 'open.spotify.com' or site == 'spotify.link':
         return spotify(url)
+    if site in ('music.apple.com', 'itunes.apple.com'):
+        return apple(url)
+    if site.endswith('deezer.com'):
+        return deezer(url)
     if site in ('music.youtube.com', 'youtube.com', 'youtu.be'):
         mixed, video = (query.get('list') or [''])[0], (query.get('v') or [''])[0] or (path.split('/')[-1] if site == 'youtu.be' or path.startswith(('shorts/', 'live/')) else '')
         if mixed and not (video and mixed.startswith('RD')):
@@ -529,9 +534,105 @@ def spotify(url):
         rows = [{'uri': entity.get('uri'), 'title': title, 'subtitle': names(entity.get('artists')), 'duration': entity.get('duration')}]
     items = [tidy({'kind': 'song', 'source': 'match', 'id': t.get('uri') or '%s %s' % (t['title'], t.get('subtitle')), 'title': t['title'], 'art': art if m[1] != 'playlist' else None,
                    'artist': (t.get('subtitle') or '').replace('\xa0', ' '), 'duration': (t.get('duration') or 0) // 1000}) for t in rows if t.get('title')]
+    return imported(title, art, items, 'Spotify')
+
+
+def imported(title, art, items, place):
     if not items:
         raise Problem('There are no songs in this list.')
-    return tidy({'title': title, 'art': art, 'detail': '%d songs · from Spotify' % len(items), 'shelves': [shelf('', items)]})
+    return tidy({'title': title, 'art': art, 'detail': '%d songs · from %s' % (len(items), place), 'shelves': [shelf('', items)]})
+
+
+def apple(url):
+    """The names in a shared Apple Music playlist or album, as its page shows them."""
+    r = grab.session({}).get(url, timeout=20)
+    r.raise_for_status()
+    r.encoding = 'utf-8'
+    items, seen, title, art = [], set(), None, None
+
+    def text(value):
+        return value if isinstance(value, str) else ''
+
+    def picture(value):
+        value = value.get('dictionary') or value if isinstance(value, dict) else {}
+        address = text(value.get('url'))
+        return address.replace('{w}', '600').replace('{h}', '600').replace('{c}', 'bb').replace('{f}', 'jpg') if address.startswith('http') else None
+
+    def walk(node):
+        """Finds the songs wherever they are: Apple moves things around in its pages now and then."""
+        if isinstance(node, list):
+            for one in node:
+                walk(one)
+        elif isinstance(node, dict):
+            who = text(node.get('artistName')) or names([{'name': l.get('title')} for l in node.get('subtitleLinks') or [] if isinstance(l, dict) and l.get('title')])
+            about = node.get('contentDescriptor') or {}
+            if text(node.get('title')) and who and node.get('duration') and about.get('kind', 'song') in ('song', 'musicVideo'):
+                key = str((about.get('identifiers') or {}).get('storeAdamID') or node.get('id') or node['title'] + who)
+                if key not in seen:
+                    seen.add(key)
+                    album = [l.get('title') for l in node.get('tertiaryLinks') or [] if isinstance(l, dict)]
+                    items.append(tidy({'kind': 'song', 'source': 'match', 'id': 'apple:' + key, 'title': node['title'], 'artist': who, 'album': album[0] if album else None,
+                                       'art': picture(node.get('artwork')), 'duration': int(node['duration'] / 1000)}))
+                return
+            for one in node.values():
+                walk(one)
+
+    for data in re.findall(r'<script[^>]*id="?serialized-server-data"?[^>]*>(.*?)</script>', r.text, re.S):
+        try:
+            walk(json.loads(data))
+        except ValueError:
+            pass
+    for data in re.findall(r'<script[^>]*type="?application/ld\+json"?[^>]*>(.*?)</script>', r.text, re.S):
+        try:
+            about = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(about, dict):
+            continue
+        title = title or text(about.get('name'))
+        if not items:
+            for t in about.get('track') or about.get('tracks') or []:
+                t = t.get('audio') or t
+                who = names(t.get('byArtist') or about.get('byArtist') or [])
+                m = re.match(r'PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?', text(t.get('duration')))
+                if text(t.get('name')):
+                    items.append(tidy({'kind': 'song', 'source': 'match', 'id': 'apple:' + (text(t.get('url')) or t['name'] + who), 'title': t['name'], 'artist': who,
+                                       'duration': sum(int(n or 0) * f for n, f in zip(m.groups(), (3600, 60, 1))) if m else None}))
+    meta = lambda name: next((html.unescape(m) for m in re.findall(r'<meta[^>]*property="?og:%s"?[^>]*content="([^"]*)"' % name, r.text)), None)
+    art = meta('image')
+    title = title or re.sub(r' (by .* )?(on|bei|en|sur) Apple.Music$', '', meta('title') or 'Apple Music')
+    if not items:
+        raise Problem('Apple didn’t show this list. In the Music app, open the playlist, tap ••• and Share, and paste that link. Or take everything over at once: Library → Transfer → Apple Music.')
+    return imported(title, art, items, 'Apple Music')
+
+
+def deezer(url):
+    """Deezer tells everybody what's in a public list."""
+    s = grab.session({})
+    if not re.search(r'/(playlist|album|track)/\d+', url):
+        url = s.get(url, timeout=15).url
+    m = re.search(r'/(playlist|album|track)/(\d+)', url)
+    if not m:
+        raise Problem('That Deezer link isn’t a playlist, album or song.')
+
+    def ask(address, **query):
+        check()
+        r = s.get('https://api.deezer.com/' + address, params=query, timeout=15).json()
+        if r.get('error'):
+            raise Problem('Deezer didn’t show this list. It has to be public.')
+        return r
+
+    about, rows = ask('/'.join(m.groups())), []
+    if m[1] == 'track':
+        rows = [about]
+    while m[1] != 'track' and len(rows) < 5000:
+        more = ask('/'.join(m.groups()) + '/tracks', index=len(rows), limit=500)['data']
+        rows += more
+        if len(more) < 100:
+            break
+    art = about.get('picture_big') or about.get('cover_big')
+    return imported(about.get('title') or 'Deezer', art, [tidy({'kind': 'song', 'source': 'match', 'id': 'deezer:%s' % t['id'], 'title': t['title'], 'artist': (t.get('artist') or about.get('artist') or {}).get('name'),
+                    'album': (t.get('album') or {}).get('title') or (about.get('title') if m[1] == 'album' else None), 'art': (t.get('album') or {}).get('cover_big') or art, 'duration': t.get('duration')}) for t in rows if t.get('title')], 'Deezer')
 
 
 # MARK: What comes next
@@ -539,6 +640,8 @@ def spotify(url):
 def plain(title):
     """A title without the "(Official Video)" kind of decoration."""
     short = re.sub(r'\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|feat|ft|explicit)\b[^)\]]*[)\]]', '', title or '', flags=re.I)
+    # Spotify and Apple write it after a dash: "Song 2 - 2012 Remaster".
+    short = re.sub(r'\s+[-–]\s+[^-–]*\b(remaster(ed)?|radio edit|(single|album|original) (version|mix)|mono|stereo|bonus track|from ["“].*)(?!\w).*$', '', short, flags=re.I)
     return re.sub(r'\s+(feat|ft)\. .*$', '', short, flags=re.I).strip(' -|') or title
 
 
@@ -548,26 +651,73 @@ def close(a, b):
     return len(a & b) / max(1, min(len(a), len(b))) if a and b else 0
 
 
-def find_match(arg, item):
-    """The song an imported name stands for: same title and artist, nearly the same length."""
+# Other recordings of a song. Only right when they were asked for.
+OTHER = re.compile(r'\b(live|remix|karaoke|cover|instrumental|acoustic|sped up|slowed|nightcore|8d|tribute|demo|reprise|a cappella|lullaby)\b', re.I)
+
+
+def alike(found, wanted):
+    """How sure it is that a found song is the wanted one. 0 is not at all, 1 is no doubt."""
+    a, b = plain(found['title']).lower(), plain(wanted['title']).lower()
+    who = close(found.get('artist'), wanted.get('artist')) if wanted.get('artist') else 0.7
+    if ' - ' in found['title'] and who < 0.5:  # "Artist - Title", as videos are named
+        who, a = max(who, close(found['title'].split(' - ')[0], wanted.get('artist'))), a.split(' - ', 1)[1]
+    title = 1 if re.findall(r'\w+', a) == re.findall(r'\w+', b) else 0.9 * close(a, b) * (0.6 + 0.4 * min(len(a), len(b)) / max(len(a), len(b), 1))
+    # What's written in brackets, or after a dash, says which recording it is.
+    kinds = [{w.lower() for w in OTHER.findall(t + ' ' + (n or ''))} for t, n in ((found['title'], found.get('album')), (wanted['title'], wanted.get('album')))]
+    apart = abs(found['duration'] - wanted['duration']) if found.get('duration') and wanted.get('duration') else 6
+    return max(0, title * 0.5 + who * 0.4 + 0.1 - 0.25 * len(kinds[0] ^ kinds[1]) - (0 if apart <= 4 else min(apart - 4, 60) / 100))
+
+
+def candidates(arg, item):
+    """What an imported name could stand for, best first, each with how sure it is."""
     wanted = '%s %s' % (item['title'], item.get('artist') or '')
     try:
-        found = things(catalogue(arg).search(wanted, filter='songs', limit=10))[:10]
-        found += [] if found and close(plain(found[0]['title']), plain(item['title'])) > 0.7 else things(catalogue(arg).search(wanted, filter='videos', limit=10))[:5]
+        yt = catalogue(arg)
+        found = things(yt.search(wanted, filter='songs', limit=10))[:10]
+        if not any(alike(i, item) > 0.8 for i in found):
+            # Shorter names find more, and some songs only exist as a video.
+            short = '%s %s' % (plain(re.split(r' - ', item['title'])[0]), (item.get('artist') or '').split(',')[0])
+            if short.strip().lower() != wanted.strip().lower():
+                found += things(yt.search(short, filter='songs', limit=10))[:6]
+            found += things(yt.search(wanted, filter='videos', limit=10))[:5]
     except Cancelled:
         raise
     except Exception:
         found = [i for i in map(flat, listed(arg, 'ytsearch8:' + wanted, 8)[1]) if i]
+    found = list({i['id']: i for i in reversed(found) if i['kind'] in ('song', 'video')}.values())[::-1]
+    return sorted(((alike(i, item) - n / 200 - (0.03 if i['kind'] == 'video' else 0), {**i, 'art': i.get('art') or item.get('art')}) for n, i in enumerate(found)), key=lambda p: -p[0])
+
+
+def find_match(arg, item):
+    """The song an imported name stands for: same title and artist, nearly the same length."""
+    found = candidates(arg, item)
     if not found:
         raise Problem('“%s” wasn’t found anywhere.' % item['title'])
+    return found[0][1]
 
-    def score(pair):
-        n, i = pair
-        apart = abs((i.get('duration') or 0) - (item.get('duration') or 0)) if item.get('duration') and i.get('duration') else 10
-        return 3 * close(plain(i['title']), plain(item['title'])) + 2 * close(i.get('artist'), item.get('artist')) - min(apart, 60) / 20 - n / 10
 
-    best = max(enumerate(found), key=score)[1]
-    return {**best, 'art': best.get('art') or item.get('art')}
+def matches(arg):
+    """arg: items known by name. For each the best song there is, whether that's surely it, and what else it could be."""
+    catalogue(arg).base_headers
+    errors = []
+
+    def one(item):
+        def run():
+            try:
+                found = candidates(arg, item)
+            except Cancelled:
+                raise
+            except Exception as e:
+                errors.append(e)
+                return None
+            return {'sure': bool(found) and found[0][0] >= 0.72, 'items': [i for _, i in found[:6]]}
+        return run
+
+    lists = side_by_side(*map(one, arg['items'][:24]))
+    check()
+    if errors and not any(lists):
+        raise errors[0]
+    return {'found': [l or {'sure': False, 'items': [], 'failed': True} for l in lists]}
 
 
 def following(arg):
@@ -1077,6 +1227,7 @@ CALLS = {
     'music-ahead': (7, prepare),  # the song after this one
     'music-stock': (10, prepare),  # songs for later
     'music-follow': (9, related),  # for the queue, which can't wait for the mixes
+    'music-match': (11, matches),  # names from other services
     'music-related': (8, related), 'music-releases': (8, releases), 'music-starters': (8, starters),
 }
 

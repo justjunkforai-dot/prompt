@@ -53,7 +53,17 @@ rm -f /tmp/results/film
     kill -INT $camera; wait $camera
   done ) &
 FILMING=$!
-trap 'kill $SITE $FILMING 2>/dev/null' EXIT
+# When the app says that it's stuck, look at what it's doing.
+rm -f /tmp/results/hang
+( while sleep 1; do
+    [ -s /tmp/results/hang ] || continue
+    sample "$(cat /tmp/results/hang)" 2 -file /tmp/results/sample.txt >/dev/null 2>&1
+    echo "error: HANG"; sed -n '/Call graph/,/^    [0-9]* Thread/p' /tmp/results/sample.txt | head -n 5
+    awk '/Call graph/{on=1} on' /tmp/results/sample.txt | grep -v "^ *$" | head -n 240 | sed 's/  *\(\[0x\|(in \).*//; s/^ *[+!:| ]*//' | awk '!seen[$0]++' | head -n 130 | cut -c1-190 | sed 's/^/HANG /'
+    rm -f /tmp/results/hang; sleep 20
+  done ) &
+HANGS=$!
+trap 'kill $SITE $FILMING $HANGS 2>/dev/null' EXIT
 export TEST_RUNNER_RESULTS=/tmp/results
 export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it is when something takes long
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
@@ -62,6 +72,7 @@ xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination 
   ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/results/xcodebuild.log \
   | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
 status=${PIPESTATUS[0]}
+rm -f /tmp/results/film; sleep 3  # lets the camera finish
 sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
 [ $status -eq 0 ] || { sleep 5; python3 scripts/crash-report.py; }

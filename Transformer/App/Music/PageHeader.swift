@@ -52,7 +52,7 @@ struct ArtistHero: View {
                     // Scrolled away, the picture lags behind a little.
                     .offset(y: away > 0 ? -pulled : -away * 0.35)
             }
-            LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom).allowsHitTesting(false)
+            LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.36), location: 0.82), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
             HStack(alignment: .bottom, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(artist.title).font(.system(size: 38, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6).shadow(color: .black.opacity(0.4), radius: 8)
@@ -76,6 +76,14 @@ private struct HeaderEnd: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+/// Newer versions of iOS have no bar behind the buttons in the first place.
+private struct ClearBar: ViewModifier {
+    let isClear: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else { content.toolbarBackground(isClear ? .hidden : .automatic, for: .navigationBar) }
+    }
+}
+
 extension View {
     /// Put on the part of a page that shows its name.
     func showsName() -> some View { background { GeometryReader { box in Color.clear.preference(key: HeaderEnd.self, value: box.frame(in: .named("page")).maxY) } } }
@@ -84,7 +92,8 @@ extension View {
     func namedPage(_ name: String, _ isGone: Binding<Bool>) -> some View {
         coordinateSpace(name: "page")
             .onPreferenceChange(HeaderEnd.self) { end in
-                let gone = end < 60
+                // Two different borders: at a single one, the bar and the page could push each other back and forth.
+                let gone = end < (isGone.wrappedValue ? 96 : 56)
                 if gone != isGone.wrappedValue { withAnimation(.easeOut(duration: 0.22)) { isGone.wrappedValue = gone } }
             }
             .toolbar {
@@ -92,13 +101,15 @@ extension View {
                     Text(name).font(.headline).lineLimit(1).opacity(isGone.wrappedValue ? 1 : 0).offset(y: isGone.wrappedValue ? 0 : 9).accessibilityHidden(!isGone.wrappedValue)
                 }
             }
-            .toolbarBackground(isGone.wrappedValue ? .automatic : .hidden, for: .navigationBar)
+            .modifier(ClearBar(isClear: !isGone.wrappedValue))
     }
 }
 
 /// Pictures of a mix, fanned out over their own colours.
 struct MixCover: View {
     let mix: Mix
+    private static let turns: [Double] = [-5, 7, 16]
+    private static let places = [CGPoint(x: -0.07, y: 0.02), CGPoint(x: 0.10, y: -0.03), CGPoint(x: 0.24, y: 0)]
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous), front = pictures
@@ -110,7 +121,7 @@ struct MixCover: View {
                     ForEach(Array(front.enumerated().reversed()), id: \.element.id) { n, tune in
                         CoverView(tune: tune, size: small, radius: side * 0.045)
                             .shadow(color: .black.opacity(0.4), radius: 7, y: 4)
-                            .rotationEffect(.degrees([-5.0, 7, 16][n])).offset(x: side * [-0.07, 0.10, 0.24][n], y: side * [0.02, -0.03, 0.0][n])
+                            .rotationEffect(.degrees(Self.turns[n])).offset(x: side * Self.places[n].x, y: side * Self.places[n].y)
                     }
                 }
                 .frame(width: side, height: side * 0.68).frame(maxHeight: .infinity, alignment: .top)

@@ -126,18 +126,21 @@ struct PlayingBars: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving || still)) { line in
-            let t = line.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<4, id: \.self) { n in
-                    let own = Double(n) * 1.7
-                    let wave = abs(sin(t * (3.1 + own * 0.6) + own) * 0.6 + sin(t * (5.3 - own * 0.4) + own * 2) * 0.4)
-                    Capsule().fill(.white).frame(width: 2.6, height: moving ? (still ? [7, 12, 9, 5][n] : 3.5 + 11.5 * wave) : 3.5)
-                }
+                ForEach(0..<4, id: \.self) { n in Capsule().fill(.white).frame(width: 2.6, height: height(n, line.date)) }
             }
             .animation(moving ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: moving)
         }
         .frame(width: 17, height: 16)
         .accessibilityElement().accessibilityLabel(moving ? "Playing" : "Paused")
+    }
+
+    private func height(_ n: Int, _ date: Date) -> CGFloat {
+        guard moving else { return 3.5 }
+        if still { return [7, 12, 9, 5][n] }
+        let time: Double = date.timeIntervalSinceReferenceDate, own: Double = Double(n) * 1.7
+        let slow: Double = sin(time * (3.1 + own * 0.6) + own), quick: Double = sin(time * (5.3 - own * 0.4) + own * 2)
+        return CGFloat(3.5 + 11.5 * abs(slow * 0.6 + quick * 0.4))
     }
 }
 
@@ -229,13 +232,13 @@ struct StretchBar: View {
                 .onChanged { drag in
                     guard isEnabled else { return }
                     // The bar moves with the finger, it doesn't jump to it.
-                    let from = start ?? shown, aim = from + drag.translation.width / width, new = min(1, max(0, aim))
+                    let from = start ?? shown, aim = from + Double(drag.translation.width / width), new = min(1, max(0, aim))
                     if start == nil { start = from; withAnimation(Motion.touch) { held = new } } else {
                         if (new == 0 || new == 1), held != new { Feel.tick() }
                         held = new
                     }
-                    let over = (aim - new) * width
-                    pull = over == 0 ? 0 : (over < 0 ? -1 : 1) * 34 * (1 - 1 / (abs(over) / 90 + 1))
+                    let over: CGFloat = CGFloat(aim - new) * width, give: CGFloat = 34 * (1 - 1 / (abs(over) / 90 + 1))
+                    pull = over < 0 ? -give : give
                     moved?(new)
                 }
                 .onEnded { _ in

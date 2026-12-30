@@ -528,7 +528,7 @@ struct MusicPageView: View {
             GeometryReader { room in
                 list.namedPage(name, $isGone)
                     .ignoresSafeArea(edges: isArtist ? .top : [])
-                    .environment(\.heroHeight, min(460, room.size.width * 1.02 + room.safeAreaInsets.top * 0.4))
+                    .environment(\.heroHeight, min(460, (room.size.width * 1.08).rounded()))
             }
             .background(PageGlow(tune: page == nil && art?.art == nil ? nil : cover))
         }

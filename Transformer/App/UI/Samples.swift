@@ -31,7 +31,7 @@ enum Samples {
         let look = looks[n]
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { c in
             let context = c.cgContext, colors = [look[0], look[1]].map(\.cgColor) as CFArray
-            context.drawLinearGradient(CGGradient(colorsSpace: nil, colors: colors, locations: nil)!, start: .zero, end: CGPoint(x: side * 0.4, y: side), options: [])
+            context.drawLinearGradient(CGGradient(colorsSpace: nil, colors: colors, locations: nil)!, start: .zero, end: CGPoint(x: side * 0.4, y: side), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             look[2].setFill()
             switch n {
             case 0: context.fillEllipse(in: CGRect(x: 250, y: 330, width: 400, height: 400))
@@ -50,9 +50,27 @@ enum Samples {
         }
     }
 
+    /// Tells the test script when the app is stuck, so that it can look where.
+    private static func watchForHangs() {
+        let folder = URL(fileURLWithPath: "/tmp/results")
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        Thread.detachNewThread {
+            while true {
+                Thread.sleep(forTimeInterval: 1)
+                let answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                if answered.wait(timeout: .now() + 6) == .timedOut {
+                    try? Data("\(ProcessInfo.processInfo.processIdentifier)".utf8).write(to: folder.appendingPathComponent("hang"))
+                    answered.wait()
+                }
+            }
+        }
+    }
+
     @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
+        watchForHangs()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         for name in ["music.json", "queue.json", "taste.json", "for-you.json"] { try? FileManager.default.removeItem(at: support.appendingPathComponent(name)) }
         Equalizer.shared.sings = false

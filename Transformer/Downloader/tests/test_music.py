@@ -210,6 +210,65 @@ class Finding(unittest.TestCase):
         with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(search=lambda *a, **k: rows)):
             self.assertEqual(music.find_match({}, {'title': 'Hello', 'artist': 'Adele', 'duration': 295})['id'], '2')
 
+    def test_not_just_any_song_with_that_name(self):
+        want = {'title': 'Hello', 'artist': 'Adele', 'duration': 295}
+        sure = lambda name, who, seconds, **w: music.alike({'title': name, 'artist': who, 'duration': seconds}, {**want, **w}) >= 0.72
+        self.assertTrue(sure('Hello', 'Adele', 296))
+        self.assertTrue(sure('Adele - Hello (Official Music Video)', 'AdeleVEVO', 299))
+        self.assertTrue(sure('Hello (feat. Nobody)', 'Adele, Nobody', 295))
+        self.assertFalse(sure('Hello (Live at the NRJ Awards)', 'Adele', 300))
+        self.assertFalse(sure('Hello', 'Lionel Richie', 249))
+        self.assertFalse(sure('Hello (Karaoke Version)', 'Sing King, Adele', 295))
+        self.assertFalse(sure('Hello Goodbye My Old Friend', 'Adele', 200))
+        self.assertTrue(sure('Alive (Live)', 'Pearl Jam', 340, title='Alive - Live', artist='Pearl Jam', duration=341))
+        self.assertTrue(sure('Song 2 - 2012 Remaster', 'Blur', 122, title='Song 2 - 2012 Remaster', artist='Blur', duration=121))
+        self.assertTrue(sure('Song 2 (2012 Remaster)', 'Blur', 122, title='Song 2 - 2012 Remaster', artist='Blur', duration=121))
+        self.assertTrue(sure('Song 2', 'Blur', 122, title='Song 2 - Remastered 2012', artist='Blur', duration=121))
+        self.assertFalse(sure('Song 2', 'Blur', 122, title='Song 2 - Live', artist='Blur', duration=150))
+        self.assertTrue(sure('तुम ही हो', 'Arijit Singh', 262, title='तुम ही हो', artist='Arijit Singh', duration=262))
+        self.assertTrue(sure('Hello', 'Adele', 296, duration=None))
+
+    def test_matches(self):
+        rows = {'Hello Adele': [{'resultType': 'song', 'videoId': '2', 'title': 'Hello', 'artists': [{'name': 'Adele'}], 'duration_seconds': 296}],
+                'Rare Nobody': [{'resultType': 'song', 'videoId': '9', 'title': 'Something else', 'artists': [{'name': 'Else'}], 'duration_seconds': 100}]}
+
+        def search(text, filter=None, limit=0):
+            if text.startswith('Broken'):
+                raise KeyError('x')
+            return rows.get(text, [])
+        names = [{'kind': 'song', 'source': 'match', 'id': t, 'title': t, 'artist': a, 'duration': 295} for t, a in (('Hello', 'Adele'), ('Rare', 'Nobody'), ('Missing', 'X'), ('Broken', 'Y'))]
+        with mock.patch.object(music, 'catalogue', lambda arg: mock.Mock(search=search)), mock.patch.object(music, 'listed', side_effect=Exception('offline')):
+            got = call('match', items=names)['found']
+            self.assertEqual([(f['sure'], [i['id'] for i in f['items']], f.get('failed', False)) for f in got], [(True, ['2'], False), (False, ['9'], False), (False, [], False), (False, [], True)])
+            self.assertIn('error', call('match', items=names[3:]))
+
+    def test_apple(self):
+        song = {'title': 'T', 'artistName': 'A, B & C', 'duration': 61500, 'contentDescriptor': {'kind': 'song', 'identifiers': {'storeAdamID': 7}},
+                'tertiaryLinks': [{'title': 'L'}], 'artwork': {'dictionary': {'url': 'https://x/{w}x{h}{c}.{f}'}}}
+        data = {'data': [{'data': {'sections': [{'items': [{'title': 'Mine', 'subtitle': 'me'}]}, {'items': [song, song]}]}}]}
+        page = '<meta property="og:title" content="Tom &amp; Me on Apple Music"><meta property="og:image" content="big"><script type="application/json" id="serialized-server-data">%s</script>' % json.dumps(data)
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: Reply(text=page))):
+            got = call('link', url='https://music.apple.com/us/playlist/mine/pl.u-abc')
+        self.assertEqual((got['title'], got['art'], got['shelves'][0]['items']), ('Tom & Me', 'big', [
+            {'kind': 'song', 'source': 'match', 'id': 'apple:7', 'title': 'T', 'artist': 'A, B & C', 'album': 'L', 'art': 'https://x/600x600bb.jpg', 'duration': 61}]))
+        plain = '<script type="application/ld+json">%s</script>' % json.dumps({'name': 'Old', 'track': [{'name': 'S', 'duration': 'PT3M5S', 'byArtist': [{'name': 'W'}]}]})
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: Reply(text=plain))):
+            got = call('link', url='https://music.apple.com/us/playlist/mine/pl.u-abc')
+        self.assertEqual((got['title'], got['shelves'][0]['items'][0]['duration'], got['shelves'][0]['items'][0]['artist']), ('Old', 185, 'W'))
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: Reply(text='nothing'))):
+            self.assertIn('Transfer', call('link', url='https://music.apple.com/us/playlist/mine/pl.u-abc')['error'])
+
+    def test_deezer(self):
+        track = lambda n: {'id': n, 'title': 'T%d' % n, 'artist': {'name': 'A'}, 'album': {'title': 'L', 'cover_big': 'c'}, 'duration': 100}
+
+        def get(url, params=None, **k):
+            if url.endswith('/tracks'):
+                return Reply({'data': [track(n) for n in range(150)][params['index']:params['index'] + params['limit']]})
+            return Reply({'title': 'D', 'picture_big': 'p'})
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=get)):
+            got = call('link', url='https://www.deezer.com/en/playlist/123')
+        self.assertEqual((got['title'], len(got['shelves'][0]['items']), got['shelves'][0]['items'][0]['id']), ('D', 150, 'deezer:0'))
+
     def test_related(self):
         rows = {'a': [{'videoId': 'a', 'title': 'A'}, {'videoId': 'b', 'title': 'B'}], 'RDEM1': [{'videoId': 'c', 'title': 'C'}]}
         yt = mock.Mock(get_watch_playlist=lambda videoId=None, playlistId=None, **k: {'tracks': rows[videoId or playlistId]}, get_artist=lambda key: {'radioId': 'RDEM1'})
