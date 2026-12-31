@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
@@ -105,7 +103,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Tune
@@ -222,7 +219,7 @@ private val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(max
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(30.dp), Color.White, 2.5.dp)
                     Text(state.status.ifEmpty { "Starting…" }, style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
-                    SmallButton("Stop", onTap = state::stop)
+                    SmallButton("Stop", Icons.Rounded.Close, onTap = state::stop)
                 }
             }
             is Stage.Found -> found(stage.found, picked, state::browse, { state.part = it }, close)
@@ -239,18 +236,18 @@ private val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(max
 }
 
 @Composable private fun Help() = Column(Modifier.fillMaxWidth().pane(22.dp).padding(18.dp), Arrangement.spacedBy(16.dp)) {
-    @Composable fun Row(icon: ImageVector, title: String, about: String) = Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp)) {
+    @Composable fun Line(icon: ImageVector, title: String, about: String) = Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp)) {
         SilverIcon(icon, 24.dp, Modifier.padding(top = 1.dp))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold))
             Text(about, style = Type.footnote, color = Theme.second)
         }
     }
-    Row(Icons.Outlined.PlayCircle, "Videos and music", "YouTube, TikTok, X, Vimeo, SoundCloud and over a thousand more sites")
-    Row(Icons.Rounded.AccountCircle, "Profiles", "Instagram, TikTok, X and others: the profile picture, or every post")
-    Row(Icons.Rounded.PermMedia, "Pictures and albums", "All of them at once, in full size")
-    Row(Icons.Outlined.InsertDriveFile, "Any file", "PDFs, zips, apps… anything with a link")
-    Row(Icons.Rounded.Language, "Anything you can open", "Use the browser here to sign in, then tap Download")
+    Line(Icons.Outlined.PlayCircle, "Videos and music", "YouTube, TikTok, X, Vimeo, SoundCloud and over a thousand more sites")
+    Line(Icons.Rounded.AccountCircle, "Profiles", "Instagram, TikTok, X and others: the profile picture, or every post")
+    Line(Icons.Rounded.PermMedia, "Pictures and albums", "All of them at once, in full size")
+    Line(Icons.Outlined.InsertDriveFile, "Any file", "PDFs, zips, apps… anything with a link")
+    Line(Icons.Rounded.Language, "Anything you can open", "Use the browser here to sign in, then tap Download")
 }
 
 /** Which of many things are wanted. Of a short list, all of them at first. */
@@ -289,7 +286,7 @@ private fun LazyGridScope.found(found: Downloader.Found, picked: Picked, open: (
             item("count", whole) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text("${found.choices.size} found", style = Type.footnote, color = Theme.second)
-                    SmallButton(if (picked.ids.size == every.size) "Select none" else "Select all") { picked.ids = if (picked.ids.size == every.size) emptySet() else every }
+                    SmallButton(if (picked.ids.size == every.size) "Select none" else "Select all", null) { picked.ids = if (picked.ids.size == every.size) emptySet() else every }
                 }
             }
             items(found.choices, { it.id }, contentType = { "tile" }) { choice -> Tile(choice, choice.id in picked.ids) { Feel.tick(); picked.ids = if (choice.id in picked.ids) picked.ids - choice.id else picked.ids + choice.id } }

@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,9 +118,10 @@ private val plain = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.s
     val inner = room.with(14.dp, top = if (finder.isOpen) 62.dp else 6.dp, bottom = 30.dp)
     SelectionContainer {
         if (wraps) TextLines(lines, state, finder, hits, inner, Modifier.fillMaxSize()) else BoxWithConstraints {
+            val window = maxWidth
             val letter = rememberTextMeasurer().measure("0000000000", plain).size.width / 10f
             val wide = with(LocalDensity.current) { (letter * lines.longest).toDp() } + 60.dp
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { TextLines(lines, state, finder, hits, inner, Modifier.width(maxOf(maxWidth, wide))) }
+            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { TextLines(lines, state, finder, hits, inner, Modifier.width(maxOf(window, wide))) }
         }
     }
     FindBar(finder, "Find in this text", room)

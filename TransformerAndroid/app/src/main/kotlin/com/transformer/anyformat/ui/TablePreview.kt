@@ -1,7 +1,6 @@
 package com.transformer.anyformat.ui
 
 import android.content.ClipData
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy

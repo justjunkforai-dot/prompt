@@ -95,7 +95,7 @@ class Peek(val within: String, val save: (() -> Unit)?)
 /** What a file turns out to be good for. */
 sealed interface Shown {
     data object Loading : Shown
-    class Pictures(val files: List<File>) : Shown
+    class Photos(val files: List<File>) : Shown
     class Sheets(val paper: Paper) : Shown
     class Playing(val isVideo: Boolean) : Shown
     class Page(val page: WebPageOf) : Shown
@@ -123,7 +123,7 @@ sealed interface Shown {
             val ext = file.extension.lowercase()
             val options = ConvertOptions(password = password)
             return when (kind) {
-                FileKind.IMAGE -> if (ext == "svg" || ext == "svgz") Page(WebPageOf.Text(drawing(file), true)) else if (ext !in drawn && Pictures.canShow(file)) Pictures(if (alone) listOf(file) else neighbours(file)) else Sheets(EnginePaper.open(file))
+                FileKind.IMAGE -> if (ext == "svg" || ext == "svgz") Page(WebPageOf.Text(drawing(file), true)) else if (ext !in drawn && Pictures.canShow(file)) Photos(if (alone) listOf(file) else neighbours(file)) else Sheets(EnginePaper.open(file))
                 FileKind.VIDEO, FileKind.AUDIO -> Playing(Native.probe(file.path)?.hasVideo ?: (kind == FileKind.VIDEO))
                 FileKind.ARCHIVE -> Contents(Archive.list(file, password), password)
                 FileKind.TEXT, FileKind.DATA, FileKind.SUBTITLE -> Text(Lines.read(file))
@@ -185,7 +185,7 @@ sealed interface Shown {
     // It may be drawing at this moment, which nobody should wait for.
     DisposableEffect(shown) { val now = shown; onDispose { if (now is Shown.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
     DisposableEffect(isBare || isFull) { if (isBare || isFull) Library.isSelecting = true; onDispose { if (isBare || isFull) Library.isSelecting = false } }
-    LaunchedEffect(Library.version) { if (peek == null && shown !is Shown.Pictures && !withContext(Dispatchers.IO) { current.exists() }) leave() }
+    LaunchedEffect(Library.version) { if (peek == null && shown !is Shown.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
 
     val screen = LocalConfiguration.current
     val room = screen.screenWidthDp / screen.fontScale
@@ -212,7 +212,7 @@ sealed interface Shown {
     else Frame(current.name, leave, word = word, about = about, isBare = isBare, end = end) { inner ->
         when (val now = shown) {
             Shown.Loading, is Shown.Contents -> Busy("Opening…")
-            is Shown.Pictures -> PicturePager(now.files, current, peek != null, { isBare = !isBare }, leave) { path = it.path }
+            is Shown.Photos -> PicturePager(now.files, current, peek != null, { isBare = !isBare }, leave) { path = it.path }
             is Shown.Sheets -> SheetsView(now.paper, current.name, if (now.paper.isWhite) inner else PaddingValues(0.dp), if (now.paper.isWhite) null else { -> isBare = !isBare })
             is Shown.Playing -> MediaPreview(current, now.isVideo, scratch, isFull, { isFull = it }, { isBare = it }, inner, if (peek == null) { -> Player.play(listOf(Tune.file(current))) } else null, {
                 val copy = File(scratch, "preview." + if (now.isVideo) "mp4" else "m4a")

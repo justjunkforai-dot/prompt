@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -77,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Browser
 
 /** A small browser for signing in, and for pages whose video only shows up once it plays. It fills whatever it's put into. */
@@ -177,7 +174,7 @@ fun addressOf(text: String): String {
             allowContentAccess = false
         }
         setBackgroundColor(android.graphics.Color.WHITE)
-        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(this@apply, true) }
+        CookieManager.getInstance().let { it.setAcceptCookie(true); it.setAcceptThirdPartyCookies(this, true) }
         // Only what the page itself says is a download; most of it is a file the downloader fetches better.
         setDownloadListener { url, _, _, _, _ -> tell(url) }
     }

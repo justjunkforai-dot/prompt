@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -77,7 +76,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -85,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -95,7 +94,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toAndroidRectF
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -142,7 +140,6 @@ import androidx.media3.session.MediaSession
 import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.decodeText
 import com.transformer.anyformat.music.Player as Music
-import com.transformer.anyformat.music.Tune
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
@@ -487,6 +484,7 @@ object Waves {
 @Composable private fun SoundView(reel: Reel, file: File, room: PaddingValues, inBackground: (() -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val wave by produceState<FloatArray?>(null, file) { value = withContext(Dispatchers.IO) { runCatching { Waves.of(file) }.getOrNull() } }
     val cover by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { runCatching { Thumbs.bitmap(file, 640)?.asImageBitmap() }.getOrNull() } }
+    val tall = maxHeight.value
     val lies = maxWidth > maxHeight && maxHeight < 560.dp
     @Composable fun Cover(modifier: Modifier) = Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pane(26.dp), Alignment.Center) {
         cover?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: SilverIcon(Icons.Rounded.MusicNote, 72.dp)
@@ -507,10 +505,10 @@ object Waves {
         if (inBackground != null) GlassButton("Play in the background", Modifier.padding(top = 10.dp), Icons.Rounded.Audiotrack) { inBackground() }
     }
     if (lies) Row(Modifier.fillMaxSize().padding(room.with(32.dp)), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
-        Cover(Modifier.fillMaxSize().weight(0.8f, false).widthIn(max = min(300f, maxHeight.value).dp))
+        Cover(Modifier.fillMaxSize().weight(0.8f, false).widthIn(max = min(300f, tall).dp))
         Controls(Modifier.weight(1.2f).verticalScroll(rememberScrollState()))
     } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room.with(30.dp, top = 12.dp)), Arrangement.spacedBy(28.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Cover(Modifier.widthIn(max = min(300f, maxHeight.value * 0.4f).dp))
+        Cover(Modifier.widthIn(max = min(300f, tall * 0.4f).dp))
         Controls(Modifier.widthIn(max = 480.dp).fillMaxWidth())
     }
 }
