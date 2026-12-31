@@ -81,7 +81,9 @@ if ($Part -eq 'walk') {
     Close-It 'folder-again'
     # A robot goes through the app and takes its own pictures.
     # First with songs that don't exist, then with what's really on the internet.
-    foreach ($kind in 'walk', 'real') {
+    # In between everything half as big again, as most big screens are set.
+    foreach ($kind in 'walk', 'larger', 'real') {
+    $env:_JAVA_OPTIONS = if ($kind -eq 'larger') { '-Dsun.java2d.uiScale=1.5 -Dtransformer.walk=home,liked,menu,player,palette,mini,settings,titlebar' } else { $null }
     $walked = (New-Item -ItemType Directory -Force "$Pictures\$kind").FullName
     $walk = Start-Process $program (@('--walk', "`"$walked`"") + @(if ($kind -eq 'real') { '--real' })) -PassThru; [void]$walk.Handle
     for ($i = 1; $i -le 40 -and -not $walk.HasExited; $i++) { [void]$walk.WaitForExit(30000); if ($i -le 3) { Picture "$kind-$i" } }

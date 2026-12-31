@@ -82,6 +82,15 @@ internal object Walk {
         robot.mouseMove((from.x + (at.left + at.width * x) / scale).toInt(), (from.y + (at.top + at.height * y) / scale).toInt()); delay(90)
     }
     private suspend fun click(name: String, button: Int = InputEvent.BUTTON1_DOWN_MASK) { point(find(name)); robot.mousePress(button); delay(40); robot.mouseRelease(button); delay(550) }
+    /** Pulls something somewhere, not faster than a hand would. */
+    private suspend fun carry(name: String, to: Rect, during: suspend () -> Unit = {}) = pull(find(name), to, 0.2f, 0.5f, 0.5f, during)
+    private suspend fun pull(from: Rect, to: Rect, x: Float, toX: Float, toY: Float, during: suspend () -> Unit = {}) {
+        point(from, x); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(80)
+        val start = java.awt.MouseInfo.getPointerInfo().location; val window = window.contentPane.locationOnScreen
+        val end = java.awt.Point((window.x + (to.left + to.width * toX) / scale).toInt(), (window.y + (to.top + to.height * toY) / scale).toInt())
+        for (n in 1..24) { robot.mouseMove(start.x + (end.x - start.x) * n / 24, start.y + (end.y - start.y) * n / 24); delay(16) }
+        delay(350); during(); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700)
+    }
     private suspend fun press(vararg keys: Int) { keys.forEach(robot::keyPress); keys.reversed().forEach(robot::keyRelease); delay(550) }
     private suspend fun type(text: String) { for (c in text) { val key = KeyEvent.getExtendedKeyCodeForChar(c.code); if (c.isUpperCase()) robot.keyPress(KeyEvent.VK_SHIFT); robot.keyPress(key); robot.keyRelease(key); if (c.isUpperCase()) robot.keyRelease(KeyEvent.VK_SHIFT) }; delay(400) }
     private suspend fun rest() { point(Rect(0f, 0f, window.width.toFloat(), 4f), 0.55f); delay(500) }
@@ -194,6 +203,32 @@ internal object Walk {
         part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }
         part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings")); repeat(40) { if (see("widgets") == null) { robot.mouseWheel(2); delay(80) } }; delay(500); click("widgets"); delay(800); shot("on this pc") }
         part("shortcuts") { press(KeyEvent.VK_F1); delay(700); shot("keys") }
+        part("pulling") {
+            val focus = { MusicStore.all.playlists.first { it.name == "Focus" }.tunes.map { it.title } }
+            click("side-liked-songs"); val had = focus().size
+            carry("tune-Morning Light", find("playlist-Focus")) { shot("pulling a song") }; check("a song that's pulled onto a playlist is in it") { focus().size == had + 1 && focus().last() == "Morning Light" }
+            if (Player.tune == null) { click("tune-Harbour"); check("it plays") { Player.isPlaying } }
+            val length = Player.queue.size; carry("tune-Night Train", find("mini-player")); check("a song that's pulled onto the player comes next") { Player.queue.size >= length && Player.queue.getOrNull(Player.index + 1)?.tune?.title == "Night Train" }
+            carry("tune-Night Train", Rect(420f, 40f, 460f, 60f)); check("nothing happens anywhere else") { SongDrag.tune == null && focus().size == had + 1 }
+            press(KeyEvent.VK_Q); find("panel"); delay(600); val order = Player.queue.map { it.id }
+            val rows = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("queued-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.sortedBy { it.top }
+            if (rows.size > 1) { pull(rows[1], rows[0], 0.4f, 0.4f, 0.2f) { shot("pulling in the queue") }; check("songs in the queue change places") { Player.queue.map { it.id } != order && Player.queue.size == order.size } } else notes += "too few songs in the queue: ${rows.size}"
+            press(KeyEvent.VK_Q); gone("panel")
+        }
+        // Windows itself moves the window and makes it big. It measures in the dots of the screen, and those are smaller than the app's when everything is shown larger.
+        if (Shell.isThere) part("titlebar") {
+            val big = { window.extendedState and java.awt.Frame.MAXIMIZED_BOTH == java.awt.Frame.MAXIMIZED_BOTH }; val old = window.bounds
+            click("Maximize"); check("the button makes the window big") { big() }; delay(900); shot("whole screen")
+            click("Restore"); check("and small again") { !big() && window.size == old.size }
+            suspend fun pull(x: Int, y: Int) {
+                rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); val from = java.awt.MouseInfo.getPointerInfo().location
+                for (n in 1..12) { robot.mouseMove(from.x + x * n / 12, from.y + y * n / 12); delay(25) }
+                delay(200); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700)
+            }
+            val before = window.location; pull(-40, 30); val now = window.location; notes += "pulled by -40, 30: moved by ${now.x - before.x}, ${now.y - before.y}, scale $scale"
+            check("the title bar takes the window along") { kotlin.math.abs(now.x - before.x + 40) < 12 && kotlin.math.abs(now.y - before.y - 30) < 12 }
+            pull(40, -30); window.bounds = old; delay(500)
+        }
         part("narrow") { val old = window.size; click("side-home"); window.setSize(860, 640); delay(1200); rest(); shot("small window"); window.size = old; delay(600) }
         CardState.side = CardState.Side.cover
         part("mistakes") {

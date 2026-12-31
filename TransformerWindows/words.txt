@@ -58,3 +58,9 @@ item("private", whole, "place") => item("private", null, "place")
 page.shelves.forEachIndexed { n, shelf -> => searchTop(page); page.shelves.forEachIndexed { n, shelf -> if (isAtTop(page, shelf)) return@forEachIndexed
 # Beside a big cover the quiet buttons are as wide as their words.
 @Composable internal fun KeepButtons( => @Suppress("unused") @Composable private fun WideKeepButtons(
+# In the queue a mouse takes a song wherever it touches it, and a cross takes it out.
+items(rows, { it.id }, { "row" }) { Movable(it, order) } => items(rows, { it.id }, { "row" }) { QueueRow(it, order) }
+{ entry -> Song(entry, Modifier.moves().graphicsLayer { alpha = 0.55f; compositingStrategy = CompositingStrategy.ModulateAlpha }) { Player.jump(entry) } } => { entry -> PastRow(entry, Modifier.moves()) }
+# Shuffle and repeat are in the bar below. Here is what plays now, and whether the app goes on by itself.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), Arrangement.spacedBy(8.dp)) { => NowRow(); if (false) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), Arrangement.spacedBy(8.dp)) {
+if (Player.autoplays) item("mood", "mood") { Mood(Modifier.moves(), rows.size > own) } => item(if (Player.autoplays) "mood" else "no mood", "mood") { AutoplayRow(Modifier.moves(), rows.size > own) }
