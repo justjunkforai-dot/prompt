@@ -528,8 +528,7 @@ struct PlaylistView: View {
 
     private func use(_ photo: PhotosPickerItem) {
         Task {
-            let data = try? await photo.loadTransferable(type: Data.self)
-            guard let data, let small = await Pictures.square(data) else { return Player.shared.say("This picture couldn't be read.") }
+            guard let data = try? await photo.loadTransferable(type: Data.self), let small = await Pictures.square(data) else { return Player.shared.say("This picture couldn't be read.") }
             store.setPicture(small, of: id)
         }
     }

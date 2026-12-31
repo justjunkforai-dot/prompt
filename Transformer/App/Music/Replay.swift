@@ -142,6 +142,13 @@ struct Replay {
         return calendar.component(.weekday, from: now) == 2 ? .week : nil
     }
 
+    /// An hour the way this iPhone writes it: "9:00 PM", "21:00".
+    static func clock(_ hour: Int, _ calendar: Calendar = .current) -> String {
+        // On an ordinary day, so that no hour is missing.
+        let date = calendar.date(from: DateComponents(year: 2025, month: 1, day: 15, hour: hour)) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
     /// "2 hr 5 min"
     static func text(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())

@@ -134,6 +134,26 @@ enum Samples {
         try? JSONEncoder().encode(memory).write(to: support.appendingPathComponent("fresh.json"))
     }
 
+    /// Some weeks of listening, to look back at.
+    @MainActor private static func history() {
+        let mine = LocalMusic.known.values.sorted { $0.title < $1.title }
+        let others = [("Low Tide", "Mila Storm", "Salt"), ("Glasshouse", "Paper Boats", "First Songs"), ("Second Floor", "Ada Quinn", "Rooms"), ("Copper Wire", "Ada Quinn", "Rooms"), ("Slow Train", "The Lanterns", "Night Maps")].map { title, artist, album in
+            Tune(kind: "song", source: "match", key: title, title: title, artist: artist, album: album, duration: 210)
+        }
+        let songs = mine + others, calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        var taste = Taste()
+        for day in 1...60 where day % 11 != 8 {
+            guard let date = calendar.date(byAdding: .day, value: -day, to: today) else { continue }
+            for n in 0..<(9 + day % 4) {
+                let song = songs[(n * n + day) % songs.count], time = date.addingTimeInterval(3600 * Double(n % 4 == 0 ? 8 : 20) + Double(n) * 220)
+                taste.listens.append(.init(tune: song, date: time, share: n % 5 == 4 ? 0.1 : 1, skipped: n % 5 == 4, automatic: false))
+            }
+        }
+        taste.listens.sort { $0.date < $1.date }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? JSONEncoder().encode(taste).write(to: support.appendingPathComponent("taste.json"))
+    }
+
     @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
@@ -170,6 +190,7 @@ enum Samples {
             if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }
         if arguments.contains("-mixes") { mixes() }
+        if arguments.contains("-history") { history() }
         try? fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
         let jpg = photo.jpegData(compressionQuality: 0.7) ?? Data()
         try? Archive.zip(home.appendingPathComponent("Holiday.zip"), entries: (1...6).map { ("Holiday/Day \($0)/IMG_\(1000 + $0 * 7).jpg", jpg, true) } + [("Holiday/itinerary.txt", Data("Day 1".utf8), false)])
