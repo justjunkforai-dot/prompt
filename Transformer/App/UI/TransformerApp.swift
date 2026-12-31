@@ -13,6 +13,7 @@ struct TransformerApp: App {
         guard NSClassFromString("XCTestCase") == nil else { return }
         #endif
         WidgetFeed.shared.start()
+        Task.detached(priority: .background) { Trash.shared.clean() }
     }
 
     var body: some Scene {
@@ -47,7 +48,7 @@ struct RootView: View {
     @State private var password = ""
     @State private var isTyping = false
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { !sheets.open.isEmpty || library.converting != nil || library.moving != nil || library.linking != nil || library.filing != nil }
+    private var sheetOpen: Bool { !sheets.open.isEmpty || library.converting != nil || library.moving != nil || library.linking != nil || library.filing != nil || library.informing != nil || library.tool != nil }
 
     var body: some View {
         ZStack {
@@ -63,10 +64,11 @@ struct RootView: View {
         // New songs, and what was added in other apps since, come in by themselves.
         .task { try? await Task.sleep(nanoseconds: 6_000_000_000); await catchUp() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await catchUp() } }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in Fresh.plan() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in Fresh.plan(); library.leavePrivate() }
         .modifier(PlayerSheets(active: true))
-        .sheet(item: $library.converting) { ConvertView(urls: $0.urls).asSheet() }
-        .sheet(item: $library.moving) { MoveView(urls: $0.urls).asSheet() }
+        .sheet(item: $library.converting) { ConvertView(urls: $0.urls).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
+        .sheet(item: $library.moving) { MoveView(urls: $0.urls).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
+        .sheet(item: $library.informing) { InfoView(url: $0.urls[0]).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
         .sheet(item: $library.linking) { LinkView(address: $0.address).asSheet() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = sheets.open.isEmpty }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
@@ -96,7 +98,7 @@ struct RootView: View {
                 NavigationStack(path: $library.path) {
                     FolderView(folder: Paths.documents).endsAboveBars()
                         .navigationDestination(for: URL.self) { url in
-                            Group { if FileKind.quick(url) == .folder { FolderView(folder: url) } else { PreviewView(url: url) } }.endsAboveBars()
+                            PlaceView(url: url).endsAboveBars()
                         }
                 }
             } bars: {
@@ -152,13 +154,14 @@ extension View {
 /// Progress of what's running (a conversion and a download can run side by side), then a pointer to the result.
 struct ActivityBar: View {
     @EnvironmentObject private var library: Library
+    @ObservedObject private var vault = Vault.shared
 
     var body: some View {
         VStack(spacing: 8) {
             ForEach(library.active) { job in
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(job.title).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                        Text(job.isPrivate && !vault.isOpen ? "Working on a private file" : job.title).font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
                         if job.progress > 0 { ProgressView(value: job.progress) } else { ProgressView().progressViewStyle(.linear) }
                         if !job.detail.isEmpty { Text(job.detail).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                     }

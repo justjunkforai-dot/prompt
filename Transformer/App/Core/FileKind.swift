@@ -172,7 +172,8 @@ enum Paths {
     /// The folder where something was started, or the first one when that's gone by now.
     static func remaining(_ folder: URL) -> URL {
         var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue ? folder : documents
+        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue { return folder }
+        return Vault.holds(folder) ? Vault.home : documents
     }
 
     static func cleanTemporary() {

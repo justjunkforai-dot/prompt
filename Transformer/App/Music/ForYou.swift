@@ -83,6 +83,7 @@ final class ForYou: ObservableObject {
         next.blockedArtists.merge(other.blockedArtists) { a, _ in a }
         taste = next
     }
+    func forget(where isIt: (Tune) -> Bool) { if taste.listens.contains(where: { isIt($0.tune) }) { taste.listens.removeAll { isIt($0.tune) } } }
     func forget() { taste = Taste(); page = Page(); try? FileManager.default.removeItem(at: Self.pageFile) }
 
     /// Takes what was just blocked off the page.

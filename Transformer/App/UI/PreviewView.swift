@@ -30,8 +30,13 @@ struct PreviewView: View {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Menu {
                         Picker("View as", selection: $choice) { Text("Best view").tag("auto"); Text("Plain text").tag("text"); Text("Bytes").tag("hex"); Text("Archive contents").tag("archive") }
-                        if kind == .audio, peek == nil { Button { Player.shared.play([.file(url)]) } label: { Label("Play in the background", systemImage: "play") } }
+                        if kind == .audio, peek == nil, !Vault.holds(url) { Button { Player.shared.play([.file(url)]) } label: { Label("Play in the background", systemImage: "play") } }
+                        if peek == nil { FileTools(url: url, kind: kind, library: library) }
                         ShareLink(item: url)
+                        if peek == nil {
+                            Divider()
+                            FileKeeping(url: url, library: library)
+                        }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
                     if let peek {
                         if let save = peek.save { Button("Save", action: save).fontWeight(.semibold) }

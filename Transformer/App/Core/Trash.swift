@@ -12,6 +12,7 @@ struct Trash: Sendable {
         var date: Date
         /// What the music library knew about the songs in it.
         var songs: Data?
+        var path: String { folder.isEmpty ? name : folder + "/" + name }
     }
 
     static let days = 30

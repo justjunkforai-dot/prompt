@@ -144,9 +144,10 @@ enum Samples {
         Equalizer.shared.sings = false
         UserDefaults.standard.set(true, forKey: "cover-hint")
         FrameLog.shared.begin()
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "removed-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "removed-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system", "pinned-files", "files-grid"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
+        try? fm.removeItem(at: Vault.home)
         guard arguments.contains("-samples") else { return }
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { c in
             let colors = [UIColor(red: 0.13, green: 0.17, blue: 0.27, alpha: 1), UIColor(red: 0.93, green: 0.62, blue: 0.42, alpha: 1)].map(\.cgColor) as CFArray

@@ -31,6 +31,14 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 | Subtitles, 3D, fonts | srt, vtt, ass; obj, stl, ply, usdz; ttf, otf | each other; pictures; sample sheets |
 | Anything else | shown as text or bytes | any archive, base64, hex, readable text |
 
+### Looking after your files
+
+Hold a file, or open it and tap •••, for everything that can be done with it.
+
+- **Recently deleted.** What you delete stays for 30 days. The first folder leads there as long as there's something in it. Songs you get back are in your music again, too.
+- **Private.** A folder that only opens with Face ID, Touch ID or the code of your iPhone, and closes when you leave the app. Other apps and the Files app can't see it, and what's in it doesn't show up in your music. Deleting something in there is final.
+- **Duplicate, Info, Pin to the top**, and folders as a list or a grid. Info also tells the size and length of pictures and videos, how they're encoded and the SHA-256; every line can be copied.
+
 ### Downloading from links
 
 Tap the link button in the Files tab and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.
