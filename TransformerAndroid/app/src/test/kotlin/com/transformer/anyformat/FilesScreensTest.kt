@@ -6,13 +6,11 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
@@ -22,7 +20,6 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Density
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Paths
@@ -31,7 +28,6 @@ import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.ui.Covers
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.Root
-import com.transformer.anyformat.ui.TransformerTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -45,9 +41,12 @@ import org.robolectric.annotation.Config
 
 /** Goes through the Files tab of the whole app the way fingers do, and takes pictures. */
 class FilesScreensTest : ScreenTest() {
-    private var scale by mutableStateOf(1f)
     private val home get() = Paths.documents
-    private fun back() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    /** Goes to the front window, as the system does it. */
+    private fun back() = rule.runOnUiThread {
+        val front = windows().lastOrNull { it.isShown }
+        if (front == null) rule.activity.onBackPressedDispatcher.onBackPressed() else for (way in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) front.dispatchKeyEvent(KeyEvent(way, KeyEvent.KEYCODE_BACK))
+    }
 
     @Before fun clean() {
         home.listFiles()?.forEach { it.deleteRecursively() }
@@ -94,24 +93,33 @@ class FilesScreensTest : ScreenTest() {
 
     private fun show() {
         rule.mainClock.autoAdvance = false
-        rule.setContent { TransformerTheme { val density = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) { Root() } } }
+        rule.setContent { Root() }
         settle()
     }
     private fun settle(times: Int = 40) = repeat(times) { rule.mainClock.advanceTimeBy(48); idle(16); Thread.sleep(6) }
-    /** The front window: a sheet, a menu or a question lies over the app. */
+    /** What lies over the app. */
+    @Suppress("UNCHECKED_CAST") private fun windows(): List<View> = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null).let { (it.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(it) as List<View>).drop(1) }
+    /** Everything that's on the screen: menus, sheets and questions are windows of their own over the app. */
     private fun shoot(name: String) {
-        val roots = rule.onAllNodes(isRoot())
-        val count = roots.fetchSemanticsNodes().size
-        for (n in 0 until count) {
-            val image = runCatching { roots[n].captureToImage().asAndroidBitmap() }.getOrNull() ?: continue
-            val file = File(System.getProperty("shots"), "files/$name${if (n == 0) "" else "-$n"}.png").apply { parentFile!!.mkdirs() }
-            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val whole = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
+        rule.runOnUiThread {
+            for (view in windows()) if (view.isShown) {
+                val at = IntArray(2).also(view::getLocationOnScreen)
+                val canvas = Canvas(whole)
+                val about = view.layoutParams as? WindowManager.LayoutParams
+                if (about != null && about.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) canvas.drawColor(Color.argb((about.dimAmount * 255).toInt(), 0, 0, 0))
+                val x = if (view.width < whole.width && about?.gravity == android.view.Gravity.CENTER) (whole.width - view.width) / 2f else at[0].toFloat()
+                val y = if (view.height < whole.height && about?.gravity == android.view.Gravity.CENTER) (whole.height - view.height) / 2f else at[1].toFloat()
+                canvas.translate(x, y)
+                view.draw(canvas)
+            }
         }
+        File(System.getProperty("shots"), "files/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     private fun has(name: String) = rule.onAllNodes(hasContentDescription(name) or hasText(name) or hasTestTag(name)).fetchSemanticsNodes().isNotEmpty()
     private fun find(name: String, seconds: Int = 40): SemanticsNodeInteraction {
         val end = System.currentTimeMillis() + seconds * 1000
-        while (!has(name)) { if (System.currentTimeMillis() > end) { shoot("missing"); throw AssertionError("“$name” doesn't come") }; settle(3) }
+        while (!has(name)) { if (System.currentTimeMillis() > end) { shoot("missing-$name"); throw AssertionError("“$name” doesn't come") }; settle(3) }
         val all = rule.onAllNodes(hasContentDescription(name) or hasText(name) or hasTestTag(name))
         return all[all.fetchSemanticsNodes().size - 1]
     }
@@ -122,7 +130,7 @@ class FilesScreensTest : ScreenTest() {
         repeat(14) {
             val high = rule.onAllNodes(isRoot())[0].fetchSemanticsNode().size.height
             val at = rule.onAllNodes(hasContentDescription(name) or hasText(name)).fetchSemanticsNodes().lastOrNull()?.boundsInRoot?.center?.y
-            if (at != null && at > high * 0.12f && at < high * 0.74f) return
+            if (at != null && at > high * 0.085f && at < high * 0.74f) return
             rule.onAllNodes(isRoot())[0].performTouchInput { down(Offset(width / 2f, height * (if (up) 0.3f else 0.65f))); repeat(8) { moveBy(Offset(0f, height * (if (up) 0.04f else -0.04f))) }; advanceEventTime(400); up() }
             settle(12)
         }
@@ -134,8 +142,8 @@ class FilesScreensTest : ScreenTest() {
         show()
         for (name in listOf("Choose files", "Choose photos", "empty-link", "Add files", "More")) find(name)
         shoot("empty")
-        scale = 1.5f; settle(); shoot("empty-big")
     }
+    @Test @Config(fontScale = 1.5f) fun emptyInLargeLetters() { show(); shoot("empty-big") }
 
     @Test fun theList() {
         fill()
@@ -155,12 +163,12 @@ class FilesScreensTest : ScreenTest() {
         reach("Notes.txt"); hold("Notes.txt"); shoot("list-menu"); tap("Move…"); find("to Projects"); shoot("move")
         tap("to Projects")
         wait("it's gone") { File(home, "Projects/Notes.txt").isFile && !has("Notes.txt") }
-        tap("Projects"); find("Notes.txt"); shoot("folder")
+        reach("Projects", up = true); tap("Projects"); find("Notes.txt"); shoot("folder")
         back(); settle()
         reach("Search", up = true); find("Search").performTextInput("plan"); settle(80)
         find("Plan.txt"); shoot("search")
     }
-    @Test fun theListInLargeLetters() { fill(); scale = 1.5f; show(); settle(60); shoot("list-big"); tap("More"); tap("Select"); tap("Beach.jpg"); shoot("list-select-big") }
+    @Test @Config(fontScale = 1.5f) fun theListInLargeLetters() { fill(); show(); settle(60); shoot("list-big"); tap("More"); tap("Select"); tap("Beach.jpg"); shoot("list-select-big") }
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun theListLyingDown() { fill(); show(); settle(60); shoot("list-land"); tap("More"); tap("Select"); tap("Beach.jpg"); shoot("list-select-land") }
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun emptyLyingDown() { show(); shoot("empty-land") }
 
@@ -196,8 +204,8 @@ class FilesScreensTest : ScreenTest() {
         tap("Holiday.zip"); tap("Extract")
         wait("it's unpacked") { File(home, "Holiday").walk().any { it.name == "itinerary.txt" } }
     }
-    @Test fun lookingInLargeLetters() {
-        fill(); scale = 1.5f; show()
+    @Test @Config(fontScale = 1.5f) fun lookingInLargeLetters() {
+        fill(); show()
         open("Notes.txt", "see-text-big"); open("Holiday.zip", "zip-big"); open("Harbour.wav", "see-sound-big", 4); open("Budget.xlsx", "see-sheet-big", 4)
     }
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun lookingLyingDown() {
@@ -210,8 +218,8 @@ class FilesScreensTest : ScreenTest() {
         wait("a png") { File(home, "Beach.png").length() > 0 }
         find("Beach.png"); shoot("converted")
     }
-    @Test fun convertingSeveral() {
-        fill(); scale = 1.5f; show()
+    @Test @Config(fontScale = 1.5f) fun convertingSeveral() {
+        fill(); show()
         Library.converting = listOf(File(home, "Beach.jpg"), File(home, "Forest.jpg")); settle(60)
         find("Combine into one PDF"); shoot("convert-big")
     }
@@ -232,7 +240,7 @@ class FilesScreensTest : ScreenTest() {
         tap("empty-link"); find("link"); shoot("link")
         for ((address, picture, name) in listOf(Triple("https://example.com/v", "link-one", "choice-q180"), Triple("https://example.com/album", "link-many", "Download 0"), Triple("https://bad.example.com", "link-problem", "Open in the browser"), Triple("https://example.com/someone", "link-profile", "choice-avatar"))) {
             Library.linking = null; settle(); Library.linking = address
-            if (picture == "link-many") { find("24 found"); tap("Picture 1"); tap("Picture 5"); find("Download 2") } else find(name)
+            if (picture == "link-many") { find("24 found"); settle(); tap("Picture 1"); tap("Picture 5"); find("Download 2") } else find(name)
             settle(40); shoot(picture)
         }
         tap("choice-posts"); find("download-part"); shoot("link-part")
@@ -241,12 +249,11 @@ class FilesScreensTest : ScreenTest() {
         assertTrue(wanted, "\"count\":100" in wanted && "\"onlyNew\":true" in wanted && "posts" in wanted)
         assertTrue(Library.linking == null)
     }
-    @Test fun linksInLargeLetters() {
-        scale = 1.5f
-        Downloader.stub = { _, about -> answer(if ("someone" in about.toString()) "profile" else "one") }
+    @Test @Config(fontScale = 1.5f) fun linksInLargeLetters() {
+                Downloader.stub = { _, about -> answer(if ("someone" in about.toString()) "profile" else "one") }
         show()
         Library.linking = "https://example.com/v"; find("choice-q180"); settle(40); shoot("link-one-big")
-        Library.linking = null; settle(); Library.linking = "https://example.com/someone"; tap("choice-posts"); find("download-part"); shoot("link-part-big")
+        Library.linking = null; settle(); Library.linking = "https://example.com/someone"; find("choice-posts"); settle(); tap("choice-posts"); find("download-part"); shoot("link-part-big")
         tap("Back"); tap("Open the browser"); find("Address or search".takeIf(::has) ?: "Close the browser"); shoot("browser")
     }
 }

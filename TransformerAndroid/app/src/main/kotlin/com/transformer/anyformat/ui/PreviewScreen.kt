@@ -184,7 +184,7 @@ sealed interface FileLook {
     DisposableEffect(scratch) { onDispose { App.scope.launch(Dispatchers.IO) { scratch.deleteRecursively() } } }
     // It may be drawing at this moment, which nobody should wait for.
     DisposableEffect(shown) { val now = shown; onDispose { if (now is FileLook.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
-    DisposableEffect(isBare || isFull) { if (isBare || isFull) Library.isSelecting = true; onDispose { if (isBare || isFull) Library.isSelecting = false } }
+    DisposableEffect(isBare || isFull) { val hides = isBare || isFull; if (hides) Library.isSelecting = true; onDispose { if (hides) Library.isSelecting = false } }
     LaunchedEffect(Library.version) { if (peek == null && shown !is FileLook.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
 
     val screen = LocalConfiguration.current

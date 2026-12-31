@@ -130,7 +130,11 @@ class Grid(val name: String, val rows: List<List<String>>, val isCut: Boolean = 
     val letter = remember(density) { measurer.measure("0123456789abcdefghij", strong).size.width / 20f }
     val gutter = remember(sheet, density) { measurer.measure("${sheet.rows.size}", faint).size.width + pad * 2 }
     // Where every column begins, and where the last one ends.
-    val edges = remember(sheet, density) { FloatArray(sheet.columns + 1).also { for (n in 0 until sheet.columns) it[n + 1] = it[n] + (sheet.letters[n] * letter * 1.04f + pad * 2).coerceIn(56 * density.density, 260 * density.density) } }
+    val edges = remember(sheet, density) { FloatArray(sheet.columns + 1).also { for (n in 0 until sheet.columns) {
+        // Names of columns are short and strong, so they're measured; for all the rest a guess will do.
+        val head = if (n < 200) measurer.measure(sheet.rows.firstOrNull()?.getOrNull(n).orEmpty().take(60), strong, softWrap = false, maxLines = 1).size.width + 2 else 0
+        it[n + 1] = it[n] + (max(sheet.letters[n] * letter * 1.04f, head.toFloat()) + pad * 2).coerceIn(56 * density.density, 260 * density.density)
+    } } }
     val width = with(density) { maxWidth.toPx() }
     LaunchedEffect(edges, width) { side.most = max(0f, edges.last() + gutter - width + pad); side.x = min(side.x, side.most) }
     val high = with(density) { (Type.footnote.lineHeight.toPx() + 18.dp.toPx()).roundToInt().toDp() }

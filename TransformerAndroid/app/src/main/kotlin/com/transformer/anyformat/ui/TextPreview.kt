@@ -34,6 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.transformer.anyformat.core.Converter
@@ -107,7 +108,9 @@ class Lines(val text: String, val isCut: Boolean = false) {
     }
 }
 
-private val plain = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = Color(0xFFE6E6E6))
+private val plain = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp, color = Color(0xFFE6E6E6),
+    // Every line is a text of its own, and they should lie as far apart as the ones within.
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 /** Text of any length. [wraps]: long lines go on below, otherwise everything can be moved sideways. */
 @Composable fun TextPreview(lines: Lines, finder: Finder, wraps: Boolean, room: PaddingValues) = Box(Modifier.fillMaxSize()) {

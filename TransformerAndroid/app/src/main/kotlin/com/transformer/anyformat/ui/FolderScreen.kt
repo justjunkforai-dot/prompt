@@ -147,7 +147,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
     var isAsking by remember { mutableStateOf(false) }
     val chosen = shown.filter { it.file.path in picked }.map { it.file }
     fun endPicking() { isPicking = false; picked = emptySet() }
-    DisposableEffect(isPicking) { if (isPicking) Library.isSelecting = true; onDispose { if (isPicking) Library.isSelecting = false } }
+    DisposableEffect(isPicking) { val hides = isPicking; if (hides) Library.isSelecting = true; onDispose { if (hides) Library.isSelecting = false } }
     BackHandler(isPicking) { endPicking() }
 
     val grid = rememberLazyGridState()

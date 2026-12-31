@@ -489,24 +489,24 @@ object Waves {
     @Composable fun Cover(modifier: Modifier) = Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(26.dp)).pane(26.dp), Alignment.Center) {
         cover?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: SilverIcon(Icons.Rounded.MusicNote, 72.dp)
     }
-    @Composable fun Controls(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+    @Composable fun Controls(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(if (lies) 6.dp else 10.dp), Alignment.CenterHorizontally) {
         Text(reel.about.title?.toString()?.ifBlank { null } ?: file.nameWithoutExtension, style = Type.title3, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         reel.about.artist?.toString()?.takeIf { it.isNotBlank() }?.let { Text(it, style = Type.subheadline, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Spacer(Modifier.height(2.dp))
-        Scrub(reel, wave, 58) {}
+        if (!lies) Spacer(Modifier.height(2.dp))
+        Scrub(reel, wave, if (lies) 48 else 58) {}
         Row(Modifier.fillMaxWidth()) { Clock({ reel.at }, Modifier.weight(1f)); Clock({ (reel.long - reel.at).coerceAtLeast(0) }) { "−" } }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
             Box(Modifier.size(52.dp, 44.dp), Alignment.Center) { SpeedMenu(reel) {} }
             IconTap(Icons.Rounded.Replay10, "Back 10 seconds", size = 30.dp, room = 52.dp) { reel.skip(-10_000) }
             PlayButton(reel, 68) {}
             IconTap(Icons.Rounded.Forward10, "Forward 10 seconds", size = 30.dp, room = 52.dp) { reel.skip(10_000) }
-            Spacer(Modifier.size(52.dp, 44.dp))
+            if (lies && inBackground != null) IconTap(Icons.Rounded.Audiotrack, "Play in the background", room = 52.dp) { inBackground() } else Spacer(Modifier.size(52.dp, 44.dp))
         }
-        if (inBackground != null) GlassButton("Play in the background", Modifier.padding(top = 10.dp), Icons.Rounded.Audiotrack) { inBackground() }
+        if (!lies && inBackground != null) GlassButton("Play in the background", Modifier.padding(top = 10.dp), Icons.Rounded.Audiotrack) { inBackground() }
     }
     if (lies) Row(Modifier.fillMaxSize().padding(room.with(32.dp)), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
-        Cover(Modifier.fillMaxSize().weight(0.8f, false).widthIn(max = min(300f, tall).dp))
-        Controls(Modifier.weight(1.2f).verticalScroll(rememberScrollState()))
+        Cover(Modifier.size(min(300f, tall - room.calculateTopPadding().value - room.calculateBottomPadding().value - 8).coerceAtLeast(80f).dp))
+        Controls(Modifier.weight(1f).verticalScroll(rememberScrollState()))
     } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room.with(30.dp, top = 12.dp)), Arrangement.spacedBy(28.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Cover(Modifier.widthIn(max = min(300f, tall * 0.4f).dp))
         Controls(Modifier.widthIn(max = 480.dp).fillMaxWidth())

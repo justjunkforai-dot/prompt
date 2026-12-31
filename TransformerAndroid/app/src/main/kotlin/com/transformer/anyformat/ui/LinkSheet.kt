@@ -307,7 +307,7 @@ private fun LazyGridScope.found(found: Downloader.Found, picked: Picked, open: (
     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
         Text(choice.label, style = Type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         choice.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.footnote, color = Theme.second) }
-        if (choice.recommended == true && hasOthers) Text("Best for this phone", Modifier.padding(top = 1.dp).background(Theme.silver, CircleShape).padding(horizontal = 9.dp, vertical = 3.dp), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.Black, maxLines = 1)
+        if (choice.recommended == true && hasOthers) Text("Best for this phone", Modifier.padding(top = 1.dp).background(Theme.silver, CircleShape).padding(horizontal = 9.dp, vertical = 3.dp), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.Black, maxLines = 1, autoSize = fitting(Type.caption))
     }
     choice.size?.takeIf { it > 0 }?.let { Text(sizeText(it.toLong()), style = Type.footnote, color = Theme.second, maxLines = 1) }
     Icon(Icons.Rounded.Download, null, Modifier.size(22.dp), Theme.second)

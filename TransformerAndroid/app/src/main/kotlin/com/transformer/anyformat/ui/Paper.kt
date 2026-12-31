@@ -152,7 +152,7 @@ class PdfPaper private constructor(private val phone: PdfRenderer?, private val 
             val scale = width / (part.width * w)
             val bitmap = Bitmap.createBitmap(max(1, width), max(1, height), Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
             if (phone != null) phone.openPage(n).use { it.render(bitmap, null, Matrix().apply { setTranslate(-part.left * w, -part.top * h); postScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
-            else Canvas(bitmap).let { canvas -> canvas.translate(-part.left * w * scale, -part.top * h * scale); PDFRenderer(box!!).renderPageToGraphics(n, Paint(Paint.ANTI_ALIAS_FLAG), canvas, scale) }
+            else Canvas(bitmap).let { canvas -> canvas.translate(-part.left * w * scale, -part.top * h * scale); PDFRenderer(box!!).renderPageToGraphics(n, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }, canvas, scale) }
             bitmap
         }
     }
