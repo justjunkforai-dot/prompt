@@ -2,12 +2,24 @@ package com.transformer.anyformat.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -41,4 +53,18 @@ internal val headTitle: TextStyle get() = Type.largeTitle.copy(fontSize = 40.sp,
     if (tunes.isEmpty()) return@Row
     BigButton("Play", Icons.Rounded.PlayArrow, true, Modifier.testTag("play-all")) { Feel.tap(); Player.play(tunes) }
     if (tunes.size > 1) BigButton("Shuffle", Icons.Rounded.Shuffle, false, Modifier.testTag("shuffle-all")) { Feel.tap(); Player.play(tunes, shuffled = true) }
+}
+
+/** Download, and save as a playlist: quieter than playing. */
+@Composable internal fun KeepButtons(songs: List<Tune>, folder: String, name: String, saved: () -> Unit = {}) = Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+    Box {
+        var isOpen by remember { mutableStateOf(false) }
+        Quiet("Download", Icons.Rounded.ArrowCircleDown) { isOpen = true }
+        GlassMenu(isOpen, { isOpen = false }) { KeepMenuItems(songs, folder) { isOpen = false } }
+    }
+    Quiet("Save as playlist", Icons.Rounded.Add) { Feel.success(); MusicStore.makePlaylist(name, songs); Player.say("Saved to your playlists"); saved() }
+}
+@Composable private fun Quiet(text: String, icon: ImageVector, onTap: () -> Unit) = Row(Modifier.tap(scale = 0.97f, onTap = onTap).heightIn(min = 38.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+    Icon(icon, null, Modifier.size(18.dp), Color.White.copy(0.85f))
+    Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.85f), maxLines = 1, softWrap = false)
 }

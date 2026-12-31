@@ -171,7 +171,7 @@ object Searches {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = part.coerceIn(0f, 1f) }.background(Color.Black.copy(0.42f)).clickable(nothing, null) { Palette.close() }, Alignment.TopCenter) {
         val shape = RoundedCornerShape(22.dp)
         Column(Modifier.padding(top = 92.dp, start = 20.dp, end = 20.dp).widthIn(max = 640.dp).fillMaxWidth().graphicsLayer { val s = 0.96f + 0.04f * part; scaleX = s; scaleY = s; translationY = (1 - part) * -14.dp.toPx() }
-            .dropShadow(shape, Shadow(60.dp, Color.Black, offset = DpOffset(0.dp, 24.dp), alpha = 0.6f)).background(Color(0xF517181C), shape).border(0.7.dp, Theme.edge, shape).clickable(nothing, null) {}
+            .dropShadow(shape, Shadow(60.dp, Color.Black, offset = DpOffset(0.dp, 24.dp), alpha = 0.6f)).glass(22.dp, tint = Color(0xC814151A)).clickable(nothing, null) {}
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 Palette.lies()

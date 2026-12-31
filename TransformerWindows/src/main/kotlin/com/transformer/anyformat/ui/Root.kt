@@ -31,6 +31,7 @@ import com.transformer.anyformat.pc.Back
     val way = Doors.way
     LaunchedEffect(way) { way?.let(Doors::enter) }
     BackHandler(Trail.hasLess) { Trail.back() }
+    val all = rememberGlassSource()
     BoxWithConstraints(Modifier.fillMaxSize().background(Theme.ink)
         // The two buttons at the side of the mouse.
         .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
@@ -41,20 +42,25 @@ import com.transformer.anyformat.pc.Back
         .takesFiles()) {
         val wide = maxWidth
         SideEffect { SideBar.isTight = wide < 980.dp }
-        Main(wide, Modifier.then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
-        PlayerCard()
-        CompositionLocalProvider(LocalRoom provides wide) { ToolLayer() }
-        Captions(Modifier.align(Alignment.TopEnd))
+        // What lies over everything is glass too, and looks at everything. The picture of it is only kept while there is such a thing.
+        Box(Modifier.fillMaxSize().then(if (Sheets.open > 0 || Sheets.menus > 0) Modifier.glassSource(all) else Modifier)) {
+            Main(wide, Modifier.then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
+            PlayerCard()
+            CompositionLocalProvider(LocalRoom provides wide) { ToolLayer() }
+            Captions(Modifier.align(Alignment.TopEnd))
+        }
         FileDropLayer()
         DragLayer()
-        PaletteLayer()
+        CompositionLocalProvider(LocalGlass provides all) { PaletteLayer() }
         SkyLayer()
     }
     PrivateWindow()
-    PlayerSheets()
-    Questions()
-    if (Settings.isOpen) BareSheet({ Settings.isOpen = false }) { leave -> Spacer(Modifier.height(16.dp)); MusicSettingsSheet(leave) }
-    if (Keys.showsAll) KeysSheet { Keys.showsAll = false }
+    CompositionLocalProvider(LocalGlass provides all) {
+        PlayerSheets()
+        Questions()
+        if (Settings.isOpen) BareSheet({ Settings.isOpen = false }) { leave -> Spacer(Modifier.height(16.dp)); MusicSettingsSheet(leave) }
+        if (Keys.showsAll) KeysSheet { Keys.showsAll = false }
+    }
 }
 
 /** What's set once and then forgotten. */

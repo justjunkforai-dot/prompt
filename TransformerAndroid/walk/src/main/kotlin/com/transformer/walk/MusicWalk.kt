@@ -127,8 +127,8 @@ class MusicWalk : Walk() {
         snap("73c-record")
         press(width / 2, y, 900)
         sleep(1500)
-        // On a slow phone the second tap can come too late, and only starts the song again.
-        for (n in 1..4) { if (has(By.text("Harbour"), 2)) break; tap(tag("now-previous")); sleep(200); tap(tag("now-previous")); sleep(1500) }
+        // Two taps go back to the song before. On a slow phone the second one would come too late if each of them waited for the screen.
+        for (n in 1..4) { if (has(By.text("Harbour"), 2)) break; find(tag("now-previous")).visibleCenter.let { tapTwice(it.x, it.y) }; sleep(2500) }
         tap(tag("now-lyrics"))
         sleep(3000)
         snap("74-lyrics")

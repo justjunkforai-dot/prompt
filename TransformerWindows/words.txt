@@ -54,3 +54,7 @@ item("trash", whole, "place") => item("trash", null, "place")
 item("private", whole, "place") => item("private", null, "place")
 # Windows has names that no file can have.
 .joinToString("").trimEnd(' ') => .joinToString("").let(com.transformer.anyformat.pc.Places::tidy)
+# What was most likely meant gets a big card, with the songs beside it.
+page.shelves.forEachIndexed { n, shelf -> => searchTop(page); page.shelves.forEachIndexed { n, shelf -> if (isAtTop(page, shelf)) return@forEachIndexed
+# Beside a big cover the quiet buttons are as wide as their words.
+@Composable internal fun KeepButtons( => @Suppress("unused") @Composable private fun WideKeepButtons(
