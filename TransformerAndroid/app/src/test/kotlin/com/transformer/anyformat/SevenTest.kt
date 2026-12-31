@@ -26,7 +26,7 @@ class SevenTest {
         val formats = told.substringAfter("Formats:").substringBefore("Codecs:").lines().filter { it.isNotBlank() }
         println("CHECKED 7-Zip knows ${formats.size} formats")
         assertTrue("only ${formats.size}: $told", formats.size >= 50)
-        for (name in listOf("7z", "zip", "Rar5", "SquashFS", "VHDX", "Cab", "Iso", "Dmg", "Wim", "Udf")) assertTrue("$name is missing", formats.any { " $name " in "$it " })
+        for (name in listOf("7z", "zip", "Rar5", "SquashFS", "VHDX", "Cab", "Iso", "Dmg", "Wim", "Udf")) assertTrue("$name is missing", formats.any { it.contains(" $name ", ignoreCase = true) })
         for (name in listOf("LZMA2", "PPMD", "7zAES", "AES256CBC", "BCJ2", "Deflate64", "Rar5")) assertTrue("$name is missing", name in told.substringAfter("Codecs:"))
     }
 
