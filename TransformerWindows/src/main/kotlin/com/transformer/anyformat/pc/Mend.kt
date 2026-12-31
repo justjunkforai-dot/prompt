@@ -52,7 +52,7 @@ object Mend : WindowExceptionHandlerFactory {
         if (goHome) { Library.music = emptyList(); Library.path = emptyList(); Library.tab = Library.Tab.music }
     }
     /** Before anything of the new window is there: nothing that was counted in the old one is still open. */
-    fun clear() { if (isBroken) { Sheets.open = 0; Sheets.menus = 0; Keys.forget() } }
+    fun clear() { if (isBroken) { Sheets.open = 0; Sheets.menus = 0; Sheets.wants = 0; Keys.forget() } }
     /** The new window is there. */
     fun begin() {
         if (!isBroken) return
@@ -87,6 +87,8 @@ internal object Keyboard {
             if (now !is Window) { javax.swing.SwingUtilities.getWindowAncestor(now)?.let { last[it] = java.lang.ref.WeakReference(now) }; return@addPropertyChangeListener }
             EventQueue.invokeLater { if (who.focusOwner === now) place(now)?.requestFocusInWindow() }
         }
+        // What's typed in the moment before that isn't lost either.
+        who.addKeyEventDispatcher { e -> val to = (e.component as? Window)?.let(::place); if (to != null) who.redispatchEvent(to, e); to != null }
     }
     private fun Component.isFit() = isShowing && isEnabled && isFocusable
     private fun place(window: Window): Component? = last[window]?.get()?.takeIf { it.isFit() && javax.swing.SwingUtilities.getWindowAncestor(it) === window } ?: search(window)

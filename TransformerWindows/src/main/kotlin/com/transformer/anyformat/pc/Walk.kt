@@ -107,7 +107,7 @@ internal object Walk {
         if (only.isNotEmpty() && name !in only) return
         try { steps() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += "$name: ${e.message}"; println("WRONG $name: ${e.message}"); runCatching { shot("wrong $name") } }
         // Whatever is still open goes away.
-        repeat(4) { if (Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Player.isOpen) press(KeyEvent.VK_ESCAPE) }
+        repeat(4) { if (Sheets.wants > 0 || Palette.isOpen || Player.isOpen) press(KeyEvent.VK_ESCAPE) }
     }
 
     // MARK: The way
@@ -181,7 +181,9 @@ internal object Walk {
         }
         part("home") { find("front"); delay(1200); rest(); shot("home") }
         part("liked") { click("side-liked-songs"); find("tune-Harbour"); shot("liked"); click("tune-Harbour"); check("a click on a song plays it") { Player.tune?.title == "Harbour" && Player.isPlaying }; delay(1200); shot("playing"); val before = Player.now; delay(1500); check("the song goes on") { Player.now > before + 0.7 } }
-        part("menu") { click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); check("a right click opens a menu") { Sheets.menus > 0 }; shot("menu"); press(KeyEvent.VK_ESCAPE) }
+        part("menu") { click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); check("a right click opens a menu") { Sheets.menus > 0 }; shot("menu"); press(KeyEvent.VK_ESCAPE); check("Esc closes it") { Sheets.wants == 0 }
+            // Nobody waits until a menu has faded away.
+            click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); val was = Player.isPlaying; for (key in listOf(KeyEvent.VK_ESCAPE, KeyEvent.VK_SPACE)) { robot.keyPress(key); delay(30); robot.keyRelease(key); delay(60) }; if (Player.tune != null) { check("the next key counts right away") { Player.isPlaying != was }; press(KeyEvent.VK_SPACE) } }
         part("panel") { press(KeyEvent.VK_Q); find("panel"); delay(600); shot("queue"); press(KeyEvent.VK_Y); delay(900); shot("lyrics beside"); press(KeyEvent.VK_Y); gone("panel") }
         part("player") { press(KeyEvent.VK_F); delay(1500); shot("player"); press(KeyEvent.VK_Y); delay(1500); shot("player lyrics"); press(KeyEvent.VK_Q); delay(1300); shot("player queue"); press(KeyEvent.VK_Q); press(KeyEvent.VK_ESCAPE); check("Esc closes the player") { !Player.isOpen } }
         part("keys") { press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
@@ -214,6 +216,23 @@ internal object Walk {
             val rows = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("queued-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.sortedBy { it.top }
             if (rows.size > 1) { pull(rows[1], rows[0], 0.4f, 0.4f, 0.2f) { shot("pulling in the queue") }; check("songs in the queue change places") { Player.queue.map { it.id } != order && Player.queue.size == order.size } } else notes += "too few songs in the queue: ${rows.size}"
             press(KeyEvent.VK_Q); gone("panel")
+        }
+        part("picking") {
+            val focus = { MusicStore.all.playlists.first { it.name == "Focus" }.tunes.size }; val picked = { SongPicking.now?.picked?.size ?: -1 }
+            suspend fun with(key: Int, what: suspend () -> Unit) { robot.keyPress(key); delay(60); what(); robot.keyRelease(key); delay(150) }
+            click("side-liked-songs"); find("tune-Harbour"); val before = Player.tune?.id; val had = focus()
+            val names = nodes().mapNotNull { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.startsWith("tune-") }?.let { it.removePrefix("tune-") to node.boundsInWindow } }.filter { it.second.height > 1 }.distinctBy { it.first }.sortedBy { it.second.top }.map { it.first }
+            with(KeyEvent.VK_CONTROL) { click("tune-" + names[0]) }; check("Ctrl and a click pick a song, and don't play it") { picked() == 1 && Player.tune?.id == before }
+            with(KeyEvent.VK_SHIFT) { click("pick-" + names[2]) }; check("Shift and a click pick everything up to there") { picked() == 3 }
+            find("picked"); delay(400); shot("picking")
+            click("pick-" + names[1]); check("a click takes one of them out") { picked() == 2 }
+            click("pick-" + names[0], InputEvent.BUTTON3_DOWN_MASK); check("the right button has a menu for all of them") { Sheets.menus > 0 }; shot("menu for several"); press(KeyEvent.VK_ESCAPE); check("Esc closes the menu") { Sheets.wants == 0 }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_A); check("Ctrl and A pick all") { picked() == 3 }
+            carry("pick-" + names[1], find("playlist-Focus")) { shot("pulling several") }; check("all of them land in the playlist") { focus() == 3 && SongPicking.now?.isOn == false }
+            if (had == 3) notes += "they were there before"
+            with(KeyEvent.VK_CONTROL) { click("tune-" + names[2]) }; press(KeyEvent.VK_ESCAPE); check("Esc ends it") { SongPicking.now?.isOn == false && Library.music.lastOrNull() == MusicRoute.Liked }
+            with(KeyEvent.VK_CONTROL) { click("tune-" + names[1]); click("pick-" + names[2]) }; press(KeyEvent.VK_ENTER); check("Enter plays what's picked") { Player.queue.count { !it.automatic } == 2 && Player.tune?.title == names[1] && Player.isPlaying }
+            click("playlist-Focus"); find("tune-" + names[0]); press(KeyEvent.VK_CONTROL, KeyEvent.VK_A); press(KeyEvent.VK_DELETE); check("Del empties the playlist") { focus() == 0 }
         }
         // Windows itself moves the window and makes it big. It measures in the dots of the screen, and those are smaller than the app's when everything is shown larger.
         if (Shell.isThere) part("titlebar") {

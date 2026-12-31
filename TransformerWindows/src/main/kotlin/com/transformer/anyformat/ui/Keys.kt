@@ -26,7 +26,7 @@ object Keys {
             try { next.startInputMethod(field) } finally { typing-- }
         }, content)
     }
-    private var leaveField = {}
+    internal var leaveField = {}; private set
     /** The window is new, and whatever was typed into is gone. */
     internal fun forget() { typing = 0; isWalking = false; documents = 0 }
     var showsAll by mutableStateOf(false)
@@ -35,6 +35,7 @@ object Keys {
     val all = listOf(
         "Playing" to listOf(Line("Space", "Play or pause"), Line("Ctrl  →", "Next song"), Line("Ctrl  ←", "Previous song"), Line("→", "5 seconds on"), Line("←", "5 seconds back"), Line("Ctrl  ↑", "Louder"), Line("Ctrl  ↓", "Quieter"), Line("M", "Silence"), Line("S", "Shuffle"), Line("R", "Repeat"), Line("L", "Like this song")),
         "Looking" to listOf(Line("Ctrl  K", "Find or do anything"), Line("F", "Big player"), Line("F11", "Whole screen"), Line("Y", "Lyrics"), Line("Q", "Queue"), Line("Ctrl  M", "Mini player"), Line("Ctrl  B", "Sidebar"), Line("Alt  ←", "Back"), Line("Alt  →", "Forward"), Line("Ctrl  +", "Everything bigger"), Line("Ctrl  −", "Everything smaller")),
+        "Songs in a list" to listOf(Line("Ctrl  Click", "Pick one more"), Line("Shift  Click", "Pick everything up to there"), Line("Ctrl  A", "Pick all of them"), Line("Enter", "Play what's picked"), Line("Del", "Take it out of the list")),
         "Files" to listOf(Line("Ctrl  O", "Add files"), Line("Ctrl  V", "Get what a copied link leads to"), Line("Ctrl  1", "Music"), Line("Ctrl  2", "Files"), Line("Ctrl  ,", "Settings"), Line("F1", "These keys")),
     )
 
@@ -44,6 +45,9 @@ object Keys {
     /** How big everything is. */
     var zoom by mutableStateOf(Prefs.double("zoom", 1.0).toFloat()); private set
     fun zoomBy(steps: Int) { zoom = if (steps == 0) 1f else (zoom + steps * 0.05f).coerceIn(0.7f, 1.6f); Prefs.set("zoom", zoom.toDouble()); Player.say("${(zoom * 100).toInt()} %") }
+
+    /** The list in front, when its songs can be picked. */
+    private val picking get() = SongPicking.now?.takeIf { Library.tab == Library.Tab.music && !Player.isOpen && it.songs.isNotEmpty() }
 
     fun louder(by: Float) { Loud.set(Loud.level + by) }
 
@@ -60,7 +64,7 @@ object Keys {
             key == Key.F1 -> { showsAll = true; return true }
             ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { Palette.toggle(); return true }
         }
-        val isBusy = Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Library.tool != null
+        val isBusy = Sheets.wants > 0 || Palette.isOpen || Library.tool != null
         if (key == Key.Escape && !isBusy) {
             // First out of the field, then back.
             if (typing > 0) { leaveField(); return true }
@@ -80,6 +84,7 @@ object Keys {
             Key.Comma -> { Settings.isOpen = true; true }
             Key.O -> { Library.tab = Library.Tab.files; Player.isOpen = false; Pick.files { Library.add(it) }; true }
             else -> if (typing > 0) false else when (key) {
+                Key.A -> picking?.let { it.all(); true } == true
                 Key.DirectionRight -> { Player.next(); true }
                 Key.DirectionLeft -> { Player.previous(); true }
                 Key.DirectionUp -> { louder(0.05f); true }
@@ -90,6 +95,10 @@ object Keys {
         }
         if (typing > 0) return false
         val tune = Player.tune
+        picking?.takeIf { it.isOn && it.picked.isNotEmpty() }?.let { on ->
+            if (key == Key.Delete && on.remover != null) { on.remove(); return true }
+            if ((key == Key.Enter || key == Key.NumPadEnter) && !isWalking) { val chosen = on.chosen(on.songs); on.stop(); Player.play(chosen); return true }
+        }
         when (key) {
             Key.Spacebar -> if (tune != null && !isWalking) Player.toggle() else return false
             Key.DirectionRight -> if (tune != null) Player.seek(Player.now + if (shift) 15 else 5) else return false

@@ -56,6 +56,7 @@ ui/Tap.kt
 ui/Touches.kt
 ui/Press.kt
 ui/TouchLog.kt
+ui/SongPicking.kt
 ui/Glide.kt
 ui/Sheets.kt
 ui/Page.kt

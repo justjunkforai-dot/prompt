@@ -151,7 +151,7 @@ object Searches {
     var at by remember { mutableIntStateOf(0) }
     val list = rememberLazyListState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Palette.isOpen) { if (Palette.isOpen) { typed = typed.copy(selection = TextRange(0, typed.text.length)); at = 0; focus.requestFocus() } }
+    LaunchedEffect(Palette.isOpen) { if (Palette.isOpen) { typed = typed.copy(selection = TextRange(0, typed.text.length)); at = 0; focus.requestFocus() } else Keys.leaveField() }
     val text = typed.text
     LaunchedEffect(text) {
         at = 0

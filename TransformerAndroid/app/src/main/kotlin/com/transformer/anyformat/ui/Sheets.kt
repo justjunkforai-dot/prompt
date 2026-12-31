@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.PopupProperties
 
 /** How many sheets are up. */
 object Sheets { var open by mutableIntStateOf(0) }
@@ -79,9 +80,9 @@ private object Settles : MotionScheme by MotionScheme.standard() {
 /** Sheets, menus and questions are windows of their own: only with this are the names of what's in them seen from outside, by the robot in :walk. */
 fun Modifier.named(): Modifier = semantics { testTagsAsResourceId = true }
 
-/** A menu that drops out of whatever it's written next to: put both into one Box. */
+/** A menu that drops out of whatever it's written next to: put both into one Box. While it fades, touches are for what's behind it again. */
 @Composable fun GlassMenu(open: Boolean, close: () -> Unit, offset: DpOffset = DpOffset(0.dp, 4.dp), content: @Composable ColumnScope.() -> Unit) =
-    DropdownMenu(open, close, Modifier.named().widthIn(min = 210.dp, max = 300.dp), offset, shape = RoundedCornerShape(20.dp), containerColor = Color(0xF51B1C20), border = androidx.compose.foundation.BorderStroke(0.7.dp, Theme.edge), shadowElevation = 18.dp) { Fingers { content() } }
+    DropdownMenu(open, close, Modifier.named().widthIn(min = 210.dp, max = 300.dp), offset, properties = PopupProperties(focusable = open), shape = RoundedCornerShape(20.dp), containerColor = Color(0xF51B1C20), border = androidx.compose.foundation.BorderStroke(0.7.dp, Theme.edge), shadowElevation = 18.dp) { Fingers { content() } }
 
 @Composable fun MenuItem(text: String, icon: ImageVector? = null, about: String? = null, chosen: Boolean = false, danger: Boolean = false, enabled: Boolean = true, more: Boolean = false, onTap: () -> Unit) {
     val color = if (danger) Color(0xFFFF6B6B) else Color.White

@@ -18,7 +18,6 @@ Only you can set it: in the phone's settings under Sound, Ringtone. => Send it t
 Tap the heart on a song => Click the heart on a song
 Allow “Music and audio” for Transformer in the phone's settings first. => Windows doesn't let this app see your Music folder.
 Songs that other apps put on this phone can be played here too. Android asks you first. => The songs in your Music folder can be played here too.
-Tap the songs you want => Click the songs you want
 Browse the whole phone => Browse the whole PC
 Android doesn't let any app look in here. => Windows doesn't let this app look in here.
 Allow notifications for Transformer in the phone's settings first => Turn on notifications for Transformer in Windows' settings first

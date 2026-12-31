@@ -142,6 +142,7 @@ import org.jetbrains.skiko.SkiaLayer
     model.left = { focus.clearFocus() }
     // The app's own keys rest as long as it's open.
     DisposableEffect(model) { Sheets.open++; onDispose { Sheets.open--; model.end() } }
+    WantsKeys(true)
     LaunchedEffect(model) { runCatching { room.requestFocus() }; model.go(start) }
     LaunchedEffect(model.film) { if (model.film) { Desk.isFull = true; try { kotlinx.coroutines.awaitCancellation() } finally { Desk.isFull = false } } }
     BackHandler { model.back(leave) }

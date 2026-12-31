@@ -16,8 +16,8 @@ import androidx.compose.ui.unit.dp
         val two = maxWidth > 640.dp
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 6.dp, bottom = 24.dp), Arrangement.spacedBy(22.dp)) {
             if (two) Row(horizontalArrangement = Arrangement.spacedBy(44.dp)) {
-                Group(Keys.all.first(), Modifier.weight(1f))
-                Column(Modifier.weight(1f), Arrangement.spacedBy(22.dp)) { for (group in Keys.all.drop(1)) Group(group) }
+                // Both columns get as long as each other.
+                for (half in listOf(Keys.all.filterIndexed { n, _ -> n % 2 == 0 }, Keys.all.filterIndexed { n, _ -> n % 2 == 1 })) Column(Modifier.weight(1f), Arrangement.spacedBy(22.dp)) { for (group in half) Group(group) }
             } else for (group in Keys.all) Group(group)
             Text("The media keys of your keyboard work everywhere, also when Transformer is behind another window.", style = Type.footnote.copy(fontWeight = FontWeight.Medium), color = Theme.third)
         }

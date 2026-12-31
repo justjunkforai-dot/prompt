@@ -146,6 +146,14 @@ class FingerWalk : Walk() {
             phone.pressBack(); sleep(wait); touch(search, Way.drifts); taps++
             if (!has(tag("music-field"), 4)) { lost += "the search bar, $wait ms after the settings were closed"; say("finger: the search bar didn't answer $wait ms after the settings were closed") } else { tap(By.desc("Back")); sleep(1500) }
         }
+        // A menu that fades away has no use for touches any more.
+        songs()
+        for (wait in listOf(300L, 200, 120).filter { it >= 2 * picture }) {
+            tap(By.desc("More about Night Train")); find(By.text("Add to queue")); sleep(900)
+            val small = find(tag("mini-player"), 10).visibleBounds
+            phone.pressBack(); sleep(wait); touch(small, Way.drifts); taps++
+            if (!has(tag("now-close"), 5)) { lost += "the small player, $wait ms after a menu was closed"; say("finger: the small player didn't answer $wait ms after a menu was closed") } else { sleep(800); tap(tag("now-close")); sleep(1500) }
+        }
         done("too early")
     }
 

@@ -30,18 +30,22 @@ import kotlinx.coroutines.launch
 /** Songs in the hand: they're pulled with the mouse to a playlist, into the queue, or onto the heart. */
 internal object SongDrag {
     var tune by mutableStateOf<Tune?>(null); private set
+    /** Several of them, when they were picked. */
+    var all: List<Tune> = emptyList(); private set
     var at by mutableStateOf(Offset.Zero); private set
     class Goal(val says: String, val take: (List<Tune>) -> Unit) { var rect = Rect.Zero }
     val goals = LinkedHashMap<Any, Goal>()
     /** What it would fall on. */
     var over by mutableStateOf<Any?>(null); private set
 
-    fun begin(what: Tune, where: Offset) { tune = what; move(where) }
+    fun begin(what: Tune, where: Offset, among: List<Tune> = emptyList()) { all = among; tune = what; move(where) }
     fun move(where: Offset) { at = where; over = goals.entries.lastOrNull { where in it.value.rect }?.key }
     fun end(drops: Boolean) {
-        val what = tune; val goal = goals[over]
+        val what = tune; val goal = goals[over]; val several = all
+        all = emptyList()
         tune = null; over = null
         if (!drops || what == null || goal == null) return
+        if (several.isNotEmpty()) { SongPicking.now?.stop(); return goal.take(several) }
         if (what.plays) return goal.take(listOf(what))
         // An album or a playlist brings its songs.
         App.scope.launch {
@@ -50,8 +54,8 @@ internal object SongDrag {
     }
 }
 
-/** Can be pulled somewhere. */
-fun Modifier.carries(tune: Tune): Modifier = if (tune.kind == "artist" || tune.kind == "mood") this else composed {
+/** Can be pulled somewhere, maybe [with] others. */
+fun Modifier.carries(tune: Tune, with: () -> List<Tune> = { emptyList() }): Modifier = if (tune.kind == "artist" || tune.kind == "mood") this else composed {
     val place = remember { Place() }
     knows(place).pointerInput(tune.id) {
         awaitEachGesture {
@@ -61,7 +65,7 @@ fun Modifier.carries(tune: Tune): Modifier = if (tune.kind == "artist" || tune.k
             try {
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
-                    if (!isOn && !change.isConsumed && (change.position - first.position).getDistance() > 9.dp.toPx()) { isOn = true; place.inWindow(change.position)?.let { SongDrag.begin(tune, it) } }
+                    if (!isOn && !change.isConsumed && (change.position - first.position).getDistance() > 9.dp.toPx()) { isOn = true; place.inWindow(change.position)?.let { SongDrag.begin(tune, it, with()) } }
                     if (isOn) { place.inWindow(change.position)?.let(SongDrag::move); change.consume() }
                     if (!change.pressed) { if (isOn) SongDrag.end(true); isOn = false; break }
                 }
@@ -84,9 +88,14 @@ fun Modifier.carries(tune: Tune): Modifier = if (tune.kind == "artist" || tune.k
     val says = SongDrag.over?.let { SongDrag.goals[it]?.says }
     val here by animateFloatAsState(if (says != null) 1f else 0.92f, Motion.bouncy(), label = "hand")
     Row(Modifier.graphicsLayer { translationX = SongDrag.at.x + 14.dp.toPx(); translationY = SongDrag.at.y + 6.dp.toPx(); scaleX = here; scaleY = here; rotationZ = -2f }.glass(14.dp, smoked = true).padding(6.dp).widthIn(max = 300.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        CoverView(tune, Modifier.size(38.dp), 8.dp)
-        Column(Modifier.padding(end = 10.dp)) {
-            Text(tune.title, style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val several = SongDrag.all
+        Box(Modifier.size(38.dp)) {
+            // Not more than three can be seen behind each other.
+            for (n in minOf(several.size, 3) - 1 downTo 1) several.filter { it.id != tune.id }.getOrNull(n - 1)?.let { CoverView(it, Modifier.fillMaxSize().graphicsLayer { translationX = n * 4.dp.toPx(); rotationZ = n * 7f; alpha = 1f - n * 0.2f }, 8.dp) }
+            CoverView(tune, Modifier.fillMaxSize(), 8.dp)
+        }
+        Column(Modifier.padding(start = if (several.size > 1) 8.dp else 0.dp, end = 10.dp)) {
+            Text(if (several.size > 1) "${several.size} songs" else tune.title, style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(says ?: "Drop it on a playlist or the queue", style = Type.caption, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

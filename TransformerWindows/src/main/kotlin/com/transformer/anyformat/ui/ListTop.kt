@@ -53,7 +53,7 @@ internal fun LazyListScope.listTop(title: String, kind: SongsOf, all: List<Tune>
                 Text(title, Modifier.semantics { heading() }, style = headTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (all == null) "Looking…" else if (all.isEmpty()) "" else summary(all), style = Type.subheadline, color = Theme.second)
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    if (songs.isNotEmpty() && !isPicking) {
+                    if (songs.isNotEmpty()) {
                         BigButton("Play", Icons.Rounded.PlayArrow, true, Modifier.testTag("play-all")) { Feel.tap(); Player.play(songs) }
                         if (songs.size > 1) BigButton("Shuffle", Icons.Rounded.Shuffle, false, Modifier.testTag("shuffle-all")) { Feel.tap(); Player.play(songs, shuffled = true) }
                     }
@@ -68,7 +68,7 @@ internal fun LazyListScope.listColumns(songs: List<Tune>, order: Order, sort: (O
 internal fun listSolid(list: LazyListState): Float = if (list.firstVisibleItemIndex > 0) 1f else ((list.firstVisibleItemScrollOffset - 90f) / 90f).coerceIn(0f, 1f)
 
 /** A click sorts, a second one turns it around or brings back the own order. They stand where the rows have the same. */
-@Composable private fun Columns(order: Order, sort: (Order) -> Unit) = BoxWithConstraints(Modifier.asRow().fillMaxWidth()) {
+@Composable private fun Columns(order: Order, sort: (Order) -> Unit) = BoxWithConstraints(Modifier.asRow().fillMaxWidth().makesRoom(SongPicking.now)) {
     val isWide = maxWidth >= 620.dp
     Row(Modifier.fillMaxWidth().height(34.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
         Spacer(Modifier.width(44.dp))
