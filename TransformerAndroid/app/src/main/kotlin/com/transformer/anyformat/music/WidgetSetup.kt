@@ -108,7 +108,8 @@ class WidgetSetup : ComponentActivity() {
 @Composable private fun Choice(quick: Quick, isOn: Boolean, modifier: Modifier, label: String, onTap: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val ink = if (isOn) Color.Black else Color.White
-    Column(modifier.tap(label = label, role = Role.RadioButton, onTap = onTap).semantics { selected = isOn }.clip(shape).then(if (isOn) Modifier.background(Theme.silver) else Modifier.background(Color.White.copy(0.10f)).border(0.6.dp, Theme.edge, shape))
+    Column(modifier.tap(label = label, role = Role.RadioButton, onTap = onTap).semantics { selected = isOn }.clip(shape)
+        .then(if (isOn) Modifier.background(Theme.silver) else Modifier.background(Color.White.copy(0.10f)).border(0.6.dp, Theme.edge, shape))
         .heightIn(min = 76.dp).padding(horizontal = 4.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Icon(painterResource(quick.sign), null, Modifier.size(24.dp), ink)
         Text(quick.title, style = Type.caption, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

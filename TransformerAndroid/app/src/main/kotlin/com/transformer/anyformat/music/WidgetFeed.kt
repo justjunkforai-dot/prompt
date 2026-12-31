@@ -1,6 +1,5 @@
 package com.transformer.anyformat.music
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -65,7 +64,10 @@ object WidgetFeed {
         if (sorting != null || !Widgets.areThere) return
         sorting = App.scope.launch { delay(2500); sorting = null; sort(); publish() }
     }
-    private fun sort() { shelves = Shelves(ForYou.cards.filter { it.tunes.isNotEmpty() }.take(6), Fresh.mix?.tunes.orEmpty().take(8), Fresh.memory.unseen, Quick.entries.filterTo(HashSet()) { it.choice?.tunes?.isNotEmpty() == true }) }
+    private fun sort() {
+        shelves = Shelves(ForYou.cards.filter { it.tunes.isNotEmpty() }.take(6), Fresh.mix?.tunes.orEmpty().take(8), Fresh.memory.unseen,
+            Quick.entries.filterTo(HashSet()) { it.choice?.tunes?.isNotEmpty() == true })
+    }
 
     /** [anew]: also what hasn't changed, for widgets that have just been put somewhere. */
     suspend fun publish(anew: Set<Widgets.Kind> = emptySet()) {
@@ -110,10 +112,12 @@ object WidgetFeed {
             val length = if (Player.isLive) 0.0 else Player.clock.length.takeIf { it > 0 } ?: tune.duration ?: 0.0
             val time = Player.now
             val speed = Player.speed
-            Board.Now(song(tune, LARGE), Player.isPlaying, Player.isPlaying && !Player.isBuffering, MusicStore.likes(tune), time, length, speed, SystemClock.elapsedRealtime() - (time * 1000 / speed).toLong())
+            Board.Now(song(tune, LARGE), Player.isPlaying, Player.isPlaying && !Player.isBuffering, MusicStore.likes(tune), time, length, speed,
+                SystemClock.elapsedRealtime() - (time * 1000 / speed).toLong())
         }
         val shelves = shelves
-        return Board(now, Player.comingUp.take(6).map { song(it.tune, SMALL, it.id) }, shelves?.mixes.orEmpty().map { mix -> Board.Mix(mix.id, mix.title, mix.tunes.distinctBy { it.album ?: it.id }.take(3).map { song(it, SMALL * 2) }, !mix.isReleases) },
+        return Board(now, Player.comingUp.take(6).map { song(it.tune, SMALL, it.id) },
+            shelves?.mixes.orEmpty().map { mix -> Board.Mix(mix.id, mix.title, mix.tunes.distinctBy { it.album ?: it.id }.take(3).map { song(it, SMALL * 2) }, !mix.isReleases) },
             shelves?.fresh.orEmpty().mapIndexed { n, tune -> song(tune, if (n == 0) LARGE else SMALL) }, shelves?.unseen ?: 0, shelves?.ready.orEmpty(), MusicHaptics.isOn)
     }
 
@@ -131,7 +135,9 @@ object WidgetFeed {
         if (fetching.size > 200) fetching.clear()
         fetching[key] = now
         App.scope.launch {
-            val picture = try { draw(tune, side)?.let { image -> withContext(Dispatchers.Default) { square(image, side).let { Picture(it, tint(it)) } } } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
+            val picture = try {
+                draw(tune, side)?.let { image -> withContext(Dispatchers.Default) { square(image, side).let { Picture(it, tint(it)) } } }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
             pictures[key] = picture
             fetching -= key
             soon()
@@ -141,7 +147,8 @@ object WidgetFeed {
         val from = min(image.width, image.height)
         val to = min(side, from)
         return Bitmap.createBitmap(to, to, Bitmap.Config.ARGB_8888).apply {
-            Canvas(this).drawBitmap(image, Rect((image.width - from) / 2, (image.height - from) / 2, (image.width + from) / 2, (image.height + from) / 2), Rect(0, 0, to, to), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            Canvas(this).drawBitmap(image, Rect((image.width - from) / 2, (image.height - from) / 2, (image.width + from) / 2, (image.height + from) / 2), Rect(0, 0, to, to),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         }
     }
     /** The colour it has when you squint. A little stronger than the average, which is always muddy, and dark enough for white letters. */

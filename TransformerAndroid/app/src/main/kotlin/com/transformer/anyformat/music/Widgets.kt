@@ -27,7 +27,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The widgets on the home screen, and on the lock screen of phones that allow them there. */
 object Widgets {
-    @Suppress("EnumEntryName") enum class Kind(val provider: KClass<out AppWidgetProvider>) { now(NowWidget::class), play(PlayWidget::class), mixes(MixesWidget::class), fresh(FreshWidget::class), quick(QuickWidget::class), one(OneWidget::class) }
+    @Suppress("EnumEntryName") enum class Kind(val provider: KClass<out AppWidgetProvider>) {
+        now(NowWidget::class), play(PlayWidget::class), mixes(MixesWidget::class), fresh(FreshWidget::class), quick(QuickWidget::class), one(OneWidget::class)
+    }
 
     private fun manager() = AppWidgetManager.getInstance(App.context)
     fun ids(kind: Kind): IntArray = runCatching { manager()?.getAppWidgetIds(ComponentName(App.context, kind.provider.java)) }.getOrNull() ?: IntArray(0)
@@ -70,10 +72,12 @@ object Widgets {
     internal fun sizes(options: Bundle): List<SizeF> {
         if (Build.VERSION.SDK_INT >= 31) options.sizes()?.filter { it.width > 0 && it.height > 0 }?.distinct()?.takeIf { it.isNotEmpty() }?.let { return it.take(8) }
         fun size(width: String, height: String) = SizeF(options.getInt(width).toFloat(), options.getInt(height).toFloat())
-        val upright = size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT); val lying = size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+        val upright = size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        val lying = size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
         return listOf(upright, lying).filter { it.width > 0 && it.height > 0 }.distinct().ifEmpty { listOf(SizeF(300f, 160f)) }
     }
-    private fun Bundle.sizes(): List<SizeF>? = if (Build.VERSION.SDK_INT >= 33) getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) else @Suppress("DEPRECATION") getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+    private fun Bundle.sizes(): List<SizeF>? =
+        if (Build.VERSION.SDK_INT >= 33) getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) else @Suppress("DEPRECATION") getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES)
 }
 
 /** What all of them do. */
@@ -83,7 +87,12 @@ abstract class Room(private val kind: Widgets.Kind) : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = tell()
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = tell()
     override fun onDeleted(context: Context, ids: IntArray) { Widgets.changed(); ids.forEach { Quick.choose(it, null) } }
-    override fun onRestored(context: Context, old: IntArray, new: IntArray) { for ((n, id) in old.withIndex()) { val chosen = Prefs.texts("widget-$id"); if (chosen.isNotEmpty()) { Prefs.set("widget-${new[n]}", chosen); Quick.choose(id, null) } } }
+    override fun onRestored(context: Context, old: IntArray, new: IntArray) {
+        // All of them first: a new number can be another one's old number.
+        val chosen = old.map { Prefs.texts("widget-$it") }
+        old.forEach { Quick.choose(it, null) }
+        for ((n, names) in chosen.withIndex()) if (names.isNotEmpty()) Prefs.set("widget-${new[n]}", names)
+    }
 }
 class NowWidget : Room(Widgets.Kind.now)
 class PlayWidget : Room(Widgets.Kind.play)
@@ -114,7 +123,11 @@ class Press : BroadcastReceiver() {
 
 /** The buttons next to the ones for Wi-Fi and the torch. */
 object Tiles {
-    @Suppress("EnumEntryName") enum class Kind(val service: KClass<out TileService>, val title: Int, val sign: Int) { play(PlayTile::class, R.string.tile_play, R.drawable.mark), feel(FeelTile::class, R.string.tile_feel, R.drawable.w_feel), mix(MixTile::class, R.string.tile_mix, R.drawable.w_stack) }
+    @Suppress("EnumEntryName") enum class Kind(val service: KClass<out TileService>, val title: Int, val sign: Int) {
+        play(PlayTile::class, R.string.tile_play, R.drawable.mark),
+        feel(FeelTile::class, R.string.tile_feel, R.drawable.w_feel),
+        mix(MixTile::class, R.string.tile_mix, R.drawable.w_stack)
+    }
 
     val areThere: Boolean get() = Prefs.texts("tiles").isNotEmpty()
     fun has(kind: Kind) = kind.name in Prefs.texts("tiles")
@@ -126,7 +139,8 @@ object Tiles {
     fun offer(kind: Kind) {
         if (Build.VERSION.SDK_INT < 33) return
         val context = App.context
-        context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(ComponentName(context, kind.service.java), context.getString(kind.title), Icon.createWithResource(context, kind.sign), context.mainExecutor) { answer ->
+        context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(ComponentName(context, kind.service.java), context.getString(kind.title),
+            Icon.createWithResource(context, kind.sign), context.mainExecutor) { answer ->
             if (answer == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || answer == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) set(kind, true)
         }
     }

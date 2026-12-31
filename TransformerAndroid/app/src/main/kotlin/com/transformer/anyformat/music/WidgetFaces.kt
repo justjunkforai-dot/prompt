@@ -46,8 +46,12 @@ class WidgetFaces(private val context: Context) {
     private fun RemoteViews.show(id: Int, on: Boolean) = setViewVisibility(id, if (on) View.VISIBLE else View.GONE)
     private fun RemoteViews.button(id: Int, word: String, name: String) { setOnClickPendingIntent(id, press(word)); setContentDescription(id, name) }
 
-    private fun press(word: String): PendingIntent = PendingIntent.getBroadcast(context, 0, Intent(context, Press::class.java).setAction("press").setData(Uri.fromParts("press", word, null)).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    private fun door(way: String): PendingIntent = PendingIntent.getActivity(context, 0, Intent(Intent.ACTION_VIEW, Uri.parse("transformer:$way"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun press(word: String): PendingIntent =
+        PendingIntent.getBroadcast(context, 0, Intent(context, Press::class.java).setAction("press").setData(Uri.fromParts("press", word, null)).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun door(way: String): PendingIntent =
+        PendingIntent.getActivity(context, 0, Intent(Intent.ACTION_VIEW, Uri.parse("transformer:$way"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /** Two soft lights in the cover's colour. Drawn small, because it has no edges. */
     private fun glow(size: SizeF, tint: Int?): Bitmap {
@@ -96,7 +100,8 @@ class WidgetFaces(private val context: Context) {
         val isSmall = !isLine && w < 220
         // Nothing to list, or no room for it: then the cover gets the place.
         val isPoster = h >= 270 && (isSmall || h >= 340 && board.next.isEmpty())
-        val face = views(when { isLine -> R.layout.widget_now_line; isPoster -> R.layout.widget_now_poster; isSmall -> R.layout.widget_now_small; h < 200 -> R.layout.widget_now_medium; h < 340 -> R.layout.widget_now_tall; else -> R.layout.widget_now_large })
+        val face = views(when { isLine -> R.layout.widget_now_line; isPoster -> R.layout.widget_now_poster; isSmall -> R.layout.widget_now_small
+            h < 200 -> R.layout.widget_now_medium; h < 340 -> R.layout.widget_now_tall; else -> R.layout.widget_now_large })
         val hasKeys = !isSmall || isPoster && w >= 150
         // Beside the cover there'd be no room for the title and a heart.
         val hasHeart = isPoster || !isSmall && w >= 300
@@ -168,7 +173,8 @@ class WidgetFaces(private val context: Context) {
             words(R.id.title, title, if (size.width < 220) 15f else 17f)
             show(R.id.words, words != null); show(R.id.pill, choice != null)
             if (words != null) words(R.id.words, words, 12.5f)
-            if (choice != null) { setImageViewResource(R.id.pill_sign, choice.sign); words(R.id.pill_name, choice.title, 14f); button(R.id.pill, "choice:" + choice.name, "Play ${choice.choice!!.title.lowercase()}") }
+            if (choice != null) { setImageViewResource(R.id.pill_sign, choice.sign); words(R.id.pill_name, choice.title, 14f)
+                button(R.id.pill, "choice:" + choice.name, "Play ${choice.choice!!.title.lowercase()}") }
         }
     }
 
@@ -192,7 +198,8 @@ class WidgetFaces(private val context: Context) {
         canvas.drawCircle(middle, middle, middle, paint)
         val inner = middle - wide * 2.2f
         now?.song?.cover?.let { cover ->
-            paint.shader = BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(inner * 2 / cover.width, inner * 2 / cover.height); postTranslate(middle - inner, middle - inner) }) }
+            val place = Matrix().apply { setScale(inner * 2 / cover.width, inner * 2 / cover.height); postTranslate(middle - inner, middle - inner) }
+            paint.shader = BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(place) }
             canvas.drawCircle(middle, middle, inner, paint)
             paint.shader = null
             paint.color = 0x73000000
