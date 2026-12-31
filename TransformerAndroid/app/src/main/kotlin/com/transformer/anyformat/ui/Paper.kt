@@ -160,6 +160,8 @@ class PdfPaper private constructor(private val phone: PdfRenderer?, private val 
 
     companion object {
         private fun phone(file: File): PdfRenderer {
+            // On a computer it's an empty shell that draws nothing.
+            if (App.isTested) throw IllegalStateException()
             val handle = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             return try { PdfRenderer(handle) } catch (e: Throwable) { runCatching { handle.close() }; throw e }
         }

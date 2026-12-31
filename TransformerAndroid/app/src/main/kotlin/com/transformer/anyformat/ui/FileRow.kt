@@ -94,10 +94,10 @@ import kotlinx.coroutines.launch
 
 /** Rows that can be pushed aside to get at buttons behind them. Only one of them is open at a time. */
 @Stable class Slides {
-    internal var open by mutableStateOf<Slide?>(null)
+    internal var open by mutableStateOf<Aside?>(null)
     fun close() { open?.close(); open = null }
 }
-@Stable internal class Slide(private val scope: kotlinx.coroutines.CoroutineScope) {
+@Stable internal class Aside(private val scope: kotlinx.coroutines.CoroutineScope) {
     var x by mutableFloatStateOf(0f)
     val isAside by derivedStateOf { x != 0f }
     private var motion: Job? = null
@@ -118,7 +118,7 @@ import kotlinx.coroutines.launch
 
 @Composable fun FileRow(item: FileItem, doer: FileDoer, slides: Slides, isPicking: Boolean, isPicked: Boolean, modifier: Modifier = Modifier, menu: @Composable ColumnScope.(() -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
-    val slide = remember { Slide(scope) }
+    val slide = remember { Aside(scope) }
     val held = remember { Held() }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -146,7 +146,7 @@ import kotlinx.coroutines.launch
         }
     }
     Box(modifier.onSizeChanged { wide = it.width }.draggable(drag, Orientation.Horizontal, !isPicking, onDragStarted = { slide.grab(); if (slides.open != slide) slides.close() }, onDragStopped = { let(it) })) {
-        if (slide.isAside) Behind(slide, leads, { slides.close(); doer.extract(item) }, { slides.close(); doer.convert(item) }) { slides.close(); doer.delete(item) }
+        if (slide.isAside) Box(Modifier.matchParentSize()) { Behind(slide, leads, { slides.close(); doer.extract(item) }, { slides.close(); doer.convert(item) }) { slides.close(); doer.delete(item) } }
         Box(Modifier.fillMaxWidth().graphicsLayer { translationX = slide.x; val size = 1f - 0.018f * down.value; scaleX = size; scaleY = size }
             .drags(item, held, doer)
             .then(if (item.kind == FileKind.FOLDER) Modifier.takes({ isOver = it }) { files -> Library.move(files, item.file); Feel.success() } else Modifier)
@@ -179,7 +179,7 @@ import kotlinx.coroutines.launch
 }
 
 /** The buttons under a row that was pushed aside. They grow with it. */
-@Composable private fun BoxScope.Behind(slide: Slide, leads: Boolean, extract: () -> Unit, convert: () -> Unit, delete: () -> Unit) {
+@Composable private fun BoxScope.Behind(slide: Aside, leads: Boolean, extract: () -> Unit, convert: () -> Unit, delete: () -> Unit) {
     @Composable fun Action(icon: ImageVector, name: String, color: Color, part: () -> Float, modifier: Modifier, onTap: () -> Unit) =
         Column(modifier.graphicsLayer { val p = part().coerceIn(0f, 1f); alpha = p; scaleX = 0.7f + 0.3f * p; scaleY = scaleX }.fillMaxHeight().tap(scale = 0.92f, onTap = onTap).semantics { contentDescription = name }.background(color, RoundedCornerShape(18.dp)).padding(horizontal = 4.dp), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(21.dp), Color.White)

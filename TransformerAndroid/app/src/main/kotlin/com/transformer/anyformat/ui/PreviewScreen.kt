@@ -93,20 +93,20 @@ import kotlinx.coroutines.withContext
 class Peek(val within: String, val save: (() -> Unit)?)
 
 /** What a file turns out to be good for. */
-sealed interface Shown {
-    data object Loading : Shown
-    class Photos(val files: List<File>) : Shown
-    class Sheets(val paper: Paper) : Shown
-    class Playing(val isVideo: Boolean) : Shown
-    class Page(val page: WebPageOf) : Shown
-    class Text(val lines: Lines) : Shown
-    class Table(val sheets: List<Grid>) : Shown
-    class Contents(val entries: List<Archive.Entry>, val password: String?) : Shown
-    class Letters(val fonts: List<Fonts.Font>) : Shown
-    class Solid(val model: Model) : Shown
-    data object Bytes : Shown
-    class Locked(val text: String, val wasWrong: Boolean) : Shown
-    class Failed(val text: String) : Shown
+sealed interface FileLook {
+    data object Loading : FileLook
+    class Photos(val files: List<File>) : FileLook
+    class Sheets(val paper: Paper) : FileLook
+    class Playing(val isVideo: Boolean) : FileLook
+    class Page(val page: WebPageOf) : FileLook
+    class Text(val lines: Lines) : FileLook
+    class Table(val sheets: List<Grid>) : FileLook
+    class Contents(val entries: List<Archive.Entry>, val password: String?) : FileLook
+    class Letters(val fonts: List<Fonts.Font>) : FileLook
+    class Solid(val model: Model) : FileLook
+    data object Bytes : FileLook
+    class Locked(val text: String, val wasWrong: Boolean) : FileLook
+    class Failed(val text: String) : FileLook
 
     companion object {
         private val slides = setOf("pptx", "ppsx", "ppt", "odp")
@@ -114,7 +114,7 @@ sealed interface Shown {
         private val drawn = setOf("svg", "svgz", "ico", "icns")
 
         /** [scratch] is for what has to stay as long as the file is on screen. Not on the main thread. */
-        suspend fun of(file: File, kind: FileKind, choice: String, password: String?, scratch: File, alone: Boolean): Shown {
+        suspend fun of(file: File, kind: FileKind, choice: String, password: String?, scratch: File, alone: Boolean): FileLook {
             when (choice) {
                 "text" -> return Text(Lines.read(file))
                 "hex" -> return Bytes
@@ -161,7 +161,7 @@ sealed interface Shown {
     var password by remember(file) { mutableStateOf<String?>(null) }
     var tries by remember(file) { mutableIntStateOf(0) }
     var kind by remember(file) { mutableStateOf(FileKind.byName(file.name)) }
-    var shown by remember(file) { mutableStateOf<Shown>(Shown.Loading) }
+    var shown by remember(file) { mutableStateOf<FileLook>(FileLook.Loading) }
     val scratch = remember(file) { Paths.fresh() }
     val finder = remember(file, choice) { Finder() }
     var wraps by rememberSaveable { mutableStateOf(true) }
@@ -170,32 +170,32 @@ sealed interface Shown {
     var isDeleting by remember { mutableStateOf(false) }
 
     LaunchedEffect(file, choice, tries) {
-        shown = Shown.Loading
+        shown = FileLook.Loading
         shown = try {
             withContext(Dispatchers.IO) {
                 kind = FileKind.detect(current)
-                Paths.cleaningUp { Shown.of(current, kind, choice, password, scratch, peek != null) }
+                Paths.cleaningUp { FileLook.of(current, kind, choice, password, scratch, peek != null) }
             }
         } catch (e: CancellationException) { throw e
-        } catch (e: NeedsPassword) { Shown.Locked(if (kind == FileKind.ARCHIVE) "The file list of this archive is locked." else "This file is locked.", false)
-        } catch (e: WrongPassword) { Shown.Locked("", true)
-        } catch (e: Throwable) { Shown.Failed(e.told) }
+        } catch (e: NeedsPassword) { FileLook.Locked(if (kind == FileKind.ARCHIVE) "The file list of this archive is locked." else "This file is locked.", false)
+        } catch (e: WrongPassword) { FileLook.Locked("", true)
+        } catch (e: Throwable) { FileLook.Failed(e.told) }
     }
     DisposableEffect(scratch) { onDispose { App.scope.launch(Dispatchers.IO) { scratch.deleteRecursively() } } }
     // It may be drawing at this moment, which nobody should wait for.
-    DisposableEffect(shown) { val now = shown; onDispose { if (now is Shown.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
+    DisposableEffect(shown) { val now = shown; onDispose { if (now is FileLook.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
     DisposableEffect(isBare || isFull) { if (isBare || isFull) Library.isSelecting = true; onDispose { if (isBare || isFull) Library.isSelecting = false } }
-    LaunchedEffect(Library.version) { if (peek == null && shown !is Shown.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
+    LaunchedEffect(Library.version) { if (peek == null && shown !is FileLook.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
 
     val screen = LocalConfiguration.current
     val room = screen.screenWidthDp / screen.fontScale
-    val searches = shown is Shown.Text || shown is Shown.Page || shown is Shown.Table
+    val searches = shown is FileLook.Text || shown is FileLook.Page || shown is FileLook.Table
     val end: @Composable RowScope.() -> Unit = {
         if (searches) GlassIcon(Icons.Rounded.Search, "Find") { finder.isOpen = true }
         GlassMore { close ->
             for ((name, title) in listOf("auto" to "Best view", "text" to "Plain text", "hex" to "Bytes", "archive" to "Archive contents")) MenuItem(title, chosen = choice == name) { close(); choice = name }
             MenuLine()
-            if (shown is Shown.Text) MenuItem("Wrap long lines", Icons.AutoMirrored.Rounded.WrapText, chosen = wraps) { close(); wraps = !wraps }
+            if (shown is FileLook.Text) MenuItem("Wrap long lines", Icons.AutoMirrored.Rounded.WrapText, chosen = wraps) { close(); wraps = !wraps }
             if (kind == FileKind.AUDIO && peek == null) MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(current))) }
             MenuItem("Share", Icons.Rounded.Share) { close(); Share.files(listOf(current)) }
             MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(current) }
@@ -207,26 +207,26 @@ sealed interface Shown {
     val about = peek?.let { "in ${it.within}" }
     val word = if (peek == null) "Back" else "Done"
 
-    val contents = shown as? Shown.Contents
+    val contents = shown as? FileLook.Contents
     if (contents != null) ArchivePreview(remember(contents) { ArchiveState(current, contents.entries, contents.password, peek != null) }, current.name, about, word, leave, end)
     else Frame(current.name, leave, word = word, about = about, isBare = isBare, end = end) { inner ->
         when (val now = shown) {
-            Shown.Loading, is Shown.Contents -> Busy("Opening…")
-            is Shown.Photos -> PicturePager(now.files, current, peek != null, { isBare = !isBare }, leave) { path = it.path }
-            is Shown.Sheets -> SheetsView(now.paper, current.name, if (now.paper.isWhite) inner else PaddingValues(0.dp), if (now.paper.isWhite) null else { -> isBare = !isBare })
-            is Shown.Playing -> MediaPreview(current, now.isVideo, scratch, isFull, { isFull = it }, { isBare = it }, inner, if (peek == null) { -> Player.play(listOf(Tune.file(current))) } else null, {
+            FileLook.Loading, is FileLook.Contents -> Busy("Opening…")
+            is FileLook.Photos -> PicturePager(now.files, current, peek != null, { isBare = !isBare }, leave) { path = it.path }
+            is FileLook.Sheets -> SheetsView(now.paper, current.name, if (now.paper.isWhite) inner else PaddingValues(0.dp), if (now.paper.isWhite) null else { -> isBare = !isBare })
+            is FileLook.Playing -> MediaPreview(current, now.isVideo, scratch, isFull, { isFull = it }, { isBare = it }, inner, if (peek == null) { -> Player.play(listOf(Tune.file(current))) } else null, {
                 val copy = File(scratch, "preview." + if (now.isVideo) "mp4" else "m4a")
                 // Leaving the screen stops the work, so it can't hold up the next conversion.
                 try { Paths.cleaningUp { Media.convert(current, copy, copy.extension, Quality.small) }; copy.takeIf { it.length() > 0 } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            }) { shown = Shown.Failed(it) }
-            is Shown.Page -> WebPreview(now.page, finder, inner)
-            is Shown.Text -> TextPreview(now.lines, finder, wraps, inner)
-            is Shown.Table -> TablePreview(now.sheets, finder, inner)
-            is Shown.Letters -> FontPreview(now.fonts, inner)
-            is Shown.Solid -> ModelView(now.model, current.name)
-            Shown.Bytes -> HexPreview(current, inner)
-            is Shown.Locked -> LockedView(now.text, now.wasWrong, Modifier.padding(inner)) { password = it; tries++ }
-            is Shown.Failed -> Notice(Icons.Rounded.WarningAmber, now.text, Modifier.padding(inner)) { GlassButton("Show bytes") { choice = "hex" } }
+            }) { shown = FileLook.Failed(it) }
+            is FileLook.Page -> WebPreview(now.page, finder, inner)
+            is FileLook.Text -> TextPreview(now.lines, finder, wraps, inner)
+            is FileLook.Table -> TablePreview(now.sheets, finder, inner)
+            is FileLook.Letters -> FontPreview(now.fonts, inner)
+            is FileLook.Solid -> ModelView(now.model, current.name)
+            FileLook.Bytes -> HexPreview(current, inner)
+            is FileLook.Locked -> LockedView(now.text, now.wasWrong, Modifier.padding(inner)) { password = it; tries++ }
+            is FileLook.Failed -> Notice(Icons.Rounded.WarningAmber, now.text, Modifier.padding(inner)) { GlassButton("Show bytes") { choice = "hex" } }
         }
     }
     if (isDeleting) Alert("Delete “${current.name}”?", "This can't be undone.", { isDeleting = false }, buttons = listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(listOf(current)) }, AlertButton("Cancel")))
@@ -239,7 +239,7 @@ sealed interface Shown {
     LaunchedEffect(Library.version) {
         if (isAlone) return@LaunchedEffect
         // One was deleted, or a new one came.
-        val left = withContext(Dispatchers.IO) { val near = files.getOrNull(state.currentPage) ?: start; Shown.neighbours(near).filter { it.exists() } }
+        val left = withContext(Dispatchers.IO) { val near = files.getOrNull(state.currentPage) ?: start; FileLook.neighbours(near).filter { it.exists() } }
         if (left.isEmpty()) leave() else if (left != files) { val here = files.getOrNull(state.currentPage); files = left; val at = left.indexOf(here); if (at >= 0 && at != state.currentPage) state.scrollToPage(at) }
     }
     LaunchedEffect(state) { snapshotFlow { files.getOrNull(state.settledPage) }.collect { it?.let(changed) } }

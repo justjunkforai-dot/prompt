@@ -111,16 +111,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private sealed interface Stage {
-    data object Asking : Stage
-    data object Looking : Stage
-    class Found(val found: Downloader.Found) : Stage
-    class Trouble(val text: String, val browser: Boolean) : Stage
+private sealed interface LinkStage {
+    data object Asking : LinkStage
+    data object Looking : LinkStage
+    class Found(val found: Downloader.Found) : LinkStage
+    class Trouble(val text: String, val browser: Boolean) : LinkStage
 }
 
 @Stable private class LinkState(address: String, private val scope: CoroutineScope) {
     var address by mutableStateOf(address)
-    var stage by mutableStateOf<Stage>(Stage.Asking)
+    var stage by mutableStateOf<LinkStage>(LinkStage.Asking)
     var status by mutableStateOf("")
     var browsing by mutableStateOf<String?>(null)
     /** The part of a profile that's being looked at. */
@@ -132,19 +132,19 @@ private sealed interface Stage {
         if (link.isEmpty()) return
         part = null
         status = ""
-        stage = Stage.Looking
+        stage = LinkStage.Looking
         search?.cancel()
         search = scope.launch {
             Downloader.progress.set(0) { _, text -> status = text }
             try {
                 val found = Downloader.look(link, media, title)
                 address = found.url
-                stage = Stage.Found(found)
+                stage = LinkStage.Found(found)
             } catch (e: CancellationException) { throw e
-            } catch (e: Throwable) { stage = Stage.Trouble(e.told, (e as? Downloader.Problem)?.browser == true) }
+            } catch (e: Throwable) { stage = LinkStage.Trouble(e.told, (e as? Downloader.Problem)?.browser == true) }
         }
     }
-    fun stop() { search?.cancel(); stage = Stage.Asking }
+    fun stop() { search?.cancel(); stage = LinkStage.Asking }
     fun browse(text: String) { val link = text.trim(); browsing = if (link.isEmpty()) SEARCH_PAGE else if ("://" in link) link else "https://$link" }
 }
 private const val SEARCH_PAGE = "https://duckduckgo.com"
@@ -161,7 +161,7 @@ private const val SEARCH_PAGE = "https://duckduckgo.com"
         val way = if (targetState != null) 1 else -1
         (slideInHorizontally(Motion.snappy()) { it / 3 * way } + fadeIn()) togetherWith (slideOutHorizontally(Motion.snappy()) { -it / 3 * way } + fadeOut())
     }, label = "link") { part ->
-        val found = (state.stage as? Stage.Found)?.found
+        val found = (state.stage as? LinkStage.Found)?.found
         if (part != null && found != null) PartView(found, part, { state.part = null }, close) else Asking(state, close)
     }
 
@@ -185,7 +185,7 @@ private val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(max
     val focus = remember { FocusRequester() }
     val keys = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (state.address.isEmpty()) runCatching { focus.requestFocus() } }
-    val picked = remember(state.stage) { Picked((state.stage as? Stage.Found)?.found) }
+    val picked = remember(state.stage) { Picked((state.stage as? LinkStage.Found)?.found) }
     SheetHead("Download", close) {
         IconTap(Icons.Rounded.Language, "Open the browser") { keys?.hide(); state.browse(state.address) }
         Box {
@@ -214,16 +214,16 @@ private val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(max
             }
         }
         when (val stage = state.stage) {
-            Stage.Asking -> item("help", whole) { Help() }
-            Stage.Looking -> item("wait", whole) {
+            LinkStage.Asking -> item("help", whole) { Help() }
+            LinkStage.Looking -> item("wait", whole) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(30.dp), Color.White, 2.5.dp)
                     Text(state.status.ifEmpty { "Starting…" }, style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
                     SmallButton("Stop", Icons.Rounded.Close, onTap = state::stop)
                 }
             }
-            is Stage.Found -> found(stage.found, picked, state::browse, { state.part = it }, close)
-            is Stage.Trouble -> item("trouble", whole) {
+            is LinkStage.Found -> found(stage.found, picked, state::browse, { state.part = it }, close)
+            is LinkStage.Trouble -> item("trouble", whole) {
                 Column(Modifier.fillMaxWidth().pane(22.dp).padding(20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     SilverIcon(Icons.Rounded.WarningAmber, 32.dp)
                     Text(stage.text, style = Type.subheadline, textAlign = TextAlign.Center)

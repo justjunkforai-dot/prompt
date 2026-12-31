@@ -94,12 +94,16 @@ object Folders {
 object Everywhere {
     data class Place(val name: String, val folder: File, val isCard: Boolean)
 
-    val isAllowed: Boolean get() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else Permissions.has(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    private val isAllowed: Boolean get() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else Permissions.has(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
     /** Empty until it's allowed. */
-    var places by mutableStateOf<List<Place>>(emptyList()); private set
+    var places by mutableStateOf<List<Place>>(emptyList()); internal set
 
     /** Cards and sticks come and go. */
-    suspend fun look() { val now = withContext(Dispatchers.IO) { if (isAllowed) mounted() else emptyList() }; if (now != places) places = now }
+    suspend fun look() {
+        // While no memory is mounted at all, nobody can tell.
+        val now = withContext(Dispatchers.IO) { runCatching { if (isAllowed) mounted() else emptyList() }.getOrNull() } ?: return
+        if (now != places) places = now
+    }
     private fun mounted(): List<Place> {
         val phone = Environment.getExternalStorageDirectory()
         val cards = App.context.getSystemService(StorageManager::class.java).storageVolumes.filter { !it.isPrimary && it.state == Environment.MEDIA_MOUNTED }.mapNotNull { volume ->

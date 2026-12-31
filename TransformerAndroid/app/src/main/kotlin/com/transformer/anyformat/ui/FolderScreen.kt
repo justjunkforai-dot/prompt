@@ -126,7 +126,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
         val list = withContext(Dispatchers.IO) { Folders.list(folder, sort) }
         isShut = list == null
         all = list ?: emptyList()
-        if (isTop) Everywhere.look()
+        Everywhere.look()
         // Too quick to be believed otherwise.
         if (isPulled) { delay(350); isPulled = false }
     }
@@ -196,7 +196,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
                     MenuLine()
                     MenuItem("Update the downloader", Icons.Rounded.SystemUpdateAlt) { close(); DownloaderCare.update() }
                     MenuItem("About the downloader", Icons.Rounded.Info) { close(); DownloaderCare.tell() }
-                    if (!Everywhere.isAllowed) MenuItem("Browse the whole phone", Icons.Rounded.PhoneAndroid) { close(); isAsking = true }
+                    if (Everywhere.places.isEmpty()) MenuItem("Browse the whole phone", Icons.Rounded.PhoneAndroid) { close(); isAsking = true }
                 }
                 // With large letters the title needs the room, and "+" has it, too.
                 if (!big) GlassIcon(Icons.Rounded.Link, "Download from a link") { Library.linking = "" }
@@ -298,18 +298,25 @@ private fun addPhotos() = Pick.photos { Library.add(it) }
     Action(Icons.Rounded.Delete, "Delete", Color(0xFFFF6B6B), delete)
 }
 
-/** On a small screen, or lying down, this doesn't fit: then it scrolls. */
+/** Lying down, the buttons go next to the words. On a small screen it may still not fit: then it scrolls. */
 @Composable private fun Empty(isTop: Boolean, room: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val inner = room.with(32.dp, top = 8.dp)
-    Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().padding(inner), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Box(Modifier.padding(bottom = 10.dp).size(112.dp).pane(32.dp), Alignment.Center) { SilverIcon(if (isTop) Icons.Rounded.FolderZip else Icons.Rounded.FolderOpen, 50.dp) }
+    val lies = maxHeight < 520.dp && maxWidth > 600.dp
+    @Composable fun Words(icon: Int) {
+        Box(Modifier.padding(bottom = 10.dp).size(icon.dp).pane((icon * 0.285f).dp), Alignment.Center) { SilverIcon(if (isTop) Icons.Rounded.FolderZip else Icons.Rounded.FolderOpen, (icon * 0.45f).dp) }
         Text(if (isTop) "Download, open, unzip or convert anything" else "This folder is empty", Modifier.widthIn(max = 420.dp), style = Type.title2, textAlign = TextAlign.Center)
         Text("Add something from Files or Photos, or paste a link to a video, picture, file or profile.", Modifier.widthIn(max = 420.dp), style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
-        Column(Modifier.padding(top = 16.dp).widthIn(max = 300.dp), Arrangement.spacedBy(12.dp)) {
-            SilverButton("Choose files", Modifier.fillMaxWidth(), onTap = ::addFiles)
-            GlassButton("Choose photos", Modifier.fillMaxWidth(), onTap = ::addPhotos)
-            GlassButton("Download from a link", Modifier.fillMaxWidth().testTag("empty-link")) { Library.linking = "" }
-        }
+    }
+    @Composable fun Buttons() = Column(Modifier.widthIn(max = 300.dp), Arrangement.spacedBy(12.dp)) {
+        SilverButton("Choose files", Modifier.fillMaxWidth(), onTap = ::addFiles)
+        GlassButton("Choose photos", Modifier.fillMaxWidth(), onTap = ::addPhotos)
+        GlassButton("Download from a link", Modifier.fillMaxWidth().testTag("empty-link")) { Library.linking = "" }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().padding(inner), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        if (lies) Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f, false), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Words(68) }
+            Buttons()
+        } else { Words(112); Box(Modifier.padding(top = 16.dp)) { Buttons() } }
         if (isTop) Column(Modifier.padding(top = 10.dp).widthIn(max = 420.dp), Arrangement.spacedBy(8.dp)) { for (place in Everywhere.places) PlaceRow(place) }
     }
 }
