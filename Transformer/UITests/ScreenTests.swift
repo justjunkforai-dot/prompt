@@ -323,14 +323,22 @@ final class ScreenTests: XCTestCase {
         checkBottom(controls)
         app.terminate()
 
+        // Turned after the start, like a person does it. An app that starts on its side can get the test's fingers in the wrong places.
+        XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-empty"]
         app.launch()
         app.tabBars.buttons["Files"].firstMatch.tap()
         let link = app.buttons["empty-link"].firstMatch
         XCTAssert(link.waitForExistence(timeout: 20))
-        // It starts upright and turns then.
+        XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
-        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        print("CHECKED lying down: the app is \(app.frame), the button at \(link.frame)")
+        for _ in 0..<4 where !link.isHittable {
+            // Beside the tabs and the buttons.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.75))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.25)))
+            print("CHECKED lying down: after a finger up, the button is at \(link.frame)")
+        }
         // After turning, the finger of the test can still be upright: then up is to the side.
         for _ in 0..<2 where !link.isHittable { app.swipeLeft(); print("CHECKED lying down: a finger to the left, reached: \(link.isHittable)") }
         for _ in 0..<2 where !link.isHittable { app.swipeRight(); print("CHECKED lying down: a finger to the right, reached: \(link.isHittable)") }
