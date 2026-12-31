@@ -205,6 +205,9 @@ final class ScreenTests: XCTestCase {
         // It starts upright and turns then.
         sleep(3)
         for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        // After turning, the finger of the test can still be upright: then up is to the side.
+        for _ in 0..<2 where !link.isHittable { app.swipeLeft(); print("CHECKED lying down: a finger to the left, reached: \(link.isHittable)") }
+        for _ in 0..<2 where !link.isHittable { app.swipeRight(); print("CHECKED lying down: a finger to the right, reached: \(link.isHittable)") }
         sleep(1)
         snap("74-lying-empty")
         XCTAssert(link.isHittable, "the last button can be reached")

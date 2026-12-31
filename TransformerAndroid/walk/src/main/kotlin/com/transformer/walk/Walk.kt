@@ -33,6 +33,7 @@ abstract class Walk {
     protected val phone: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     protected val width get() = phone.displayWidth
     protected val height get() = phone.displayHeight
+    /** One command, without a shell around it: quotes would arrive as they are. */
     protected fun shell(command: String): String = phone.executeShellCommand(command)
 
     /** Shows what was on the screen when something went wrong. */
@@ -48,7 +49,7 @@ abstract class Walk {
         shell("pm clear $APP")
         shell("rm -rf /sdcard/Download/Transformer")
         for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
-        shell("setprop debug.transformer.start \"$wishes\"")
+        shell("setprop debug.transformer.start ${wishes.replace(' ', ',')}")
         open()
         tab?.let { tap(By.desc(it)) }
     }
