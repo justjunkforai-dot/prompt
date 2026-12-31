@@ -485,6 +485,19 @@ final class Library: ObservableObject {
         }
     }
 
+    // MARK: Pages
+
+    /// Writes a PDF with these pages. All of them, or only some for one of their own.
+    func savePages(_ url: URL, _ source: PageSource, _ pages: [PageStack.Page], password: String?, over: Bool, name: String) {
+        guard !pages.isEmpty else { return }
+        let folder = url.deletingLastPathComponent()
+        enqueue("Saving \(name)", name: name) { _ in
+            let made = try Paths.temporary().appendingPathComponent(name)
+            try await source.write(pages, to: made, password: password)
+            return Made(urls: over ? [try Self.replace(url, with: made)] : try Self.keep([made], name: name, in: folder))
+        }
+    }
+
     /// Puts something new where a file was. That one goes into the trash, or away when it's private.
     nonisolated static func replace(_ url: URL, with made: URL) throws -> URL {
         let fm = FileManager.default, folder = url.deletingLastPathComponent()

@@ -308,6 +308,7 @@ struct FileTools: View {
         switch kind {
         case .video, .audio: Button { library.tool = .cut(url) } label: { Label("Cut…", systemImage: "scissors") }
         case .image: Button { library.tool = .edit(url) } label: { Label("Edit…", systemImage: "crop.rotate") }
+        case .pdf where url.pathExtension.lowercased() == "pdf": Button { library.tool = .pages(url) } label: { Label("Pages…", systemImage: "rectangle.grid.2x2") }
         default: EmptyView()
         }
     }

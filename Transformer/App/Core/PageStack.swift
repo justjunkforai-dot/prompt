@@ -18,6 +18,10 @@ struct PageStack: Equatable {
         guard id != other, let from = pages.firstIndex(where: { $0.id == id }), let to = pages.firstIndex(where: { $0.id == other }) else { return }
         pages.insert(pages.remove(at: from), at: to)
     }
+    mutating func move(_ id: UUID, by places: Int) {
+        guard let from = pages.firstIndex(where: { $0.id == id }), pages.indices.contains(from + places) else { return }
+        move(id, to: pages[from + places].id)
+    }
     mutating func turn(_ ids: Set<UUID>) { for i in pages.indices where ids.contains(pages[i].id) { pages[i].turns += 1 } }
     mutating func remove(_ ids: Set<UUID>) { pages.removeAll { ids.contains($0.id) } }
 }
@@ -26,15 +30,15 @@ struct PageStack: Equatable {
 actor PageSource {
     private var documents: [PDFDocument] = []
 
-    /// Returns how many pages it has.
-    func add(_ url: URL, password: String? = nil) throws -> Int {
+    /// Returns which one it is, and how many pages it has.
+    func add(_ url: URL, password: String? = nil) throws -> (source: Int, count: Int) {
         guard let document = PDFDocument(url: url) else { throw AppError.message("This PDF is damaged.") }
         if document.isLocked {
             guard let password else { throw AppError.needsPassword }
             guard document.unlock(withPassword: password) else { throw AppError.wrongPassword }
         }
         documents.append(document)
-        return document.pageCount
+        return (documents.count - 1, document.pageCount)
     }
 
     private func page(_ page: PageStack.Page) -> PDFPage? { documents.indices.contains(page.source) ? documents[page.source].page(at: page.number) : nil }
@@ -43,6 +47,10 @@ actor PageSource {
     func picture(_ wanted: PageStack.Page, side: CGFloat) -> UIImage? {
         page(wanted)?.thumbnail(of: CGSize(width: side, height: side), for: .cropBox)
     }
+
+    /// What iOS can lock a PDF with.
+    static func isPossible(password: String) -> Bool { password.allSatisfy(\.isASCII) && password.count <= 32 }
+    static let impossible = "The password of a PDF can only have plain English letters, digits and symbols, and 32 of them at most."
 
     /// A new PDF with these pages in this order. Without a password anybody can open it.
     func write(_ pages: [PageStack.Page], to url: URL, password: String? = nil) throws {
@@ -54,7 +62,10 @@ actor PageSource {
         }
         if let about = documents.first?.documentAttributes { out.documentAttributes = about }
         var options: [PDFDocumentWriteOption: Any] = [:]
-        if let password, !password.isEmpty { options = [.userPasswordOption: password, .ownerPasswordOption: password] }
+        if let password, !password.isEmpty {
+            guard Self.isPossible(password: password) else { throw AppError.message(Self.impossible) }
+            options = [.userPasswordOption: password, .ownerPasswordOption: password]
+        }
         guard out.pageCount > 0, out.write(to: url, withOptions: options) else { throw AppError.message("The PDF couldn't be saved.") }
     }
 }

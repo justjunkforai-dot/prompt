@@ -337,4 +337,73 @@ final class FileToolsTests: XCTestCase {
         }
         Trash.shared.remove(Trash.shared.items().filter { $0.name == "Replace test.txt" })
     }
+
+    // MARK: Pages
+
+    func testPageStack() {
+        var stack = PageStack()
+        stack.add(3, from: 0)
+        stack.add(1, from: 1)
+        let ids = stack.pages.map(\.id)
+        func order() -> [String] { stack.pages.map { "\($0.source)\($0.number)" } }
+        stack.move(ids[0], to: ids[2])
+        XCTAssertEqual(order(), ["01", "02", "00", "10"])
+        stack.move(ids[3], to: ids[1])
+        XCTAssertEqual(order(), ["10", "01", "02", "00"])
+        stack.move(ids[3], by: 1)
+        XCTAssertEqual(order(), ["01", "10", "02", "00"])
+        stack.move(ids[1], by: -1)
+        XCTAssertEqual(order(), ["01", "10", "02", "00"], "there's nothing before the first one")
+        stack.turn([ids[3]])
+        stack.turn([ids[3], ids[0]])
+        XCTAssertEqual(stack.pages.map(\.turns), [0, 2, 0, 1])
+        stack.remove([ids[1], ids[2]])
+        XCTAssertEqual(order(), ["10", "00"])
+    }
+
+    /// Pages with their number on them.
+    private func booklet(_ name: String, _ count: Int, in folder: URL) throws -> URL {
+        let url = folder.appendingPathComponent(name), box = CGRect(x: 0, y: 0, width: 300, height: 400)
+        try UIGraphicsPDFRenderer(bounds: box).writePDF(to: url) { c in
+            for n in 1...count {
+                c.beginPage()
+                ("\(name) page \(n)" as NSString).draw(at: CGPoint(x: 30, y: 40), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 20)])
+            }
+        }
+        return url
+    }
+    private func words(_ document: PDFDocument, _ page: Int) -> String { document.page(at: page)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+
+    func testSortedPages() async throws {
+        let folder = try Paths.temporary(), one = try booklet("One", 3, in: folder), two = try booklet("Two", 1, in: folder), source = PageSource()
+        var stack = PageStack()
+        for url in [one, two] { let new = try await source.add(url); stack.add(new.count, from: new.source) }
+        let ids = stack.pages.map(\.id)
+        stack.move(ids[3], to: ids[0])
+        stack.turn([ids[0]])
+        stack.remove([ids[1]])
+        let picture = await source.picture(stack.pages[0], side: 200)
+        XCTAssertNotNil(picture)
+        let made = folder.appendingPathComponent("made.pdf"), locked = folder.appendingPathComponent("locked.pdf"), open = folder.appendingPathComponent("open.pdf")
+        try await source.write(stack.pages, to: made)
+        let document = try XCTUnwrap(PDFDocument(url: made))
+        XCTAssertEqual(document.pageCount, 3)
+        XCTAssertEqual([0, 1, 2].map { words(document, $0) }, ["Two page 1", "One page 1", "One page 3"])
+        XCTAssertEqual([0, 1, 2].map { document.page(at: $0)?.rotation ?? -1 }, [0, 90, 0])
+        // With a password, and without it again.
+        try await source.write(stack.pages, to: locked, password: "test 1")
+        XCTAssertEqual(PDFDocument(url: locked)?.isLocked, true)
+        let other = PageSource()
+        do { _ = try await other.add(locked); XCTFail("it's locked") } catch AppError.needsPassword {}
+        do { _ = try await other.add(locked, password: "wrong"); XCTFail("the password is wrong") } catch AppError.wrongPassword {}
+        let new = try await other.add(locked, password: "test 1")
+        XCTAssertEqual(new.count, 3)
+        var again = PageStack()
+        again.add(new.count, from: new.source)
+        try await other.write(again.pages, to: open)
+        let freed = try XCTUnwrap(PDFDocument(url: open))
+        XCTAssertFalse(freed.isLocked)
+        XCTAssertFalse(freed.isEncrypted)
+        XCTAssertEqual(words(freed, 1), "One page 1")
+    }
 }
