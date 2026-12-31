@@ -152,10 +152,10 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
         when (shown) {
             CardState.Side.cover -> Spacer(Modifier.fillMaxSize())
             CardState.Side.lyrics -> Box(Modifier.fillMaxSize()) {
-                LyricsView(tune, low.dp, { face.moves.quiet.value.coerceIn(0f, 1f) }, touched)
+                LyricsView(tune, low.dp, { face.moves.quiet.value.coerceIn(0f, 1f) }, pulls, touched)
                 if (!Player.isLive) Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = (low + 14).dp).graphicsLayer { alpha = (1 - face.moves.quiet.value).coerceIn(0f, 1f) }.placedWhile(!isQuiet)) { SingControl(touched) }
             }
-            CardState.Side.queue -> QueueView(Modifier.padding(horizontal = 12.dp).padding(bottom = low.dp), pulls)
+            CardState.Side.queue -> QueueView(Modifier.padding(bottom = low.dp), pulls)
         }
     }
 }
@@ -171,7 +171,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     Column(Modifier.at(room, u) {
         val way = face.moves.side.value
         alpha = maxOf(1 - way / 0.3f, (way - 0.8f) / 0.18f).coerceIn(0f, 1f) * ramp(face.part, 0.55f, 0.9f)
-        translationY += face.gone * if (face.lies) 0.6f else 0.85f
+        translationY += face.sunk
     }, Arrangement.Center) {
         val album = tune.albumPage; val artist = tune.artistPage
         Marquee(tune.title, Type.title3, Modifier.testTag("now-title").then(if (album != null) Modifier.clickable(null, null, onClickLabel = "Open the album") { Go.open(album) } else Modifier).rises(tune.id, tune.title))
@@ -189,7 +189,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     Row(Modifier.at(room, u) {
         alpha = ramp(face.part, 0.55f, 0.95f)
         translationX += (face.plans.other.names.right - face.plans.cover.names.right) * u * face.moves.side.value
-        translationY += (face.plans.other.names.center.y - face.plans.cover.names.center.y) * u * face.moves.side.value + face.gone * if (face.lies) 0.6f else 0.85f
+        translationY += (face.plans.other.names.center.y - face.plans.cover.names.center.y) * u * face.moves.side.value + face.sunk
     }, verticalAlignment = Alignment.CenterVertically) {
         val likes = MusicStore.likes(tune)
         val jump = remember { Animatable(1f, 0.001f) }

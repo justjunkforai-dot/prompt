@@ -124,12 +124,15 @@ internal fun Modifier.spilling(room: Dp, inside: Modifier): Modifier = layout { 
         shader.setFloatUniform("room", room)
         shader.setFloatUniform("reach", 10 * density)
         shader.setFloatUniform("right", if (right) 1f else 0f)
+        shader.setFloatUniform("rest", REST)
     }
     fun effect(part: Float): RenderEffect {
         shader.setFloatUniform("front", part * 1.34f)
         return RenderEffect.createRuntimeShaderEffect(shader, "text")
     }
     private companion object {
+        /** How bright the words are that the light hasn't reached: as bright as the lines next to them. */
+        const val REST = 0.39f
         const val CODE = """
             uniform shader text;
             uniform float2 edges[8];
@@ -139,6 +142,7 @@ internal fun Modifier.spilling(room: Dp, inside: Modifier): Modifier = layout { 
             uniform float reach;
             uniform float right;
             uniform float front;
+            uniform float rest;
             half4 main(float2 p) {
                 float number = clamp(floor((p.y - room) / row), 0.0, rows - 1.0);
                 float2 edge = edges[0];
@@ -146,10 +150,10 @@ internal fun Modifier.spilling(room: Dp, inside: Modifier): Modifier = layout { 
                 float along = clamp((p.x - room - edge.x) / (edge.y - edge.x), 0.0, 1.0);
                 along = mix(along, 1.0 - along, right);
                 float reached = (front - (number + along) / rows) / 0.34;
-                if (reached <= 0.0) return half4(0.0);
                 half4 c = text.eval(p);
+                if (reached <= 0.0) return c * half(rest);
                 if (reached >= 1.0) return c;
-                c *= half(reached * reached * (3.0 - 2.0 * reached));
+                c *= half(mix(rest, 1.0, reached * reached * (3.0 - 2.0 * reached)));
                 half glow = 0.0;
                 for (int n = 0; n < 14; n++) {
                     float turn = float(n) * 2.39996, r = reach * sqrt((float(n) + 0.5) / 14.0);

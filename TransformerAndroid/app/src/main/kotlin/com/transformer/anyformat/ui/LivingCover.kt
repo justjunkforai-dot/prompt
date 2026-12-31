@@ -245,10 +245,24 @@ internal class Pools private constructor(
             val limit = 0.36f * strength
             val factor = if (light > limit) limit / light else if (image == null) 1f else min(1.25f, limit / max(light, 0.01f))
             var calm = FloatArray(pixels.size) { min(1f, pixels[it] * factor) }
+            if (factor < 1) warm(calm)
             repeat(3) { calm = soften(calm, 5) }
             // Each pool shows more than its quarter, so that neighbours share colours.
             val part = N * 5 / 8
             return Pools(picture(calm, 0, 0, N, Edge.None), listOf(0 to 0, N - part to 0, N - part to N - part, 0 to N - part).map { (x, y) -> picture(calm, x, y, part, Edge.Round) }, glow, tints)
+        }
+
+        /** Yellow turns into mud when it's dark. A step towards orange, and it still looks like light. */
+        private fun warm(pixels: FloatArray) {
+            for (i in pixels.indices step 3) {
+                val r = pixels[i]; val g = pixels[i + 1]; val b = pixels[i + 2]
+                // From orange (0.5) over yellow (1) to the first greens (1.6): how much green there is next to the red.
+                if (b >= min(r, g) || r <= b) continue
+                val part = (g - b) / (r - b)
+                if (part !in 0.45f..1.6f) continue
+                val less = if (part < 1) (part - 0.45f) * 0.62f else 0.341f * (1.6f - part) / 0.6f
+                pixels[i + 1] = b + (r - b) * (part - less)
+            }
         }
 
         /** The average of the neighbours, first along the rows, then along the columns. */
