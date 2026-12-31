@@ -158,6 +158,7 @@ enum Beside {
     }
     static func data(_ kind: String, _ name: String) -> Data? { try? Data(contentsOf: file(kind, name)) }
     static func keep(_ data: Data, _ kind: String, _ name: String) { try? data.write(to: file(kind, name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    static func remove(_ kind: String, _ name: String) { try? FileManager.default.removeItem(at: file(kind, name)) }
     static func read<T: Decodable>(_ type: T.Type, _ kind: String, _ name: String) -> T? { data(kind, name).flatMap { try? JSONDecoder().decode(type, from: $0) } }
     static func write<T: Encodable>(_ value: T, _ kind: String, _ name: String) { if let data = try? JSONEncoder().encode(value) { keep(data, kind, name) } }
 }
@@ -197,7 +198,7 @@ struct OfflineView: View {
                 ForEach(offline.lists, id: \.key) { list in
                     Button { library.music.append(list.key == "liked" ? .liked : list.key == "fresh" ? .mix("fresh") : UUID(uuidString: list.key).map { .playlist($0) } ?? .liked) } label: {
                         HStack(spacing: 14) {
-                            PlaylistCover(tunes: list.tunes).frame(width: 54, height: 54)
+                            PlaylistCover(tunes: list.tunes, picture: list.picture).frame(width: 54, height: 54)
                             VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(list.tunes.filter { offline.has($0) }.count) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

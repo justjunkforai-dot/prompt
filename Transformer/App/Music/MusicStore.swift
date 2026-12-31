@@ -2,6 +2,9 @@ import Combine
 import Foundation
 import SwiftUI
 
+/// Puts back what was just taken away.
+struct Undo { let act: () -> Void }
+
 /// What the user keeps: likes, playlists, history, downloads. One small file in Application Support.
 @MainActor
 final class MusicStore: ObservableObject {
@@ -11,6 +14,8 @@ final class MusicStore: ObservableObject {
         var id = UUID()
         var name: String
         var tunes: [Tune] = []
+        /// The user's own cover, by its name in `Beside`. Without one, the covers of the songs are shown.
+        var picture: String?
     }
 
     struct Download: Codable {
@@ -33,8 +38,11 @@ final class MusicStore: ObservableObject {
         var searches: [String] = []
         var plays: [String: Int] = [:]
         var downloads: [String: Download] = [:]
-        /// Only in backups; it has its own file.
+        /// When songs came into the library.
+        var added: [String: Date] = [:]
+        /// Only in backups; these have their own files.
         var taste: Taste?
+        var pictures: [String: Data]?
 
         init() {}
         /// Reads what's there, so a file from an older or newer version still opens.
@@ -47,7 +55,9 @@ final class MusicStore: ObservableObject {
             searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
             plays = try c.decodeIfPresent([String: Int].self, forKey: .plays) ?? [:]
             downloads = try c.decodeIfPresent([String: Download].self, forKey: .downloads) ?? [:]
+            added = try c.decodeIfPresent([String: Date].self, forKey: .added) ?? [:]
             taste = try c.decodeIfPresent(Taste.self, forKey: .taste)
+            pictures = try c.decodeIfPresent([String: Data].self, forKey: .pictures)
         }
     }
 
@@ -88,16 +98,62 @@ final class MusicStore: ObservableObject {
     func likes(_ tune: Tune) -> Bool { all.liked.contains { $0.id == tune.id } }
     func toggleLike(_ tune: Tune) {
         let on = !likes(tune)
-        if on { wantAgain([tune]); all.liked.insert(tune, at: 0) } else { all.liked.removeAll { $0.id == tune.id } }
+        if on { wantAgain([tune]); note([tune]); all.liked.insert(tune, at: 0) } else { all.liked.removeAll { $0.id == tune.id } }
         likeChanged?(tune, on)
     }
     /// Tells the queue, which picks songs by what's liked.
     var likeChanged: ((Tune, Bool) -> Void)?
-    func unlike(at places: IndexSet) { all.liked.remove(atOffsets: places) }
+    /// Several at once. They go in front, like single ones do.
+    func like(all tunes: [Tune]) {
+        let mine = Set(all.liked.map(\.id)), new = tunes.filter { !mine.contains($0.id) }
+        guard !new.isEmpty else { return }
+        wantAgain(new)
+        note(new)
+        all.liked.insert(contentsOf: new, at: 0)
+        new.forEach { likeChanged?($0, true) }
+    }
+    /// Returns what brings them back.
+    @discardableResult func unlike(_ gone: Set<String>) -> Undo {
+        let old = all.liked, tunes = old.filter { gone.contains($0.id) }
+        all.liked.removeAll { gone.contains($0.id) }
+        tunes.forEach { likeChanged?($0, false) }
+        return Undo { [weak self] in
+            guard let self else { return }
+            self.all.liked = Self.putBack(gone, from: old, into: self.all.liked)
+            tunes.forEach { self.likeChanged?($0, true) }
+        }
+    }
 
     func keeps(_ tune: Tune) -> Bool { all.saved.contains { $0.id == tune.id } }
     func toggleSaved(_ tune: Tune) {
-        if keeps(tune) { all.saved.removeAll { $0.id == tune.id } } else { all.saved.insert(tune, at: 0) }
+        if keeps(tune) { all.saved.removeAll { $0.id == tune.id } } else { note([tune]); all.saved.insert(tune, at: 0) }
+    }
+    @discardableResult func unsave(_ gone: Set<String>) -> Undo {
+        let old = all.saved
+        all.saved.removeAll { gone.contains($0.id) }
+        return Undo { [weak self] in if let self { self.all.saved = Self.putBack(gone, from: old, into: self.all.saved) } }
+    }
+
+    /// Songs come back to where they were. What happened in the meantime stays.
+    static func putBack(_ gone: Set<String>, from old: [Tune], into now: [Tune]) -> [Tune] {
+        var tunes = now, here = Set(now.map(\.id))
+        for (place, tune) in old.enumerated() where gone.contains(tune.id) && here.insert(tune.id).inserted { tunes.insert(tune, at: min(place, tunes.count)) }
+        return tunes
+    }
+
+    /// Writes down when songs came. Names from other apps aren't songs yet.
+    private func note(_ tunes: [Tune]) {
+        let new = tunes.filter { $0.source != "match" }
+        guard !new.isEmpty else { return }
+        let mine = Set((all.liked + all.saved + all.playlists.flatMap(\.tunes)).map(\.id))
+        var dates = all.added
+        for tune in new where !mine.contains(tune.id) { dates[tune.id] = Date() }
+        if dates != all.added { all.added = dates }
+    }
+    /// When a song came into the library. Nil when it isn't in there, or nobody wrote it down.
+    func added(_ tune: Tune) -> Date? {
+        let isHere = likes(tune) || keeps(tune) || all.playlists.contains { $0.tunes.contains { $0.id == tune.id } }
+        return [isHere ? all.added[tune.id] : nil, all.downloads[tune.id]?.date].compactMap { $0 }.min()
     }
 
     // MARK: Playlists
@@ -105,6 +161,7 @@ final class MusicStore: ObservableObject {
     @discardableResult func makePlaylist(_ name: String, _ tunes: [Tune] = []) -> Playlist {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let new = Playlist(name: clean.isEmpty ? "New playlist" : clean, tunes: tunes)
+        note(tunes)
         all.playlists.insert(new, at: 0)
         return new
     }
@@ -116,12 +173,40 @@ final class MusicStore: ObservableObject {
     @discardableResult func add(_ tunes: [Tune], to id: UUID) -> Int {
         var added = 0
         wantAgain(tunes)
+        note(tunes)
         change(id) { list in
             for tune in tunes where !list.tunes.contains(where: { $0.id == tune.id }) { list.tunes.append(tune); added += 1 }
         }
         return added
     }
-    func deletePlaylist(_ id: UUID) { all.playlists.removeAll { $0.id == id } }
+    /// Returns what brings it back, to where it was.
+    @discardableResult func deletePlaylist(_ id: UUID) -> Undo {
+        guard let place = all.playlists.firstIndex(where: { $0.id == id }) else { return Undo {} }
+        let old = all.playlists.remove(at: place)
+        // As long as it can come back, its picture has to stay.
+        if let picture = old.picture {
+            Task { try? await Task.sleep(nanoseconds: 30_000_000_000); if !all.playlists.contains(where: { $0.picture == picture }) { Beside.remove("covers", picture) } }
+        }
+        return Undo { [weak self] in
+            guard let self, self.playlist(id) == nil else { return }
+            self.all.playlists.insert(old, at: min(place, self.all.playlists.count))
+        }
+    }
+    /// Takes songs out of a playlist. Returns what puts them back.
+    @discardableResult func remove(_ gone: Set<String>, from id: UUID) -> Undo {
+        guard let old = playlist(id)?.tunes else { return Undo {} }
+        change(id) { $0.tunes.removeAll { gone.contains($0.id) } }
+        return Undo { [weak self] in self?.change(id) { $0.tunes = Self.putBack(gone, from: old, into: $0.tunes) } }
+    }
+    /// A cover of the user's own, as a small JPEG. Nil goes back to the covers of the songs.
+    func setPicture(_ data: Data?, of id: UUID) {
+        guard let list = playlist(id) else { return }
+        // A new name every time, because pictures are kept in memory by their name.
+        let name = data.map { _ in "own:" + UUID().uuidString }
+        if let data, let name { Beside.keep(data, "covers", name) }
+        change(id) { $0.picture = name }
+        if let old = list.picture { Beside.remove("covers", old) }
+    }
 
     /// An imported name turned out to be this song. Remembered, so that it's only looked up once.
     func found(_ tune: Tune, for name: Tune) {
@@ -149,7 +234,7 @@ final class MusicStore: ObservableObject {
         all = next
     }
     /// Both go behind what's already there.
-    func like(_ tunes: [Tune]) { let mine = Set(all.liked.map(\.id)); all.liked += tunes.filter { !mine.contains($0.id) } }
+    func like(_ tunes: [Tune]) { note(tunes); let mine = Set(all.liked.map(\.id)); all.liked += tunes.filter { !mine.contains($0.id) } }
     func keep(_ tunes: [Tune]) { let mine = Set(all.saved.map(\.id)); all.saved += tunes.filter { !mine.contains($0.id) } }
     /// Takes names out of everything.
     func forget(_ names: Set<String>) {
@@ -258,6 +343,9 @@ final class MusicStore: ObservableObject {
         let url = try Paths.temporary().appendingPathComponent("Transformer music \(Date().formatted(.iso8601.year().month().day())).json")
         var everything = all
         everything.taste = ForYou.shared.taste
+        var pictures: [String: Data] = [:]
+        for name in all.playlists.compactMap(\.picture) { pictures[name] = Beside.data("covers", name) }
+        if !pictures.isEmpty { everything.pictures = pictures }
         try JSONEncoder().encode(everything).write(to: url)
         return url
     }
@@ -276,8 +364,12 @@ final class MusicStore: ObservableObject {
         next.recent = merged(next.recent, old.recent)
         next.plays.merge(old.plays) { max($0, $1) }
         next.downloads.merge(old.downloads) { mine, _ in mine }
+        next.added.merge(old.added) { mine, _ in mine }
+        for (name, data) in old.pictures ?? [:] where Beside.data("covers", name) == nil { Beside.keep(data, "covers", name) }
         for list in old.playlists {
-            if let i = next.playlists.firstIndex(where: { $0.id == list.id }) { next.playlists[i].tunes = merged(next.playlists[i].tunes, list.tunes) } else { next.playlists.append(list) }
+            guard let i = next.playlists.firstIndex(where: { $0.id == list.id }) else { next.playlists.append(list); continue }
+            next.playlists[i].tunes = merged(next.playlists[i].tunes, list.tunes)
+            if next.playlists[i].picture == nil { next.playlists[i].picture = list.picture }
         }
         all = next
         if let taste = old.taste { ForYou.shared.merge(taste) }

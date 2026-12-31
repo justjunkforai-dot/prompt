@@ -1,4 +1,5 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
 
 /// The front page, kept between visits so it's there at once.
@@ -99,6 +100,7 @@ struct MusicView: View {
                     case .taste: TasteView()
                     case .transfer: TransferView()
                     case .doubts: DoubtsView()
+                    case .replay(let period, let back): ReplayView(period: period, back: back)
                     }
                 }
                 .endsAboveBars()
@@ -120,11 +122,13 @@ struct DiscoverView: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var offline = Offline.shared
     @State private var arrived = Date()
+    @State private var today = Date()
 
     var body: some View { Group { if offline.isOn { OfflineView() } else { online } }.environment(\.arrived, max(arrived, front.arrived)) }
 
     private var online: some View {
         Group {
+            if let period = ReplayCard.occasion(today) { ReplayCard(period: period) }
             ForYouView()
             if store.all.recent.count > 2 { ShelfView(shelf: Shelf(title: "Play again", items: Array(store.all.recent.prefix(24))), after: 5) }
             if let page = front.page {
@@ -134,7 +138,7 @@ struct DiscoverView: View {
             }
         }
         .task { await front.load() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await front.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in today = Date(); Task { await front.load() } }
     }
 }
 
@@ -158,13 +162,14 @@ struct MusicLibraryView: View {
                 tile("Most played", "chart.bar.fill", nil, .most).cascades(4, arrived)
                 tile("Saved", "bookmark.fill", store.all.saved.count, .saved).cascades(5, arrived)
             }
+            ReplayRow().cascades(6, arrived)
             Toggle(isOn: $offline.isChosen) {
                 HStack(spacing: 12) {
                     Image(systemName: "airplane").foregroundStyle(Theme.silver)
                     VStack(alignment: .leading, spacing: 2) { Text("Offline mode").font(.subheadline.weight(.medium)); Text("Only plays what's on this iPhone").font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch").cascades(6, arrived)
+            .padding(.horizontal, 16).padding(.vertical, 11).pane(16).accessibilityIdentifier("offline-switch").cascades(7, arrived)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Playlists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
@@ -180,7 +185,7 @@ struct MusicLibraryView: View {
                 ForEach(store.all.playlists) { list in
                     Button { library.music.append(.playlist(list.id)) } label: {
                         HStack(spacing: 14) {
-                            PlaylistCover(tunes: list.tunes).frame(width: 54, height: 54)
+                            PlaylistCover(tunes: list.tunes, picture: list.picture).frame(width: 54, height: 54)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(list.name).lineLimit(1)
                                 Text(list.tunes.count == 1 ? "1 song" : "\(list.tunes.count) songs").font(.footnote).foregroundStyle(.secondary)
@@ -196,6 +201,7 @@ struct MusicLibraryView: View {
                         Button { Player.shared.play(list.tunes) } label: { Label("Play", systemImage: "play") }
                         Button { Player.shared.play(list.tunes, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }
                         Button { Put.last(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+                        Button(role: .destructive) { Player.shared.say("Deleted “\(list.name)”", undo: store.deletePlaylist(list.id)) } label: { Label("Delete playlist", systemImage: "trash") }
                     }
                 }
             }
@@ -224,12 +230,13 @@ struct MusicLibraryView: View {
     }
 }
 
-/// Four covers in one, like record shops used to do.
+/// Four covers in one, like record shops used to do, unless the playlist has a picture of its own.
 struct PlaylistCover: View {
     let tunes: [Tune]
+    var picture: String?
     var body: some View {
         let covers = tunes.filter { $0.art != nil }.prefix(4)
-        if covers.count == 4 {
+        if let picture { CoverView(tune: Self.tune(picture)) } else if covers.count == 4 {
             Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow { CoverView(tune: covers[0], radius: 0); CoverView(tune: covers[1], radius: 0) }
                 GridRow { CoverView(tune: covers[2], radius: 0); CoverView(tune: covers[3], radius: 0) }
@@ -237,6 +244,8 @@ struct PlaylistCover: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else { CoverView(tune: covers.first ?? Tune(kind: "playlist", source: "own", key: "", title: "")) }
     }
+    /// Covers belong to songs, so the picture dresses up as one.
+    static func tune(_ picture: String) -> Tune { Tune(kind: "playlist", source: "own", key: picture, title: "", art: picture) }
 }
 
 /// Play and shuffle, above every list.
@@ -292,6 +301,7 @@ struct SongList: View {
     @State private var filter = ""
     @State private var order = Order.own
     @State private var arrived = Date()
+    @State private var picking = SongPicking()
 
     private var tunes: [Tune] {
         switch kind {
@@ -318,12 +328,12 @@ struct SongList: View {
     var body: some View {
         let all = order.sort(tunes), shown = filter.isEmpty ? all : all.filter { ($0.title + " " + $0.line).localizedCaseInsensitiveContains(filter) }, songs = shown.filter(\.plays)
         List {
-            if songs.count > 1 { PlayButtons(tunes: songs).buttonStyle(.plain).padding(.vertical, 8).plainRow() }
-            if case .liked = kind, filter.isEmpty { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
+            if songs.count > 1, !picking.isOn { PlayButtons(tunes: songs).buttonStyle(.plain).padding(.vertical, 8).plainRow() }
+            if case .liked = kind, filter.isEmpty, !picking.isOn { KeepOfflineToggle(key: "liked", tunes: all).padding(.vertical, 6).plainRow() }
             ForEach(shown) { tune in
-                TuneRow(tune: tune, among: songs).cascades(tune, in: shown, arrived, after: 1).plainRow()
-                    .swipeActions(edge: .trailing) { remover(tune) }
-                    .swipeActions(edge: .leading) { if tune.plays { Button { Put.next([tune], from: .finger) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }.tint(Color(white: 0.32)) } }
+                TuneRow(tune: tune, among: songs).cascades(tune, in: shown, arrived, after: 1).pickable(tune, $picking).plainRow()
+                    .swipeActions(edge: .trailing) { if !picking.isOn { remover(tune) } }
+                    .swipeActions(edge: .leading) { if tune.plays, !picking.isOn { Button { Put.next([tune], from: .finger) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }.tint(Color(white: 0.32)) } }
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
@@ -336,29 +346,52 @@ struct SongList: View {
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if all.count > 1 { SortMenu(order: $order) }
-                    if !songs.isEmpty {
-                        Button { Put.last(songs) } label: { Label("Add all to queue", systemImage: "text.append") }
-                        Button { library.filing = .init(tunes: songs) } label: { Label("Add all to playlist…", systemImage: "music.note.list") }
-                        if songs.contains(where: { $0.source != "file" }) { Menu { KeepButtons(tunes: songs, folder: title) } label: { Label("Download all", systemImage: "arrow.down.circle") } }
-                    }
-                    if case .recent = kind { Button(role: .destructive) { store.forgetHistory() } label: { Label("Clear history", systemImage: "trash") } }
-                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+                if picking.isOn { Button("Done") { picking.stop() }.fontWeight(.semibold) } else {
+                    Menu { menu(songs, sorts: all.count > 1) } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+                }
             }
         }
+        .picksSongs($picking, among: songs, folder: title, remover: several)
         .task(id: library.version) { if case .files = kind { await scan() } }
+    }
+
+    @ViewBuilder private func menu(_ songs: [Tune], sorts: Bool) -> some View {
+        if !songs.isEmpty { Button { picking.start() } label: { Label("Select songs", systemImage: "checkmark.circle") } }
+        if sorts { SortMenu(order: $order) }
+        if !songs.isEmpty {
+            Button { Put.last(songs) } label: { Label("Add all to queue", systemImage: "text.append") }
+            Button { library.filing = .init(tunes: songs) } label: { Label("Add all to playlist…", systemImage: "music.note.list") }
+            if songs.contains(where: { $0.source != "file" }) { Menu { KeepButtons(tunes: songs, folder: title) } label: { Label("Download all", systemImage: "arrow.down.circle") } }
+        }
+        if case .recent = kind { Button(role: .destructive) { store.forgetHistory() } label: { Label("Clear history", systemImage: "trash") } }
     }
 
     @ViewBuilder private func remover(_ tune: Tune) -> some View {
         switch kind {
-        case .liked: Button(role: .destructive) { store.toggleLike(tune) } label: { Label("Unlike", systemImage: "heart.slash") }
-        case .saved: Button(role: .destructive) { store.toggleSaved(tune) } label: { Label("Remove", systemImage: "bookmark.slash") }
+        case .liked: Button(role: .destructive) { Player.shared.say("Unliked “\(tune.title)”", undo: store.unlike([tune.id])) } label: { Label("Unlike", systemImage: "heart.slash") }
+        case .saved: Button(role: .destructive) { Player.shared.say("Removed “\(tune.title)”", undo: store.unsave([tune.id])) } label: { Label("Remove", systemImage: "bookmark.slash") }
         case .downloads:
             Button(role: .destructive) {
                 do { try store.removeDownload(tune); library.version += 1 } catch { library.failure = error.localizedDescription }
             } label: { Label("Delete", systemImage: "trash") }
         default: EmptyView()
+        }
+    }
+
+    /// The same for the picked ones. Liked songs have the heart for that.
+    private var several: SongRemover? {
+        switch kind {
+        case .saved:
+            return SongRemover(symbol: "bookmark.slash") { gone in
+                let undo = store.unsave(Set(gone.map(\.id)))
+                Player.shared.say(gone.count == 1 ? "Removed “\(gone[0].title)”" : "Removed \(gone.count) stations", undo: undo)
+            }
+        case .downloads:
+            return SongRemover(title: "Delete", symbol: "trash", question: { $0 == 1 ? "Delete this download?" : "Delete \($0) downloads?" }) { gone in
+                do { for tune in gone { try store.removeDownload(tune) } } catch { library.failure = error.localizedDescription }
+                library.version += 1
+            }
+        default: return nil
         }
     }
 
@@ -394,63 +427,110 @@ struct PlaylistView: View {
     @State private var order = Order.own
     @State private var isGone = false
     @State private var arrived = Date()
+    @State private var picking = SongPicking()
+    @State private var parcel: Parcel?
+    @State private var choosing = false
+    @State private var photo: PhotosPickerItem?
 
     var body: some View {
         if let list = store.playlist(id) {
             let shown = order.sort(list.tunes)
-            List {
-                VStack(spacing: 16) {
-                    LivelyCover(side: 220, rest: nil) { PlaylistCover(tunes: list.tunes) }.measuresScrolling()
-                    VStack(spacing: 4) {
-                        Text(list.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
-                        Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    PlayButtons(tunes: shown)
-                    KeepOfflineToggle(key: id.uuidString, tunes: list.tunes)
-                }
-                .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 12).plainRow()
-                if list.tunes.isEmpty {
-                    VStack(spacing: 14) {
-                        Text("Nothing in it yet.").foregroundStyle(.secondary)
-                        Button("Find songs") { library.music.append(.search) }.buttonStyle(GlassButton())
-                    }
-                    .frame(maxWidth: .infinity).padding(24).plainRow()
-                }
-                ForEach(shown) { TuneRow(tune: $0, among: shown).cascades($0, in: shown, arrived, after: 1).plainRow().moveDisabled(order != .own) }
-                    .onDelete { places in let gone = Set(places.map { shown[$0].id }); store.change(id) { $0.tunes.removeAll { gone.contains($0.id) } } }
-                    .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
-                if !list.tunes.isEmpty, !editing.isEditing { FittingSongs(list: list).plainRow() }
-            }
-            .listStyle(.plain).scrollContentBackground(.hidden)
-            .environment(\.editMode, $editing)
-            .namedPage(list.name, $isGone, after: 250).background(PageGlow(tune: list.tunes.first { $0.art != nil }))
-            .navigationBarTitleDisplayMode(.inline).navigationTitle("")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if editing.isEditing { Button("Done") { editing = .inactive }.fontWeight(.semibold) } else {
-                        Menu {
-                            SortMenu(order: $order)
-                            Button { order = .own; editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
-                            Button { name = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
-                            Button { Player.shared.playWithDiscoveries(list.tunes) } label: { Label("Shuffle with new songs", systemImage: "sparkles") }
-                            Button { Put.next(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                            Button { Put.last(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
-                            Menu { KeepButtons(tunes: list.tunes, folder: list.name) } label: { Label("Download all", systemImage: "arrow.down.circle") }
-                            Divider()
-                            Button(role: .destructive) { deleting = true } label: { Label("Delete playlist", systemImage: "trash") }
-                        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
-                    }
-                }
-            }
-            .alert("Rename", isPresented: $renaming) {
-                TextField("Name", text: $name)
-                Button("Rename") { let clean = name.trimmingCharacters(in: .whitespaces); if !clean.isEmpty { store.change(id) { $0.name = clean } } }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog("Delete “\(list.name)”?", isPresented: $deleting, titleVisibility: .visible) {
-                Button("Delete playlist", role: .destructive) { dismiss(); store.deletePlaylist(id) }
-            } message: { Text("Downloaded songs stay on your iPhone.") }
+            page(list, shown)
+                .picksSongs($picking, among: shown, folder: list.name, remover: SongRemover(act: remove))
+                .sheet(item: $parcel) { SystemShare(items: $0.items).asSheet() }
+                .photosPicker(isPresented: $choosing, selection: $photo, matching: .images)
+                .onChange(of: photo) { picked in if let picked { photo = nil; use(picked) } }
         } else { Color.clear }
+    }
+
+    private func page(_ list: MusicStore.Playlist, _ shown: [Tune]) -> some View {
+        List {
+            VStack(spacing: 16) {
+                LivelyCover(side: 220, rest: nil) { PlaylistCover(tunes: list.tunes, picture: list.picture) }.measuresScrolling()
+                VStack(spacing: 4) {
+                    Text(list.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
+                    Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary)
+                }
+                PlayButtons(tunes: shown)
+                KeepOfflineToggle(key: id.uuidString, tunes: list.tunes)
+            }
+            .buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 12).plainRow()
+            if list.tunes.isEmpty {
+                VStack(spacing: 14) {
+                    Text("Nothing in it yet.").foregroundStyle(.secondary)
+                    Button("Find songs") { library.music.append(.search) }.buttonStyle(GlassButton())
+                }
+                .frame(maxWidth: .infinity).padding(24).plainRow()
+            }
+            ForEach(shown) { tune in
+                TuneRow(tune: tune, among: shown).cascades(tune, in: shown, arrived, after: 1).pickable(tune, $picking).plainRow()
+                    .moveDisabled(order != .own || picking.isOn).deleteDisabled(picking.isOn)
+            }
+                .onDelete { places in remove(places.map { shown[$0] }) }
+                .onMove { from, to in store.change(id) { $0.tunes.move(fromOffsets: from, toOffset: to) } }
+            if !list.tunes.isEmpty, !editing.isEditing, !picking.isOn { FittingSongs(list: list).plainRow() }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .environment(\.editMode, $editing)
+        .namedPage(list.name, $isGone, after: 250).background(PageGlow(tune: list.picture.map(PlaylistCover.tune) ?? list.tunes.first { $0.art != nil }))
+        .navigationBarTitleDisplayMode(.inline).navigationTitle("")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if editing.isEditing || picking.isOn { Button("Done") { editing = .inactive; picking.stop() }.fontWeight(.semibold) } else {
+                    Menu { menu(list) } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+                }
+            }
+        }
+        .alert("Rename", isPresented: $renaming) {
+            TextField("Name", text: $name)
+            Button("Rename") { let clean = name.trimmingCharacters(in: .whitespaces); if !clean.isEmpty { store.change(id) { $0.name = clean } } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete “\(list.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete playlist", role: .destructive) { dismiss(); Player.shared.say("Deleted “\(list.name)”", undo: store.deletePlaylist(id)) }
+        } message: { Text("Downloaded songs stay on your iPhone.") }
+    }
+
+    @ViewBuilder private func menu(_ list: MusicStore.Playlist) -> some View {
+        Button { picking.start() } label: { Label("Select songs", systemImage: "checkmark.circle") }.disabled(list.tunes.isEmpty)
+        SortMenu(order: $order)
+        Button { order = .own; editing = .active } label: { Label("Reorder or remove", systemImage: "arrow.up.arrow.down") }
+        Button { name = list.name; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+        if list.picture == nil { Button { choosing = true } label: { Label("Choose a cover…", systemImage: "photo") } } else {
+            Menu {
+                Button { choosing = true } label: { Label("Choose another…", systemImage: "photo") }
+                Button(role: .destructive) { store.setPicture(nil, of: id) } label: { Label("Use the songs’ covers", systemImage: "square.grid.2x2") }
+            } label: { Label("Cover", systemImage: "photo") }
+        }
+        Group {
+            Button { Player.shared.playWithDiscoveries(list.tunes) } label: { Label("Shuffle with new songs", systemImage: "sparkles") }
+            Button { Put.next(list.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button { Put.last(list.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+            Menu { KeepButtons(tunes: list.tunes, folder: list.name) } label: { Label("Download all", systemImage: "arrow.down.circle") }
+            Menu {
+                Button { share(list, .json) } label: { Label("For Transformer", systemImage: "doc"); Text("A JSON file that brings back every song") }
+                Button { share(list, .m3u8) } label: { Label("For other players", systemImage: "doc.text"); Text("An M3U8 file with names and links") }
+                Button { parcel = Parcel(items: [ListWriter.text(list.tunes)]) } label: { Label("As text", systemImage: "text.alignleft") }
+            } label: { Label("Share playlist", systemImage: "square.and.arrow.up") }.disabled(list.tunes.isEmpty)
+        }
+        Divider()
+        Button(role: .destructive) { deleting = true } label: { Label("Delete playlist", systemImage: "trash") }
+    }
+
+    private func remove(_ gone: [Tune]) {
+        guard !gone.isEmpty else { return }
+        Player.shared.say(gone.count == 1 ? "Removed “\(gone[0].title)”" : "Removed \(gone.count) songs", undo: store.remove(Set(gone.map(\.id)), from: id))
+    }
+
+    private func share(_ list: MusicStore.Playlist, _ kind: ListWriter.Kind) {
+        do { parcel = Parcel(items: [try ListWriter.file(list.name, list.tunes, as: kind)]) } catch { library.failure = error.localizedDescription }
+    }
+
+    private func use(_ photo: PhotosPickerItem) {
+        Task {
+            guard let data = try? await photo.loadTransferable(type: Data.self), let small = await Pictures.square(data) else { return Player.shared.say("This picture couldn't be read.") }
+            store.setPicture(small, of: id)
+        }
     }
 }
 
@@ -550,6 +630,7 @@ struct MusicPageView: View {
     @State private var reading = false
     @State private var isGone = false
     @State private var arrived: Date?
+    @State private var picking = SongPicking()
     @Environment(\.heroHeight) private var heroHeight
 
     private var isArtist: Bool { art?.kind == "artist" }
@@ -573,7 +654,7 @@ struct MusicPageView: View {
                 if let page {
                     ForEach(Array(page.shelves.enumerated()), id: \.offset) { n, shelf in
                         if shelf.title.isEmpty, shelf.items.contains(where: \.plays) {
-                            LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: shelf.items, numbered: art?.kind == "album").cascades($0, in: shelf.items, arrived) } }.padding(.horizontal, 20)
+                            LazyVStack(spacing: 2) { ForEach(shelf.items) { TuneRow(tune: $0, among: shelf.items, numbered: art?.kind == "album").cascades($0, in: shelf.items, arrived).pickable($0, $picking) } }.padding(.horizontal, 20)
                         } else if shelf.title.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(shelf.items) { TuneCard(tune: $0).cascades($0, in: shelf.items, arrived) } }.padding(.horizontal, 20)
                         } else { ShelfView(shelf: shelf, stacked: isArtist && n == 0, after: min(9, n * 4)).environment(\.arrived, arrived) }
@@ -587,19 +668,25 @@ struct MusicPageView: View {
         .toolbar {
             if let page {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if let art, !isBare, art.kind != "song" {
-                        Button { store.toggleSaved(saved) } label: { Image(systemName: store.keeps(art) ? "bookmark.fill" : "bookmark") }.accessibilityLabel(store.keeps(art) ? "Remove from library" : "Save to library")
+                    if picking.isOn { Button("Done") { picking.stop() }.fontWeight(.semibold) } else {
+                        if let art, !isBare, art.kind != "song" {
+                            Button { store.toggleSaved(saved) } label: { Image(systemName: store.keeps(art) ? "bookmark.fill" : "bookmark") }.accessibilityLabel(store.keeps(art) ? "Remove from library" : "Save to library")
+                        }
+                        if !page.songs.isEmpty { menu(page) }
                     }
-                    if !page.songs.isEmpty { menu(page) }
                 }
             }
         }
+        .picksSongs($picking, among: rows, folder: folder)
         .task(id: attempt) {
             guard page == nil else { return }
             problem = nil
             do { let new = try await load(); withAnimation(Motion.fade) { arrived = Date(); page = new } } catch { if !Task.isCancelled { problem = error.problem } }
         }
     }
+
+    /// The songs that stand below each other. Those in columns can't be picked.
+    private var rows: [Tune] { page?.shelves.filter { $0.title.isEmpty }.flatMap(\.items).filter(\.plays) ?? [] }
 
     /// What's remembered when this page is saved: with its real name and cover.
     private var saved: Tune {
@@ -636,6 +723,7 @@ struct MusicPageView: View {
 
     private func menu(_ page: MusicPage) -> some View {
         Menu {
+            if !rows.isEmpty { Button { picking.start() } label: { Label("Select songs", systemImage: "checkmark.circle") } }
             Button { Put.next(page.songs) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
             Button { Put.last(page.songs) } label: { Label("Add to queue", systemImage: "text.append") }
             Button { library.filing = .init(tunes: page.songs) } label: { Label("Add to playlist…", systemImage: "music.note.list") }
@@ -824,7 +912,7 @@ struct FilingView: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 14) {
-                            PlaylistCover(tunes: list.tunes).frame(width: 46, height: 46)
+                            PlaylistCover(tunes: list.tunes, picture: list.picture).frame(width: 46, height: 46)
                             VStack(alignment: .leading, spacing: 2) { Text(list.name); Text(summary(list.tunes)).font(.footnote).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                             if tunes.count == 1, list.tunes.contains(where: { $0.id == tunes[0].id }) { Image(systemName: "checkmark").foregroundStyle(.secondary) }

@@ -338,6 +338,8 @@ struct StretchBar: View {
     var wave: (() -> [Float]?)?
     /// While the finger moves.
     var moved: ((Double) -> Void)?
+    /// A part that's marked, as parts of the whole.
+    var marks: ClosedRange<Double>?
     let ended: (Double) -> Void
     @State private var start: Double?
     @State private var pull: CGFloat = 0
@@ -366,6 +368,7 @@ struct StretchBar: View {
                 }
             }
             .scaleEffect(x: 1 + abs(pull) / width + (down ? 0.018 : 0), y: 1 - abs(pull) / 130, anchor: pull == 0 ? .center : pull > 0 ? .leading : .trailing)
+            .overlay(alignment: .leading) { if let marks { PartMarks(part: marks, width: width) } }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -415,6 +418,28 @@ struct StretchBar: View {
         withAnimation(.spring(response: 0.34, dampingFraction: 0.9)) { grown = 0 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if start == nil { bars = [] } }
     }
+}
+
+/// Two posts, and light between them.
+private struct PartMarks: View {
+    let part: ClosedRange<Double>
+    let width: CGFloat
+
+    var body: some View {
+        let from: CGFloat = CGFloat(part.lowerBound) * width, to: CGFloat = CGFloat(part.upperBound) * width
+        ZStack(alignment: .leading) {
+            if to > from {
+                Rectangle().fill(.white.opacity(0.34)).frame(width: to - from, height: 12).offset(x: from)
+                post.offset(x: to - 1.5)
+            }
+            post.offset(x: from - 1.5)
+        }
+        .frame(width: width, alignment: .leading)
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .transition(.opacity)
+    }
+
+    private var post: some View { Capsule().fill(.white).frame(width: 3, height: 18).shadow(color: .black.opacity(0.5), radius: 2) }
 }
 
 /// A song as it looks when one sees its sound. It grows out of a line, first where the finger is.

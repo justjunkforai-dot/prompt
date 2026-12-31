@@ -47,7 +47,7 @@ struct RootView: View {
     @State private var password = ""
     @State private var isTyping = false
     /// Alerts can't open on top of a sheet, so they wait for it to close.
-    private var sheetOpen: Bool { !sheets.open.isEmpty || library.converting != nil || library.moving != nil || library.linking != nil || library.filing != nil }
+    private var sheetOpen: Bool { !sheets.open.isEmpty || library.converting != nil || library.moving != nil || library.linking != nil || library.filing != nil || library.details != nil }
 
     var body: some View {
         ZStack {
@@ -90,7 +90,7 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $library.tab) {
-            WithBars { MusicView() } bars: { bars }
+            WithBars { MusicView() } bars: { if !library.isSelecting { bars } }
                 .tabItem { Label("Music", systemImage: "music.note") }.tag(Library.Tab.music)
             WithBars {
                 NavigationStack(path: $library.path) {
