@@ -10,6 +10,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -19,8 +20,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Beside
 import com.transformer.anyformat.core.Downloader
@@ -236,6 +239,26 @@ class MusicToolsTest : ScreenTest() {
 
     @Config(qualifiers = "w915dp-h412dp-land-420dpi")
     @Test fun detailsLyingDown() { show(MusicRoute.Liked); rule.runOnUiThread { Library.details = MusicSamples.song(5) }; settle(); picture("music/details-land") }
+
+    // MARK: Repeating a part
+
+    /** From the menu to the marks on the bar. How it sounds is up to PlayingTest. */
+    @Test fun repeatingAPart() {
+        show()
+        val song = MusicSamples.song(3)
+        rule.runOnUiThread { player("queue", listOf(Player.Entry(tune = song))); player("format", "Opus 134 kbps"); Player.clock.length = 200.0; Player.clock.time = 60.0; CardState.side = CardState.Side.cover; Player.isOpen = true }; settle()
+        fun menu() { rule.onNodeWithTag("now-more").performClick(); settle(20); rule.onNodeWithText("Repeat a part").performScrollTo().performClick(); settle(20) }
+        menu(); picture("music/part-menu"); tap("Begin here"); settle()
+        assertEquals(Player.Loop(60.0), Player.loop)
+        picture("music/part-begins")
+        rule.runOnUiThread { Player.clock.time = 95.0 }
+        rule.onNodeWithTag("loop").assertHeightIsAtLeast(44.dp).performClick(); settle()
+        assertEquals(Player.Loop(60.0, 95.0), Player.loop)
+        rule.runOnUiThread { Player.clock.time = 71.0 }; settle(20); picture("music/part")
+        rule.onNodeWithContentDescription("Stop repeating the part").performClick(); settle(20)
+        assertNull(Player.loop)
+        menu(); rule.onNodeWithText("End here").assertDoesNotExist()
+    }
 
     // MARK: The queue
 

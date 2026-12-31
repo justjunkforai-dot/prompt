@@ -326,8 +326,8 @@ private val nowhere = Any()
 // MARK: Bars to drag
 
 /** A line that gets thicker under the finger, and stretches like rubber past its ends. When the shape of the song is known ([wave]), the line grows into it, first where the finger is.
- *  [value] is read while drawing, so a bar that moves by itself costs nothing. [held] is where the finger has it, null when there's none. */
-@Composable fun StretchBar(value: () -> Float, held: Float?, hold: (Float?) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, wave: () -> FloatArray? = { null }, moved: (Float) -> Unit = {}, ended: (Float) -> Unit) {
+ *  [value] is read while drawing, so a bar that moves by itself costs nothing. [held] is where the finger has it, null when there's none. [marks] is a part that's marked. */
+@Composable fun StretchBar(value: () -> Float, held: Float?, hold: (Float?) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, wave: () -> FloatArray? = { null }, marks: ClosedFloatingPointRange<Float>? = null, moved: (Float) -> Unit = {}, ended: (Float) -> Unit) {
     val down = held != null
     val touch by animateFloatAsState(if (down) 1f else 0f, Springs.of(0.36f, 0.6f, 0.001f), label = "bar")
     val pull = remember { Animatable(0f, 0.2f) }
@@ -345,6 +345,10 @@ private val nowhere = Any()
             bars = null
         }
     }
+    val last = remember { arrayOf(0f..0f) }
+    if (marks != null) last[0] = marks
+    val part = last[0]
+    val shine by animateFloatAsState(if (marks != null) 1f else 0f, fade(), label = "marks")
     LaunchedEffect(over, down) { if (down) pull.snapTo(over) else pull.animateTo(0f, Springs.of(0.36f, 0.6f, 0.2f)) }
     val now by rememberUpdatedState(value); val shape by rememberUpdatedState(wave); val tell by rememberUpdatedState(hold); val go by rememberUpdatedState(moved); val stop by rememberUpdatedState(ended)
     Spacer(modifier.fillMaxWidth().height(28.dp)
@@ -381,6 +385,7 @@ private val nowhere = Any()
                 } finally { over = 0f; tell(null); if (!isDone) grip = at }
             }
         })
+        .drawWithContent { drawContent(); if (shine > 0f) marks(part, shine) }
         .graphicsLayer {
             val far = pull.value
             scaleX = 1 + abs(far) * density / size.width.coerceAtLeast(1f) + 0.018f * touch
@@ -402,6 +407,15 @@ private val nowhere = Any()
         })
 }
 private inline fun DrawScope.clipped(right: Float, block: DrawScope.() -> Unit) { drawContext.canvas.save(); drawContext.canvas.clipRect(0f, -size.height * 2, right, size.height * 3); block(); drawContext.canvas.restore() }
+
+/** Two posts, and light between them. */
+private fun DrawScope.marks(part: ClosedFloatingPointRange<Float>, shine: Float) {
+    val from = part.start * size.width; val to = part.endInclusive * size.width
+    fun bar(x: Float, wide: Float, high: Float, color: Color, light: Float) = drawRoundRect(color, Offset(x - wide / 2 * density, center.y - high / 2 * density), Size(wide * density, high * density), CornerRadius(wide / 2 * density), alpha = light * shine)
+    fun post(x: Float) { bar(x, 6f, 21f, Color.Black, 0.22f); bar(x, 3f, 18f, Color.White, 1f) }
+    if (to > from) { drawRect(Color.White, Offset(from, center.y - 6 * density), Size(to - from, 12 * density), 0.34f * shine); post(to) }
+    post(from)
+}
 
 /** How thick the line is, and how far the loudest part goes above and below it. */
 private const val LINE = 6.5f
