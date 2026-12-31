@@ -16,9 +16,9 @@ import kotlin.math.sin
 
 /** Fills the app with songs and files that don't exist, for the walk through the app (see :walk). The app that gets installed doesn't have this. */
 object SampleStart {
-    /** What was asked for with `setprop debug.transformer.start "samples offline"`. */
+    /** What was asked for with `setprop debug.transformer.start samples,offline`. */
     val wishes: Set<String> by lazy {
-        if (!BuildConfig.SAMPLES) emptySet() else runCatching { ProcessBuilder("getprop", "debug.transformer.start").start().inputStream.bufferedReader().readText().trim().split(" ").filterTo(HashSet()) { it.isNotEmpty() } }.getOrDefault(emptySet())
+        if (!BuildConfig.SAMPLES) emptySet() else runCatching { ProcessBuilder("getprop", "debug.transformer.start").start().inputStream.bufferedReader().readText().trim().split(",").filterTo(HashSet()) { it.isNotEmpty() } }.getOrDefault(emptySet())
     }
 
     fun prepare() {

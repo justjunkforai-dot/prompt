@@ -94,7 +94,6 @@ class FilesWalk : Walk() {
     /** From other apps: shared, opened, and what the system's Files app sees. */
     @Test fun filesFromOutside() {
         start("samples")
-        shell("sh -c 'echo hello > /sdcard/Download/letter.txt'")
         link("transformer:https://example.com/film.mp4")
         find(tag("link"))
         sleep(1500)
