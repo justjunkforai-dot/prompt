@@ -125,6 +125,7 @@ p{margin:.5em 0;white-space:pre-wrap}blockquote{border-left:3px solid #c9c9d2;ma
             if (block is Block.Item) {
                 val tag = if (block.ordered) "ol" else "ul"
                 closeLists(block.level + 1)
+                if (open.size == block.level + 1 && open.last() != tag) closeLists(block.level)
                 if (open.size == block.level + 1) out.append("</li>")
                 while (open.size < block.level + 1) { out.append("<$tag>").append(if (open.size < block.level) "<li>" else ""); open += tag }
                 out.append("<li>${inline(block.runs)}")
@@ -164,12 +165,20 @@ p{margin:.5em 0;white-space:pre-wrap}blockquote{border-left:3px solid #c9c9d2;ma
             if (r.link != null) "{\\field{\\*\\fldinst{HYPERLINK \"${escape(r.link)}\"}}{\\fldrslt$body}}" else body
         }
         val numbers = numbers(doc.blocks)
-        out.write("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Helvetica;}{\\f1\\fmodern\\fcharset0 Courier New;}}{\\stylesheet{\\s0 Normal;}${(1..6).joinToString("") { "{\\s$it heading $it;}" }}}\\f0\\fs24\n")
+        // Every numbered list needs one of its own, or it would go on counting where the last one stopped. 1 has bullets.
+        val lists = java.util.IdentityHashMap<Block, Int>()
+        val current = IntArray(16)
+        var last = 1
+        for (block in doc.blocks) if (block is Block.Item) { val level = block.level.coerceIn(0, 15); if (block.ordered && numbers[block] == 1) current[level] = ++last; lists[block] = if (block.ordered) current[level] else 1 }
+        fun list(id: Int, kind: Int, mark: (Int) -> String) = "{\\list\\listtemplateid$id" + (0..8).joinToString("") { "{\\listlevel\\levelnfc$kind\\leveljc0\\levelstartat1\\levelfollow0${mark(it)}\\fi-240\\li${(it + 1) * 360}}" } + "\\listid$id}"
+        val tables = if (lists.isEmpty()) "" else "{\\*\\listtable" + list(1, 23) { "{\\leveltext\\'01\\u8226 ?;}{\\levelnumbers;}" } + list(2, 0) { "{\\leveltext\\'02\\'0$it.;}{\\levelnumbers\\'01;}" } + "}{\\*\\listoverridetable" +
+            (1..last).joinToString("") { "{\\listoverride\\listid${minOf(it, 2)}" + (if (it == 1) "\\listoverridecount0" else "\\listoverridecount9" + "{\\lfolevel\\listoverridestartat\\levelstartat1}".repeat(9)) + "\\ls$it}" } + "}"
+        out.write("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Helvetica;}{\\f1\\fmodern\\fcharset0 Courier New;}}{\\stylesheet{\\s0 Normal;}${(1..6).joinToString("") { "{\\s$it heading $it;}" }}}$tables\\f0\\fs24\n")
         for (block in doc.blocks) when (block) {
             is Block.Heading -> out.write("{\\pard\\s${block.level}\\sb240\\sa120\\b\\fs${intArrayOf(44, 36, 32, 30, 30, 30)[block.level - 1]} ${inline(block.runs)}\\par}\n")
             is Block.Paragraph -> out.write("{\\pard\\sa120 ${inline(block.runs)}\\par}\n")
             is Block.Quote -> out.write("{\\pard\\li480\\sa120 ${inline(block.runs)}\\par}\n")
-            is Block.Item -> out.write("{\\pard\\li${(block.level + 1) * 360}\\fi-240\\ilvl${block.level} {\\listtext ${if (block.ordered) "${numbers[block]}." else "\\u8226?"}\\tab}${inline(block.runs)}\\par}\n")
+            is Block.Item -> out.write("{\\pard\\li${(block.level + 1) * 360}\\fi-240\\ls${lists[block]}\\ilvl${minOf(8, block.level)} {\\listtext ${if (block.ordered) "${numbers[block]}." else "\\u8226?"}\\tab}${inline(block.runs)}\\par}\n")
             is Block.Code -> out.write("{\\pard\\sa120\\f1\\fs20 ${escape(block.text)}\\par}\n")
             is Block.Table -> {
                 val columns = maxOf(1, block.rows.width)
@@ -394,6 +403,7 @@ p{margin:.5em 0;white-space:pre-wrap}blockquote{border-left:3px solid #c9c9d2;ma
             if (r.strike) s = "<strikethrough>$s</strikethrough>"
             if (r.bold) s = "<strong>$s</strong>"
             if (r.italic) s = "<emphasis>$s</emphasis>"
+            if (r.link != null) s = "<a l:href=\"${escapeXML(r.link)}\">$s</a>"
             s
         }
         val numbers = numbers(doc.blocks)

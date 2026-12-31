@@ -250,7 +250,9 @@ object Converter {
         var now = ""
         for (raw in lines) {
             val line = raw.trim()
-            if (line.isEmpty()) { if (now.isNotEmpty()) out += now; now = ""; continue }
+            // An empty line ends a paragraph, and so does a bullet on the next one.
+            if (now.isNotEmpty() && (line.isEmpty() || line[0] in "•◦▪‣")) { out += now; now = "" }
+            if (line.isEmpty()) continue
             now = if (now.isEmpty()) line else if (now.endsWith("-") || now.endsWith("\u00AD")) now.dropLast(1) + line else "$now $line"
             if (line.length < full) { out += now; now = "" }
         }

@@ -187,6 +187,8 @@ internal object Usd {
 /** Reads the text form: only as much of its grammar as describes things. */
 private class UsdText(val s: String) {
     private var i = 0
+    /** Whether what comes is a list of whole numbers. */
+    private var isWhole = false
     private fun fail(): Nothing = throw IndexOutOfBoundsException()
     private fun skip() { while (i < s.length) { val c = s[i]; if (c.isWhitespace() || c == ';' || c == ',') i++ else if (c == '#') { while (i < s.length && s[i] != '\n') i++ } else break } }
     private fun word(): String { skip(); val from = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] in "_:.!-+")) i++; if (i == from) fail(); return s.substring(from, i) }
@@ -231,6 +233,7 @@ private class UsdText(val s: String) {
         }
         while (w in setOf("custom", "uniform", "varying", "prepend", "append", "add", "delete", "reorder")) w = word()
         // The type, maybe with brackets, then the name.
+        isWhole = w.startsWith("int")
         if (next('[')) next(']')
         skip()
         val name = if (s[i] == '=' || s[i] == '{') w else word()
@@ -272,6 +275,7 @@ private class UsdText(val s: String) {
     /** Millions of numbers, so without anything around them. Brackets inside don't matter: it's known how many belong together. */
     private fun numbers(end: Char): Any? {
         val out = Models.Floats()
+        val whole = Models.Ints()
         var depth = 1
         while (depth > 0) {
             skip()
@@ -279,11 +283,11 @@ private class UsdText(val s: String) {
             when (s[i]) {
                 '(', '[' -> { depth++; i++ }
                 ')', ']' -> { depth--; i++ }
-                else -> { val from = i; while (i < s.length && s[i] !in ",()[] \n\r\t") i++; out.add(s.substring(from, i).toFloatOrNull() ?: Float.NaN) }
+                else -> { val from = i; while (i < s.length && s[i] !in ",()[] \n\r\t") i++; val n = s.substring(from, i); if (isWhole) whole.add(n.toIntOrNull() ?: 0) else out.add(n.toFloatOrNull() ?: Float.NaN) }
             }
         }
         if (s[i - 1] != end) fail()
-        return out.done()
+        return if (isWhole) whole.done() else out.done()
     }
 }
 
@@ -509,7 +513,7 @@ private object CrateWriter {
         /** Something with its attributes. Children come later, but their names are needed now. */
         private fun prim(parent: Int, name: String, type: String, children: List<String>, attributes: List<Attribute>): Int {
             val at = path(parent, name)
-            spec(at, 6, listOf("specifier" to inline(42, 0), "typeName" to token(type)) + (if (attributes.isNotEmpty()) listOf("properties" to tokens(attributes.map { it.name })) else emptyList()) + if (children.isNotEmpty()) listOf("primChildren" to tokens(children)) else emptyList())
+            spec(at, 6, listOf("specifier" to inline(42, 0), "typeName" to token(type)) + (if (attributes.any { it.name == "material:binding" }) listOf("apiSchemas" to placed(32, false) { out.add8(1 shl 5); out.add64(1L); out.add32(word("MaterialBindingAPI")) }) else emptyList()) + (if (attributes.isNotEmpty()) listOf("properties" to tokens(attributes.map { it.name })) else emptyList()) + if (children.isNotEmpty()) listOf("primChildren" to tokens(children)) else emptyList())
             for (a in attributes) spec(path(at, a.name, true), a.kind, a.facts)
             return at
         }

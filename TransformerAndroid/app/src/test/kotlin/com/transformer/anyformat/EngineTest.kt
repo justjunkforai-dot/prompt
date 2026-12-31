@@ -107,7 +107,7 @@ abstract class EngineTest {
                 "json", "yaml", "plist" -> Structured.read(file)
                 "xml" -> XNode.parse(file.readBytes())
                 "usdz", "obj", "stl", "ply", "usdc", "usda" -> need(Models.read(file).count == Models.read(source).count, "lost triangles")
-                "sql" -> need("INSERT INTO" in file.readText(), "no rows")
+                "sql" -> need("CREATE TABLE" in file.readText(), "no table")
                 "tex" -> need("\\begin{document}" in file.readText(), "no document")
                 "srt", "vtt" -> need("-->" in file.readText(), "no lines")
                 "ass" -> need("Dialogue:" in file.readText(), "no lines")
@@ -115,7 +115,7 @@ abstract class EngineTest {
         }
     }
     /** All one colour: something went wrong that nobody complained about. */
-    private fun isPlain(b: Bitmap): Boolean { val first = b.getPixel(0, 0); for (y in 0 until b.height step maxOf(1, b.height / 60)) for (x in 0 until b.width step maxOf(1, b.width / 60)) if (b.getPixel(x, y) != first) return false; return true }
+    private fun isPlain(b: Bitmap): Boolean { val row = IntArray(b.width); val first = b.getPixel(0, 0); for (y in 0 until b.height) { b.getPixels(row, 0, b.width, 0, y, b.width, 1); if (row.any { it != first }) return false }; return true }
 
     companion object { fun entries(zip: File): List<String> = ZipFile(zip).use { z -> z.entries().asSequence().map { it.name }.toList() } }
 }

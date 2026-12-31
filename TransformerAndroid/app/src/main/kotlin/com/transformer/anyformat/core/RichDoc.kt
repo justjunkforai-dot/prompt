@@ -368,7 +368,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
             val pictures = root.all("binary").associate { "#" + (it["id"] ?: "") to runCatching { Base64.getMimeDecoder().decode(it.text) }.getOrNull() }
             fun renamed(n: XNode, depth: Int): XNode {
                 val out = XNode(when (n.name) {
-                    "emphasis" -> "em"; "strikethrough" -> "s"; "empty-line" -> "br"; "title" -> "h${minOf(6, depth)}"; "subtitle" -> "h${minOf(6, depth + 1)}"; "cite", "epigraph" -> "blockquote"; "v" -> "p"; else -> n.name
+                    "emphasis" -> "em"; "strikethrough" -> "s"; "empty-line" -> "br"; "title" -> "h${depth.coerceIn(1, 6)}"; "subtitle" -> "h${minOf(6, depth + 1)}"; "cite", "epigraph" -> "blockquote"; "v" -> "p"; else -> n.name
                 })
                 out.attributes = n.attributes
                 out.value = n.value
@@ -376,7 +376,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                 out.children += if (n.name == "title") listOf(XNode.text(n.elements.joinToString(" ") { it.text }.trim())) else n.children.map { renamed(it, depth + if (n.name == "section") 1 else 0) }
                 return out
             }
-            val body = XNode("body").apply { children += root.all("body").map { renamed(it, 1) } }
+            val body = XNode("body").apply { children += root.all("body").map { renamed(it, 0) } }
             return html(body) { pictures[it] }.apply { title = root.find("book-title")?.text?.trim().orEmpty() }
         }
 
