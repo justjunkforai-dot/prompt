@@ -406,4 +406,32 @@ final class FileToolsTests: XCTestCase {
         XCTAssertFalse(freed.isEncrypted)
         XCTAssertEqual(words(freed, 1), "One page 1")
     }
+
+    // MARK: Paper
+
+    func testScannedPages() throws {
+        XCTAssertNotNil(ScanPages.name().range(of: "^Scan [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}\\.[0-9]{2}\\.pdf$", options: .regularExpression), ScanPages.name())
+        // Large, and lying on its side as cameras save them.
+        let folder = try Paths.temporary(), format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: format).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        }
+        let tall = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
+        XCTAssertEqual(tall.size, CGSize(width: 3000, height: 4000))
+        var pages: [URL] = []
+        for (n, picture) in [tall, wide].enumerated() {
+            let page = folder.appendingPathComponent("\(n).jpg")
+            try ScanPages.write(picture, to: page)
+            pages.append(page)
+        }
+        XCTAssertEqual(UIImage(contentsOfFile: pages[0].path)?.size, CGSize(width: 1950, height: 2600))
+        let made = folder.appendingPathComponent("scan.pdf")
+        try ScanPages.join(pages, to: made)
+        let document = try XCTUnwrap(PDFDocument(url: made)), first = try XCTUnwrap(document.page(at: 0)), second = try XCTUnwrap(document.page(at: 1))
+        XCTAssertEqual(document.pageCount, 2)
+        XCTAssertEqual(first.bounds(for: .mediaBox).height, 842, accuracy: 1)
+        XCTAssertEqual(second.bounds(for: .mediaBox).width, 842, accuracy: 1)
+    }
 }

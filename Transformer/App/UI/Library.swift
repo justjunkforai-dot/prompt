@@ -487,6 +487,26 @@ final class Library: ObservableObject {
 
     // MARK: Pages
 
+    /// Makes a PDF of what was just scanned.
+    func save(_ paper: Paper) {
+        let folder = currentFolder, name = ScanPages.name(), count = paper.count
+        enqueue("Saving \(name)", name: name) { progress in
+            let home = try Paths.temporary(), made = home.appendingPathComponent(name)
+            var pages: [URL] = []
+            for n in 0..<count {
+                try Task.checkCancellation()
+                let picture = await paper.picture(n), page = home.appendingPathComponent("\(n).jpg")
+                try autoreleasepool { try ScanPages.write(picture, to: page) }
+                pages.append(page)
+                progress(Double(n + 1) / Double(count) * 0.9)
+            }
+            try ScanPages.join(pages, to: made)
+            let kept = try Self.keep([made], name: name, in: folder)
+            try? FileManager.default.removeItem(at: home)
+            return Made(urls: kept)
+        }
+    }
+
     /// Writes a PDF with these pages. All of them, or only some for one of their own.
     func savePages(_ url: URL, _ source: PageSource, _ pages: [PageStack.Page], password: String?, over: Bool, name: String) {
         guard !pages.isEmpty else { return }

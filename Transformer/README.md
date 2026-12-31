@@ -42,6 +42,7 @@ Hold a file, or open it and tap •••, for everything that can be done with 
 - **Edit…** for pictures: cut out a part (freely, square, 4:3 or 16:9), rotate, mirror, straighten, make it smaller, and remove the place and the camera from the file. Saves a copy, or over the original, which then goes to *Recently deleted*.
 - **Pages…** for PDFs: drag pages to sort them, rotate or delete them, take some out into a PDF of their own, add other PDFs and pictures, and lock the PDF with a password or remove the one it has.
 - **Send to a computer** (••• in the Files tab). As long as this screen is open, a computer in the same Wi-Fi finds your files in its browser: it shows an address and a code. The page downloads files and whole folders, and takes files you drop on it. Private is never shown there, and ten wrong codes close it.
+- **Scan paper** (+ in the Files tab) with the camera. All pages become one PDF.
 
 ### Downloading from links
 

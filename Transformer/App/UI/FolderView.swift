@@ -264,6 +264,7 @@ struct FolderView: View {
                     Button { picking = true } label: { Label("From Files", systemImage: "folder") }
                     Button { pickingPhotos = true } label: { Label("From Photos", systemImage: "photo.on.rectangle") }
                     if !isPrivate { Button { library.linking = .init() } label: { Label("From a link", systemImage: "link") } }
+                    if ScanView.isPossible { Button { library.tool = .scan } label: { Label("Scan paper", systemImage: "doc.viewfinder") } }
                 } label: { Image(systemName: "plus") }.accessibilityLabel("Add files")
             }
         }
