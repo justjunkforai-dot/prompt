@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
@@ -21,6 +22,8 @@ import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Start
 import com.transformer.anyformat.pc.Desk
+import com.transformer.anyformat.pc.Keyboard
+import com.transformer.anyformat.pc.Mend
 import com.transformer.anyformat.pc.Shell
 import com.transformer.anyformat.pc.Walk
 import com.transformer.anyformat.ui.*
@@ -29,6 +32,7 @@ import java.awt.GraphicsEnvironment
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    Mend.listen()
     // Somebody opened a file, and the app is here already: it has got it.
     if (!Shell.first(args)) return
     // While the app is built it runs once, so that Java can write down what it loads. Then it starts faster.
@@ -37,28 +41,31 @@ fun main(args: Array<String>) {
     App.isTested = learns || walks != null
     if (walks != null) { if ("--real" in args) System.setProperty("transformer.real", "true") else if (System.getProperty("transformer.samples") == null) System.setProperty("transformer.samples", "samples") }
     System.setProperty("compose.interop.blending", "true")
-    java.awt.EventQueue.invokeAndWait { App.start(); Start.everything() }
+    java.awt.EventQueue.invokeAndWait { Thread.currentThread().run { if (contextClassLoader == null) contextClassLoader = App::class.java.classLoader }; Keyboard.begin(); App.start(); Start.everything() }
     val hides = "--hidden" in args
     application(exitProcessOnExit = false) {
         val place = remember { Place.kept() }
         val state = rememberWindowState(if (place.isBig) WindowPlacement.Maximized else WindowPlacement.Floating, position = place.at, size = place.size)
         val leave = { Place.keep(state.placement == WindowPlacement.Maximized); exitApplication() }
-        Window({ Desk.close() }, state, visible = !hides, title = "Transformer", onPreviewKeyEvent = Keys::press) {
+        // When something in it breaks, it's made anew.
+        key(Mend.turn) { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides Mend) { Window({ Desk.close() }, state, visible = !hides || Mend.turn > 0, title = "Transformer", onPreviewKeyEvent = Keys::press) {
+            remember { Mend.clear() }
             val own = window
             LaunchedEffect(Unit) {
                 own.background = java.awt.Color(11, 12, 14)
                 own.minimumSize = Dimension(720, 520)
                 Place.window = own
-                Desk.begin(own, leave)
+                Desk.begin(own, leave); Mend.begin()
                 if (!Shell.isThere) { Frame.window = own; Frame.close = { Desk.close() } }
+                if (Mend.turn > 0) return@LaunchedEffect
                 if (walks != null) Walk.start(own, walks) { code -> leave(); exitProcess(code) }
                 if (learns) Walk.learn(own) { leave(); exitProcess(0) }
             }
             // Windows does this by itself, see ShellWindow. Everywhere else the window has to ask.
             if (!Shell.isThere) LaunchedEffect(Desk.isFull) { state.placement = if (Desk.isFull) WindowPlacement.Fullscreen else if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else state.placement }
-            Dressed { Root() }
-        }
-        MiniPlayerWindow { content -> Dressed(content) }
+            Dressed { Root(); Mend.Trial() }
+        } } }
+        key(Mend.turn) { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides Mend) { MiniPlayerWindow { content -> Dressed(content) } } }
     }
     exitProcess(0)
 }
@@ -69,7 +76,7 @@ fun main(args: Array<String>) {
     val density = Density(screen.density * Keys.zoom, 0.94f)
     val size = LocalWindowInfo.current.containerSize
     val room = remember(size, density) { Configuration((size.width / density.density).toInt(), (size.height / density.density).toInt()) }
-    CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides room, content = content)
+    CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides room) { Keys.Typed(content) }
 }
 
 /** Where the window was the last time. */

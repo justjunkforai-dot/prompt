@@ -15,8 +15,20 @@ import com.transformer.anyformat.pc.Desk
 object Keys {
     /** Somebody goes from button to button with Tab or the arrows. Then one sees which one it is. */
     var isWalking by mutableStateOf(false)
-    /** How many fields are being typed into. */
-    var typing by mutableIntStateOf(0)
+    /** How many fields are being typed into. There the letters are letters, see [Typed]. */
+    var typing by mutableIntStateOf(0); private set
+    /** Every field in here says by itself when somebody types into it: it asks the system for letters then. */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @androidx.compose.runtime.Composable fun Typed(content: @androidx.compose.runtime.Composable () -> Unit) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.ui.platform.InterceptPlatformTextInput({ field, next ->
+            typing++; leaveField = { focus.clearFocus() }
+            try { next.startInputMethod(field) } finally { typing-- }
+        }, content)
+    }
+    private var leaveField = {}
+    /** The window is new, and whatever was typed into is gone. */
+    internal fun forget() { typing = 0; isWalking = false; documents = 0 }
     var showsAll by mutableStateOf(false)
 
     class Line(val keys: String, val does: String)
@@ -39,6 +51,8 @@ object Keys {
     fun press(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val key = event.key
+        // AltGr writes a letter on many keyboards, and Windows calls it Ctrl and Alt.
+        if (typing > 0 && event.isCtrlPressed && event.isAltPressed) return false
         if (key == Key.Tab) { isWalking = true; return false }
         val ctrl = event.isCtrlPressed; val alt = event.isAltPressed; val shift = event.isShiftPressed
         when {
@@ -48,7 +62,8 @@ object Keys {
         }
         val isBusy = Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Library.tool != null
         if (key == Key.Escape && !isBusy) {
-            if (typing > 0) return false
+            // First out of the field, then back.
+            if (typing > 0) { leaveField(); return true }
             if (SongDrag.tune != null) SongDrag.end(false) else if (Player.isOpen) { if (Desk.isFull) Desk.isFull = false; Player.isOpen = false } else if (Desk.isFull) Desk.isFull = false else if (!Back.go()) return false
             return true
         }

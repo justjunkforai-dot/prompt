@@ -41,6 +41,8 @@ internal object ShellFeed {
 
     fun begin(window: java.awt.Frame, leave: () -> Unit) {
         this.window = window; this.leave = leave
+        // After a mistake there's a new window, and nobody has to follow the old one any more.
+        following.forEach { it.cancel() }; following.clear()
         // First of all: nobody should see two title bars, not even for a moment.
         val shell = ShellWindow.of(window).apply { bar.tell() }
         if (window.iconImages.isEmpty()) picture?.let { all -> window.iconImages = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map { ShellIcons.fit(all, it) } }
@@ -61,7 +63,8 @@ internal object ShellFeed {
         if (Shell.isPreparing) { shell.vanish(); if (!window.isVisible) window.isVisible = true } else if (!window.isVisible) wait()
         tell()
     }
-    private fun <T> follow(read: () -> T, tell: (T) -> Unit) { App.scope.launch { snapshotFlow(read).collect { tell(it) } } }
+    private val following = ArrayList<Job>()
+    private fun <T> follow(read: () -> T, tell: (T) -> Unit) { following += App.scope.launch { snapshotFlow(read).collect { tell(it) } } }
     /** The app's own icon. It lies next to the app, and in the project while the app is being made. */
     val icon: File? by lazy { listOfNotNull(System.getProperty("compose.application.resources.dir")?.let { File(it, "icon.png") }, File("packaging/icon.png")).firstOrNull { it.isFile }?.absoluteFile }
     private val picture: BufferedImage? by lazy { icon?.let { runCatching { ImageIO.read(it) }.getOrNull() } }
@@ -224,10 +227,12 @@ internal object ShellFeed {
 
     // MARK: The mouse
 
-    private fun listenToMouse(window: java.awt.Frame) = Toolkit.getDefaultToolkit().addAWTEventListener({ e ->
+    private var ear: java.awt.event.AWTEventListener? = null
+    private fun listenToMouse(window: java.awt.Frame) = Toolkit.getDefaultToolkit().run { ear?.let(::removeAWTEventListener); addAWTEventListener(mouseOf(window).also { ear = it }, AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK) }
+    private fun mouseOf(window: java.awt.Frame) = java.awt.event.AWTEventListener { e ->
         if (e is MouseEvent && (e.id == MouseEvent.MOUSE_MOVED || e.id == MouseEvent.MOUSE_DRAGGED || e.id == MouseEvent.MOUSE_EXITED) && e.component != null && (e.component === window || SwingUtilities.getWindowAncestor(e.component) === window)) {
             val at = if (e.component === window) e.point else SwingUtilities.convertPoint(e.component, e.point, window)
             Mouse.place = if (e.id == MouseEvent.MOUSE_EXITED || window.width <= 0 || window.height <= 0) 0f to 0f else (at.x * 2f / window.width - 1).coerceIn(-1f, 1f) to (at.y * 2f / window.height - 1).coerceIn(-1f, 1f)
         }
-    }, AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK)
+    }
 }

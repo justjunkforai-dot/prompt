@@ -25,7 +25,11 @@ internal object ShellNative {
     /** Calls [ear] on the thread for windows for everything that happens from now on. */
     fun listen(ear: (Event) -> Unit) { ears += ear }
     /** Windows calls this, on threads of its own. */
-    @JvmStatic fun event(kind: Int, text: ByteArray, a: Long, b: Long) { val e = Event(kind, String(text), a, b); SwingUtilities.invokeLater { for (ear in ears) runCatching { ear(e) }.onFailure { it.printStackTrace() } } }
+    @JvmStatic fun event(kind: Int, text: ByteArray, a: Long, b: Long) {
+        // A thread of Windows doesn't know where the app's own files are. If it was the first to speak, Java's thread for windows would learn from it, and then the app's letters weren't found.
+        Thread.currentThread().run { if (contextClassLoader == null) contextClassLoader = ShellNative::class.java.classLoader }
+        val e = Event(kind, String(text), a, b); SwingUtilities.invokeLater { for (ear in ears) runCatching { ear(e) }.onFailure { it.printStackTrace() } }
+    }
 
     external fun first(arguments: Array<ByteArray>, alone: Boolean): Boolean
     external fun processOfListener(): Int

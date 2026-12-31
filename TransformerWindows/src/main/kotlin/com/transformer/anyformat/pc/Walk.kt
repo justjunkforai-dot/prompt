@@ -109,7 +109,9 @@ internal object Walk {
         part("front") { find("front"); delay(1800); rest(); shot("front"); point(Rect(700f, 600f, 710f, 610f)); repeat(7) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front below"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front further below") }
         part("album") { Library.music = listOf(MusicRoute.Page(MusicSamples.album(4))); delay(2200); shot("album") }
         part("artist") { Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); delay(2200); shot("artist") }
-        part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found") }
+        part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found")
+            val row = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minBy { it.top }
+            point(row, 0.3f); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); check("a click on a song leaves the field") { Player.tune != null && Keys.typing == 0 }; shot("a song from the search") }
         part("many") { click("side-liked-songs"); delay(1500); shot("many songs"); repeat(8) { robot.mouseWheel(3); delay(60) }; delay(700); shot("many songs below") }
         part("mix") { Library.music = listOf(MusicRoute.MixOf("daily1")); delay(1800); shot("mix") }
     }
@@ -123,7 +125,7 @@ internal object Walk {
         part("radio") { look("Radio stations", "jazz"); plays("radio") }
     }
     private suspend fun look(where: String, what: String) {
-        Player.pause(); click("side-search"); delay(900); click(where); click("music-field"); type(what); press(KeyEvent.VK_ENTER)
+        Player.pause(); Player.isOpen = false; delay(900); click("side-search"); delay(900); click(where); click("music-field"); press(KeyEvent.VK_CONTROL, KeyEvent.VK_A); type(what); press(KeyEvent.VK_ENTER)
         var first: Rect? = null
         for (n in 0 until 300) { first = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minByOrNull { it.top }; if (first != null) break; delay(100) }
         delay(3000); shot("real $where")
@@ -154,10 +156,13 @@ internal object Walk {
     }
 
     private suspend fun walk() {
-        // Nobody has touched anything yet. Without a click, not every desktop gives a new window the keyboard.
-        window.toFront(); window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300)
-        // The keyboard belongs to the app from the very first moment on.
-        part("first keys") { val who = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager(); notes += "the keyboard: ${who.focusOwner?.javaClass?.simpleName}, in front: ${window.isFocused}"; press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
+        val who = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        // The keyboard belongs to the app from the very first moment on, before anybody has clicked anywhere. Only a desktop without anything on it gives it to no window.
+        window.toFront(); delay(600); notes += "the keyboard: ${who.focusOwner?.javaClass?.simpleName}, in front: ${window.isFocused}"
+        if (!window.isFocused) { window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300) }
+        part("first keys") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
+        part("the frame") { window.requestFocus(); check("the bare frame hands the keyboard on") { who.focusOwner != null && who.focusOwner !is java.awt.Window }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
+        part("its letters") { check("the thread for windows knows the app's files") { Thread.currentThread().contextClassLoader != null } }
         if (com.transformer.anyformat.core.Wished.isReal) return real()
         if ("online" in com.transformer.anyformat.core.Wished.all) return online()
         val songs = LocalMusic.known.values.sortedBy { it.title }
@@ -175,11 +180,35 @@ internal object Walk {
         part("mini") { if (Player.tune == null) { Player.play(songs); check("it plays") { Player.isPlaying } }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_M); check("the mini player opens") { MiniWindow.isOpen }; delay(1200); shot("mini"); MiniWindow.isOpen = false; delay(300); window.toFront(); window.requestFocus() }
         part("back") { click("side-liked-songs"); click("playlist-Night drive"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); check("Alt and the arrow go back") { Library.music.lastOrNull() == MusicRoute.Liked }; click("side-home"); delay(700); shot("home again") }
         part("search") { click("side-search"); delay(800); shot("search") }
+        part("typing") {
+            Library.music = emptyList(); click("side-search"); click("music-field"); check("the field has the letters") { Keys.typing > 0 }
+            val before = MusicStore.all.liked.size; val volume = Loud.level; val shuffled = Player.isShuffled; val again = Player.repeats
+            type("lofi smooth rym q")
+            check("what's typed is in the field") { nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "lofi smooth rym q" } }
+            check("letters in a field are only letters") { MusicStore.all.liked.size == before && !Player.isOpen && SidePanel.kind == null && Loud.level == volume && Player.isShuffled == shuffled && Player.repeats == again }
+            shot("typed"); press(KeyEvent.VK_ESCAPE); check("Esc leaves the field") { Keys.typing == 0 && Library.music.lastOrNull() == MusicRoute.Search }
+            click("music-field"); check("back in the field") { Keys.typing > 0 }; click("side-liked-songs"); check("another page takes the keyboard along") { Keys.typing == 0 }
+            press(KeyEvent.VK_M); check("M is a key again") { Loud.level != volume || Loud.isSilent }; press(KeyEvent.VK_M)
+        }
         part("replay") { click("side-replay"); delay(1500); shot("replay") }
         part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }
         part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings")); repeat(40) { if (see("widgets") == null) { robot.mouseWheel(2); delay(80) } }; delay(500); click("widgets"); delay(800); shot("on this pc") }
         part("shortcuts") { press(KeyEvent.VK_F1); delay(700); shot("keys") }
         part("narrow") { val old = window.size; click("side-home"); window.setSize(860, 640); delay(1200); rest(); shot("small window"); window.size = old; delay(600) }
         CardState.side = CardState.Side.cover
+        part("mistakes") {
+            // A page that can't be drawn: once it took the whole app along. The first time only what lay over the page goes away, the second time the page too.
+            click("side-liked-songs"); if (Player.tune == null) click("tune-Harbour") else Player.resume(); check("it plays") { Player.isPlaying }
+            for (times in 1..2) {
+                val old = Mend.turn; Mend.trials = 1
+                check("there's a new window") { Mend.turn > old && Frame.window != null && Frame.window !== window }
+                delay(2500); (Frame.window as? ComposeWindow)?.let { window = it }
+                check("a mistake doesn't stop the music") { Player.isPlaying }
+                check("the page is ${if (times == 1) "still there" else "gone"}") { Library.music.isEmpty() == (times == 2) }
+            }
+            // And the new window hears everything.
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); press(KeyEvent.VK_ESCAPE)
+            shot("after a mistake"); click("side-home"); find("front"); shot("home after a mistake")
+        }
     }
 }
