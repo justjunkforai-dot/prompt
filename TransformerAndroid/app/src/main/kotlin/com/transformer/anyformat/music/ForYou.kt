@@ -143,6 +143,8 @@ object ForYou {
             blockedSongs = other.blockedSongs + taste.blockedSongs, blockedArtists = other.blockedArtists + taste.blockedArtists,
         )
     }
+    /** Nothing may tell any more that these were heard. */
+    fun forget(isIt: (Tune) -> Boolean) { if (taste.listens.any { isIt(it.tune) }) { thought = null; taste = taste.copy(listens = taste.listens.filterNot { isIt(it.tune) }) } }
     fun forget() { thought = null; taste = Taste(); page = Page(); savePage() }
 
     /** Takes what was just blocked off the page. */

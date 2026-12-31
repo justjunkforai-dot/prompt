@@ -2,6 +2,7 @@
     <external-path name="phone" path="."/>
     <external-files-path name="own" path="."/>
     <files-path name="inside" path="."/>
+    <files-path name="private" path="../no_backup/private/"/>
     <cache-path name="passing" path="."/>
     <root-path name="cards" path="/storage/"/>
 </paths>

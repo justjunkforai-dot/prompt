@@ -1,14 +1,18 @@
 package com.transformer.anyformat
 
+import android.os.Looper
+import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.FileFacts
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.SongFormat
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.ui.Folders
 import com.transformer.anyformat.ui.Library
+import com.transformer.anyformat.ui.Share
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -20,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -105,6 +110,57 @@ class FileToolsTest {
         assertEquals("Trash test 2/Paper Boats.m4a", MusicStore.file(tune)?.path)
         assertFalse(tune.id in MusicStore.removed)
         for (name in listOf("Trash test", "Trash test 2")) File(Paths.documents, name).let { MusicStore.deleted(it); MusicStore.wantAgain(listOf(tune)); it.deleteRecursively() }
+    }
+
+    // MARK: Private
+
+    private fun settle(what: String, until: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!until()) { if (System.currentTimeMillis() > end) throw AssertionError("waited too long: $what"); shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) } }
+
+    @Test fun privateFolder() {
+        val file = write("secret", File(Paths.documents, "Secret test.wav"))
+        file.setLastModified(1_600_000_000_000)
+        val tune = Tune.file(file)
+        MusicStore.like(listOf(tune))
+        Library.togglePin(file)
+        Library.move(listOf(file), Vault.home)
+        val hidden = File(Vault.home, "Secret test.wav")
+        settle("it's hidden") { Library.jobs.isEmpty() }
+        assertNull(Library.failure)
+        assertTrue(hidden.isFile)
+        assertEquals("it's as old as before", 1_600_000_000_000, hidden.lastModified())
+        assertFalse(file.exists())
+        assertTrue(Vault.holds(hidden))
+        assertFalse(Vault.holds(file))
+        assertNull("the Files app would see it", Paths.inside(Vault.home, Paths.documents))
+        assertFalse(MusicStore.all.liked.any { it.id == tune.id })
+        assertFalse(Library.isPinned(file))
+        assertNull("nothing points to it", Library.result)
+        assertEquals("Private", runBlocking { FileFacts.read(hidden) }.first { it.name == "Folder" }.value)
+        // It can still be sent by the user's own will.
+        assertEquals("content", Share.uri(File(App.context.noBackupFilesDir, "private/a.txt")).scheme)
+        // Leaving the app closes whatever shows it.
+        Vault.open()
+        Library.path = listOf(Vault.home, hidden)
+        Library.informing = hidden
+        Library.converting = listOf(hidden)
+        Library.leavePrivate()
+        assertFalse(Vault.isOpen)
+        assertTrue(Library.path.isEmpty())
+        assertNull(Library.informing)
+        assertNull(Library.converting)
+        // Choosing files leads out of the app, too, and back to the door.
+        Vault.open()
+        Library.path = listOf(Vault.home)
+        Vault.isExpectingFiles = true
+        Library.leavePrivate()
+        assertFalse(Vault.isOpen)
+        assertEquals(listOf(Vault.home), Library.path)
+        Library.path = emptyList()
+        Library.move(listOf(hidden), Paths.documents)
+        settle("it's back") { Library.jobs.isEmpty() }
+        assertEquals("secret", file.readText())
+        assertFalse(hidden.exists())
+        file.delete()
     }
 
     // MARK: Pins and facts

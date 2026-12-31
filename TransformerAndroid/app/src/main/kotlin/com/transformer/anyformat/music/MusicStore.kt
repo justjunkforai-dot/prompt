@@ -190,6 +190,19 @@ object MusicStore {
         all = all.copy(downloads = all.downloads + back)
         removed -= mine.keys
     }
+    /** A file or a folder went into the private folder. Nothing in here may tell any more that it was played. */
+    fun forget(file: File) {
+        val path = inside(file) ?: file.path
+        fun isIt(tune: Tune) = tune.source == "file" && (tune.key == path || tune.key.startsWith("$path/"))
+        val now = all
+        val known = (now.recent + now.liked + now.saved + now.playlists.flatMap { it.tunes }).filter(::isIt).mapTo(HashSet()) { it.id }
+        val ids = known + now.plays.keys.filter { it == Tune.file(file).id }
+        if (ids.isNotEmpty()) all = now.copy(recent = now.recent.filterNot(::isIt), liked = now.liked.filterNot(::isIt), saved = now.saved.filterNot(::isIt), plays = now.plays - ids, playlists = now.playlists.map { it.copy(tunes = it.tunes.filterNot(::isIt)) })
+        ForYou.forget(::isIt)
+        val ahead = Player.comingUp.indices.filterTo(HashSet()) { isIt(Player.comingUp[it].tune) }
+        if (ahead.isNotEmpty()) Player.remove(ahead)
+        if (Player.queue.any { isIt(it.tune) }) Player.close()
+    }
     /** The saved file, if the user hasn't moved or deleted it since. */
     fun file(tune: Tune): Download? = all.downloads[tune.id]?.takeIf { it.file.isFile }
     /** One for each file, also when a song goes by two names. The latest first. */

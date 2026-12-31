@@ -23,8 +23,10 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Samples
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.ui.Covers
 import com.transformer.anyformat.ui.Library
+import com.transformer.anyformat.ui.Owner
 import com.transformer.anyformat.ui.Root
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -50,6 +52,7 @@ abstract class FilesWalk : ScreenTest() {
         Library.path = emptyList(); Library.tab = Library.Tab.files; Library.isSelecting = false
         Library.linking = null; Library.converting = null; Library.moving = null; Library.result = null; Library.failure = null; Library.note = null
         Library.informing = null
+        Vault.close(); Vault.home.deleteRecursively(); Owner.stub = null
         Prefs.set("sort", "name"); Prefs.set("files-grid", null); Prefs.set("pinned-files", null)
         Covers.stub = { url -> picture(url.hashCode(), 400, 400) }
     }

@@ -58,6 +58,7 @@ import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.core.hash
 import java.io.File
 import java.util.Collections
@@ -104,6 +105,8 @@ object Thumbs {
     suspend fun bitmap(file: File, side: Int): Bitmap? { val item = FileItem.of(file); return if (has(item.kind)) kept(file, item.kind, "${item.picture}|$side", side) else null }
 
     private suspend fun kept(file: File, kind: FileKind, name: String, side: Int): Bitmap? {
+        // No trace on the disk of what's private.
+        if (Vault.holds(file)) return runCatching { quick(file, kind, side) }.getOrNull() ?: slow(file, kind, side)
         val place = File(home, hash("$name|$side"))
         if (place.isFile) BitmapFactory.decodeFile(place.path)?.let { return it }
         // Reading a frame with FFmpeg can wait for a long conversion: that must not hold up the quick ones.

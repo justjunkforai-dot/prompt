@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val asking = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers -> Permissions.answered(answers) }
     private val picking = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { Pick.picked(it) }
+    private val proving = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Owner.answered(it.resultCode) }
     private val photos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { Pick.picked(it) }
 
     override fun onCreate(state: Bundle?) {
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
         fast()
         Feel.use(window.decorView)
         Permissions.launch = { asking.launch(it) }
+        Owner.launch = { proving.launch(it) }
         Pick.openFiles = { picking.launch(it) }
         Pick.openPhotos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
         if (state == null) take(intent)
@@ -42,7 +44,7 @@ class MainActivity : ComponentActivity() {
             Root()
         }
     }
-    override fun onDestroy() { if (isFinishing) { Permissions.launch = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
+    override fun onDestroy() { if (isFinishing) { Permissions.launch = null; Owner.launch = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
     override fun onResume() { super.onResume(); Feel.use(window.decorView); Library.changed(); App.scope.launch { Comings.back() } }
     override fun onStop() { super.onStop(); Comings.gone() }
@@ -87,7 +89,7 @@ class MainActivity : ComponentActivity() {
 /** What happens whenever the app comes to the front or leaves it. */
 object Comings {
     suspend fun back() { Transfer.sync(); com.transformer.anyformat.music.Fresh.check() }
-    fun gone() { com.transformer.anyformat.music.Fresh.plan(); com.transformer.anyformat.music.MusicStore.save(); com.transformer.anyformat.music.ForYou.save(); com.transformer.anyformat.music.Player.save() }
+    fun gone() { Library.leavePrivate(); com.transformer.anyformat.music.Fresh.plan(); com.transformer.anyformat.music.MusicStore.save(); com.transformer.anyformat.music.ForYou.save(); com.transformer.anyformat.music.Player.save() }
 }
 
 /** Asks for permissions, in the moment they're needed. */

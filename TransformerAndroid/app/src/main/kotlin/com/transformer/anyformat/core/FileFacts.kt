@@ -82,8 +82,10 @@ object FileFacts {
 
     private fun folder(file: File): String {
         val parent = file.absoluteFile.parentFile ?: return "/"
-        val place = Paths.inside(parent, Paths.documents) ?: return parent.path
-        return if (place.isEmpty()) "Transformer" else "Transformer/$place"
+        val isPrivate = Vault.holds(file)
+        val place = Paths.inside(parent, if (isPrivate) Vault.home else Paths.documents) ?: return parent.path
+        val first = if (isPrivate) "Private" else "Transformer"
+        return if (place.isEmpty()) first else "$first/$place"
     }
 
     private suspend fun picture(file: File, add: (String, String?) -> Unit) {
