@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +74,7 @@ import kotlinx.coroutines.withContext
 
 /** What a card is made with. Everything is in points: a card is 360 of them wide and has three pixels for each. */
 class CardPaper {
-    private val measurer = TextMeasurer(createFontFamilyResolver(App.context), Density(SCALE, 1f), LayoutDirection.Ltr, 0)
+    private val measurer = TextMeasurer(createFontFamilyResolver(App.context), LocaleList.current, Density(SCALE, 1f), LayoutDirection.Ltr, 0)
 
     /** Words in at most so many [lines], made smaller down to [least] of their size when they don't fit. Those that fill the [width] stand on the side where their writing begins. */
     fun words(text: String, size: Float, weight: Int, width: Float, light: Float = 1f, lines: Int = 1, least: Float = 1f, fills: Boolean = false): TextLayoutResult {
