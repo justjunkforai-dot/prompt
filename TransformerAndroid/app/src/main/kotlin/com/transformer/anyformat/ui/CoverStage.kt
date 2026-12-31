@@ -79,7 +79,7 @@ internal class Sprung(var value: Float, var stiff: Float, var damp: Float) {
     fun jump() { value = aim; speed = 0f }
 }
 /** A change over some time, slow at both ends. */
-private class Slide(var value: Float) {
+internal class Slide(var value: Float) {
     private var from = value; private var to = value; private var part = 1f; private var long = 1f
     fun go(aim: Float, seconds: Float) { if (aim == to) return; from = value; to = aim; long = seconds; part = 0f }
     fun jump(aim: Float) { from = aim; to = aim; value = aim; part = 1f }
@@ -88,8 +88,8 @@ private class Slide(var value: Float) {
 
 /** The cover in the big player, as if it was a real thing: it tilts with the phone and under the finger, throws its light on what's behind it, melts into the next one, and turns into a record.
  *  It has one size for everything and is moved around by whoever shows it; [shown] is how wide it is on the screen right now, in dp. */
-@Composable internal fun CoverStage(tune: Tune, place: Int, isBig: Boolean, isRecord: Boolean, cuts: Boolean, shown: () -> Float, twice: (Offset, List<Color>) -> Unit, held: () -> Unit, modifier: Modifier = Modifier, size: Int = 1080) {
-    val stage = remember { Stage() }
+@Composable internal fun CoverStage(tune: Tune, place: Int, isBig: Boolean, isRecord: Boolean, cuts: Boolean, shown: () -> Float, twice: (Offset, List<Color>) -> Unit, held: () -> Unit, modifier: Modifier = Modifier, size: Int = 1080, /** Whoever brings one along draws the light around the cover too, see [StageGlow]. */ mine: Stage? = null) {
+    val stage = mine ?: remember { Stage() }
     val density = LocalDensity.current.density
     val view = LocalView.current
     val plays = Player.isPlaying
@@ -151,16 +151,7 @@ private class Slide(var value: Float) {
             if (isTap && stage.tapped(finger.position, side)) both(whole[0]?.takeIf { it.isAttached }?.localToWindow(finger.position) ?: finger.position, stage.tints)
         }
     }) {
-        // The light around it, one and a half times as wide.
-        Spacer(Modifier.fillMaxSize().drawBehind {
-            stage.moment
-            val light = stage.light.value
-            if (light <= 0.004f) return@drawBehind
-            val alive = isBig && plays && Beat.isLive && !Frames.still
-            if (alive) Frames.time
-            val beat = if (alive) Beat.strength(0) else 0f
-            stage.drawGlow(drawContext.canvas.nativeCanvas, this.size.width, light * if (alive) mix(0.5f, 1f, beat) else 0.62f, if (alive) mix(0.95f, 1.09f, beat) else 1f)
-        })
+        if (mine == null) StageGlow(stage, isBig)
         Spacer(Modifier.fillMaxSize().graphicsLayer {
             stage.moment
             val part = stage.flip.value.coerceIn(-0.2f, 1.2f)
@@ -176,6 +167,20 @@ private class Slide(var value: Float) {
     }
 }
 
+/** The light around the cover, one and a half times as wide. */
+@Composable internal fun StageGlow(stage: Stage, isBig: Boolean) {
+    val plays = Player.isPlaying
+    Spacer(Modifier.fillMaxSize().drawBehind {
+        stage.moment
+        val light = stage.light.value
+        if (light <= 0.004f) return@drawBehind
+        val alive = isBig && plays && Beat.isLive && !Frames.still
+        if (alive) Frames.time
+        val beat = if (alive) Beat.strength(0) else 0f
+        stage.drawGlow(drawContext.canvas.nativeCanvas, size.width, light * if (alive) mix(0.5f, 1f, beat) else 0.62f, if (alive) mix(0.95f, 1.09f, beat) else 1f)
+    })
+}
+
 /** Shadows, blurred once and then only moved around. */
 internal object Shadows {
     /** How much wider the picture is than what throws the shadow. */
@@ -185,7 +190,7 @@ internal object Shadows {
     val round by lazy { make(80f) }
 }
 
-private class Stage {
+internal class Stage {
     var density = 1f
     /** Changes with every picture, so that whoever draws it draws again. */
     var moment by mutableIntStateOf(0); private set

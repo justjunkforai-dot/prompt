@@ -97,11 +97,11 @@ internal object MiniFace {
 }
 
 /** Something to read in passing, like a song that was skipped. */
-@Composable internal fun Notice(shows: Boolean, modifier: Modifier = Modifier) {
+@Composable internal fun Notice(shows: Boolean, modifier: Modifier = Modifier, place: Modifier = Modifier) {
     val text = Player.notice
     val last = remember { arrayOf("") }
     if (text != null) last[0] = text
-    AnimatedVisibility(text != null && shows, enter = fadeIn(Springs.swap) + scaleIn(Springs.swap, 0.86f) + expandVertically(Springs.of(0.46f, 0.84f)), exit = fadeOut(Springs.swap) + scaleOut(Springs.swap, 0.86f) + shrinkVertically(Springs.of(0.46f, 0.84f))) {
+    AnimatedVisibility(text != null && shows, place, enter = fadeIn(Springs.swap) + scaleIn(Springs.swap, 0.86f) + expandVertically(Springs.of(0.46f, 0.84f)), exit = fadeOut(Springs.swap) + scaleOut(Springs.swap, 0.86f) + shrinkVertically(Springs.of(0.46f, 0.84f))) {
         Text(last[0], modifier.padding(horizontal = 20.dp).glass(18.dp, smoked = true).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.footnote.copy(fontWeight = FontWeight.Medium), textAlign = TextAlign.Center)
     }
 }

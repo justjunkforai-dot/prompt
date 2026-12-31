@@ -13,6 +13,8 @@ internal class CardPlan(val size: Size, val insets: Rect, val side: CardState.Si
     val stage: Rect
     val controls: Rect
     val lies = size.width > size.height * 1.05f
+    /** Lying down on a small phone there's no room for the volume. The keys on its side are still there. */
+    val isShort = lies && size.height - insets.top - insets.bottom < nameHeight + 10 + CONTROLS + 4
 
     init {
         val top = insets.top + 12
@@ -25,14 +27,17 @@ internal class CardPlan(val size: Size, val insets: Rect, val side: CardState.Si
             // Wide screens don't need wide controls.
             val half = min((right - left - 36) / 2, 560f)
             val from = right - half - max(0f, (right - left - 36) / 2 - half) / 2
-            val tall = nameHeight + 10 + CONTROLS
-            val y = max(top - 6, (size.height - tall) / 2)
+            val high = if (isShort) CONTROLS - VOLUME else CONTROLS
+            val free = size.height - insets.top - insets.bottom
+            val name = min(nameHeight, free - high - 4)
+            val gap = min(10f, free - high - name)
+            val y = insets.top + max(0f, (free - name - gap - high) / 2)
             val room = from - 36 - left
             val length = min(room, size.height - top - bottom - 16)
             stage = box(left, top + 10, room, size.height - top - 10)
-            cover = if (isCover) box(left + (room - length) / 2, (size.height - length) / 2, length, length) else box(from, y, nameHeight, nameHeight)
-            names = if (isCover) box(from, y, half, nameHeight) else box(from + nameHeight + 12, y, half - nameHeight - 12, nameHeight)
-            controls = box(from, y + nameHeight + 10, half, CONTROLS)
+            cover = if (isCover) box(left + (room - length) / 2, (size.height - length) / 2, length, length) else box(from, y, name, name)
+            names = if (isCover) box(from, y, half, name) else box(from + name + 12, y, half - name - 12, name)
+            controls = box(from, y + name + gap, half, high)
         } else {
             val edge = max(if (size.width < 380) 22f else 28f, (size.width - 560) / 2)
             val wide = size.width - 2 * edge
@@ -61,6 +66,7 @@ internal class CardPlan(val size: Size, val insets: Rect, val side: CardState.Si
 
     companion object {
         const val CONTROLS = 236f
+        const val VOLUME = 40f
         const val TOGGLE = 88f
         const val SKIP = 76f
         const val SMALL = 66f

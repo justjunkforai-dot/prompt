@@ -35,8 +35,6 @@ class LyricsTest : PlayerFilms() {
         rule.setContent { TransformerTheme { Root() } }
         settles()
     }
-    /** The lines are set in type on another thread, which doesn't follow the test's clock. */
-    private fun settles() { repeat(12) { go(160); Thread.sleep(25); rule.waitForIdle() } }
     private fun at(time: Double) { rule.runOnUiThread { Player.clock.time = time }; rule.waitForIdle() }
     @After fun forgets() { Words.stub = null; Words.forget() }
 

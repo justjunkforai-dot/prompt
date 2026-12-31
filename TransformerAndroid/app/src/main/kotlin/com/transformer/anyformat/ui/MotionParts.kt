@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -224,6 +225,8 @@ private fun dream(n: Int, time: Double): Float {
     val short = remember(whole, room, isLong) { if (isLong) measurer.measure(text, style, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = room)) else null }
     val gone = remember(text) { Animatable(0f, 0.0001f) }
     val wanders = isLong && !Frames.still
+    val fadeIn = remember { Brush.horizontalGradient(listOf(Color.Transparent, Color.Black)) }
+    val fadeOut = remember { Brush.horizontalGradient(listOf(Color.Black, Color.Transparent)) }
     if (wanders) LaunchedEffect(gone, whole.size.width, room) {
         gone.snapTo(0f)
         while (true) {
@@ -246,16 +249,14 @@ private fun dream(n: Int, time: Double): Float {
             drawText(whole, color, Offset(x, 0f))
             if (x + far < size.width) drawText(whole, color, Offset(x + far, 0f))
             val left = 14.dp.toPx() * ramp(-x, 0f, 6.dp.toPx())
-            if (left > 0.5f) drawRect(FADE_IN, size = Size(14.dp.toPx(), size.height), alpha = 1f, blendMode = BlendMode.DstIn, topLeft = Offset(left - 14.dp.toPx(), 0f))
-            translate(size.width - 22.dp.toPx()) { drawRect(FADE_OUT, size = Size(22.dp.toPx(), size.height), blendMode = BlendMode.DstIn) }
+            // A brush spreads over the whole area, so the area has to be as small as the edge.
+            if (left > 0.5f) inset(left - 14.dp.toPx(), 0f, size.width - left, 0f) { drawRect(fadeIn, blendMode = BlendMode.DstIn) }
+            inset(size.width - 22.dp.toPx(), 0f, 0f, 0f) { drawRect(fadeOut, blendMode = BlendMode.DstIn) }
         }) { _, limits ->
         if (limits.hasBoundedWidth) room = limits.maxWidth
         layout(limits.constrainWidth(whole.size.width), limits.constrainHeight(whole.size.height)) {}
     }
 }
-/** Brushes that fit whatever they're drawn on, so that none has to be made while something moves. */
-private val FADE_IN = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black))
-private val FADE_OUT = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent))
 
 // MARK: Waiting
 
@@ -263,14 +264,13 @@ private val FADE_OUT = Brush.horizontalGradient(listOf(Color.Black, Color.Transp
 @Composable fun Modifier.shimmer(): Modifier {
     if (Frames.still) return this
     Ticks(true)
+    val passing = remember { Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(0.16f), Color.Transparent)) }
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
-        val wide = size.width * 0.7f
-        val part = (Frames.time % 1_500_000_000L) / 1.5e9f
-        translate(size.width * (-0.8f + 1.9f * part)) { drawRect(PASSING, size = Size(wide, size.height), blendMode = BlendMode.SrcAtop) }
+        val left = size.width * (-0.8f + 1.9f * ((Frames.time % 1_500_000_000L) / 1.5e9f))
+        inset(left, 0f, size.width * 0.3f - left, 0f) { drawRect(passing, blendMode = BlendMode.SrcAtop) }
     }
 }
-private val PASSING = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(0.13f), Color.Transparent))
 
 @Suppress("EnumEntryName") enum class SkeletonKind { shelves, rows }
 /** The shape of what's coming, instead of a wheel. */

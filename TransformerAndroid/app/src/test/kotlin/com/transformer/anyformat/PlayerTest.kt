@@ -20,7 +20,7 @@ class PlayerTest : PlayerFilms() {
         plays(at = at)
         rule.mainClock.autoAdvance = false
         rule.setContent { TransformerTheme { Root() } }
-        go(2600)
+        settles()
     }
 
     @Test fun opens() {
@@ -37,7 +37,7 @@ class PlayerTest : PlayerFilms() {
 
     @Test fun followsTheFinger() {
         starts()
-        Player.isOpen = true
+        set { Player.isOpen = true }
         go(1600)
         rule.onRoot().performTouchInput { down(center.copy(y = height * 0.3f)); for (n in 1..5) moveBy(androidx.compose.ui.geometry.Offset(0f, height * 0.02f)) }
         go(32); look()

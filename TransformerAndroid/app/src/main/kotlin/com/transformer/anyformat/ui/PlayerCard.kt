@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -237,34 +238,50 @@ internal fun Modifier.placedWhile(shows: Boolean): Modifier = if (shows) this el
     if (isUp) Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f * moves.open.value.coerceIn(0f, 1f) }.background(Color.Black))
     val touch = rememberUpdatedState(face)
     val vinyl = remember { mutableStateOf(Prefs.bool("vinyl")) }
+    val stage = remember { Stage() }
+    // The film takes the place of the cover.
+    val hides = animateFloatAsState(if (Player.showsVideo && Player.isOpen && isCover) 0f else 1f, fade(), label = "film")
+    val breath = { plays }
     Box(Modifier.fillMaxSize().then(if (isBusy || Frames.always) Modifier.smooth() else Modifier).graphicsLayer {
         val now = face
         val part = now.part
         clip = part < 1f
         shape = if (part < 1f) Part(now.card(part), now.corner(part)) else RectangleShape
-        alpha = (if (Frames.still && moves.open.value > 0f) moves.open.value else 1f) * if (part > 0f) 1f else CardState.here
+        alpha = now.light * if (part > 0f) 1f else CardState.here
     }.pointerInput(Unit) { pulls(moves) { touch.value } }
         .semantics { if (isUp) { paneTitle = "Player"; dismiss("Close the player") { moves.settle(0f); true } } }) {
         if (isMade) Box(Modifier.fillMaxSize().placedIf { isUp }) {
             Light(tune, face, isUp)
+            // Under the letters: on wide screens it reaches as far as them.
+            Box(Modifier.onCover(face, breath, { 1f }, { hides.value })) { StageGlow(stage, true) }
             NowPlaying(tune, face, quiet, vinyl)
         }
         // It would only get in the way of a screen reader when it's covered.
         val isSmall by remember { derivedStateOf { moves.open.value < 0.5f } }
         if (hasSpot && isSmall) MiniNames(tune, face)
-        Cover(tune, face, { plays }, vinyl)
+        Cover(tune, face, breath, { hides.value }, stage, vinyl)
         Buttons(face, quiet.value && !isCover)
         if (isMade) Box(Modifier.fillMaxSize().placedIf { isUp }) { Film(face) }
-        if (isUp) Box(Modifier.fillMaxSize(), Alignment.TopCenter) { Notice(Player.isOpen, Modifier.layout { what, limits -> val made = what.measure(limits); val top = ((insets.top + 8) * u).toInt(); layout(made.width, made.height + top) { made.place(0, top) } }) }
+        if (isUp) Notice(Player.isOpen, Modifier, Modifier.layout { what, limits ->
+            // Above the cover, or over the lower end of the list: never over the names.
+            val above = isCover && !plans.cover.lies
+            val room = if (above) Rect(0f, 0f, size.width, size.height) else plans.other.stage
+            val made = what.measure(limits.copy(minWidth = 0, minHeight = 0, maxWidth = (room.width * u).toInt()))
+            val low = if (plans.cover.lies) size.height - max(insets.bottom, 14f) else room.bottom
+            layout(limits.maxWidth, limits.maxHeight) { made.place((room.center.x * u - made.width / 2).toInt(), if (above) ((insets.top + 28) * u).toInt() else (low * u).toInt() - made.height - (8 * u).toInt()) }
+        })
     }
 }
 
 internal class Plans(val cover: CardPlan, val other: CardPlan)
 
 /** Where everything is right now, in pixels. Asked for only while drawing, so that nothing has to be laid out again on the way. */
+private const val HALF = 0.4f
 internal class Shown(val moves: CardMoves, val plans: Plans, val spot: Rect, val whole: Size, val u: Float, private val screenCorner: Float) {
     /** How far it is, 0…1. Without animations it's always one or the other. */
-    val part: Float get() { val at = moves.open.value; return if (Frames.still) if (at > 0f) 1f else 0f else at.coerceIn(0f, 1f) }
+    val part: Float get() { val at = moves.open.value; return if (Frames.still) if (at > HALF) 1f else 0f else at.coerceIn(0f, 1f) }
+    /** Without animations, one of them fades out, and then the other one fades in. */
+    val light: Float get() { val at = moves.open.value; return if (!Frames.still) 1f else if (at > HALF) (at - HALF) / (1 - HALF) else 1 - at / HALF }
     val lies: Boolean get() = plans.cover.lies
     fun card(part: Float) = Rect(mix(spot.left, 0f, part), mix(spot.top, 0f, part), mix(spot.right, whole.width, part), mix(spot.bottom, whole.height, part))
     fun corner(part: Float): Float = mix(MiniFace.RADIUS * u, max(screenCorner, 16 * u), part) * if (screenCorner > 8 * u) 1f else 1 - ramp(part, 0.9f, 1f)
@@ -402,33 +419,37 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
 /** So many pixels, whatever there's room for. */
 internal fun Modifier.requiredSizeOf(wide: Float, high: Float, u: Float): Modifier = requiredSize((wide / u).coerceAtLeast(0f).dp, (high / u).coerceAtLeast(0f).dp)
 
-/** There's one cover. It flies from the small player to the middle of the screen, and to the corner when the lyrics come. */
-@Composable private fun Cover(tune: Tune, face: Shown, plays: () -> Float, vinyl: androidx.compose.runtime.MutableState<Boolean>) {
-    val u = face.u
-    val side = face.plans.cover.cover.width * u
-    val isUp by remember { derivedStateOf { face.moves.open.value > 0.02f } }
-    val isBig = isUp && Player.isOpen && CardState.side == CardState.Side.cover && !Player.showsVideo
-    val hides by animateFloatAsState(if (Player.showsVideo && Player.isOpen && CardState.side == CardState.Side.cover) 0f else 1f, fade(), label = "film")
-    // When another cover lands in the small player, this one gives way and springs back.
-    val scope = rememberCoroutineScope()
-    val bump = remember { Moving(1f, scope) }
-    val landed = Catch.count
-    LaunchedEffect(landed) { if (landed > 0 && !Frames.still) bump.go(1.22f, tween(80)) { bump.go(1f, Springs.of(0.42f, 0.42f, 0.001f)) } }
-    Box(Modifier.graphicsLayer {
-        val wide = face.coverWide(1 - plays())
-        val size = wide / side * bump.value
+/** Where the cover is right now. It's laid out only once, at its full size. */
+private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float, light: () -> Float): Modifier {
+    val side = face.plans.cover.cover.width * face.u
+    return graphicsLayer {
+        val size = face.coverWide(1 - plays()) / side * bump()
         scaleX = size; scaleY = size
         transformOrigin = TransformOrigin.Center
         val aside = if (face.part > 0.5f) face.moves.aside.value * (1 - face.moves.side.value).coerceIn(0f, 1f) else 0f
         translationX = face.coverX - side / 2 + aside
         translationY = face.coverY - side / 2
-        rotationZ = aside / u / 70
-        alpha = hides
-    }.requiredSizeOf(side, side, u).clearAndSetSemantics {}) {
+        rotationZ = aside / face.u / 70
+        alpha = light()
+    }.requiredSizeOf(side, side, face.u)
+}
+
+/** There's one cover. It flies from the small player to the middle of the screen, and to the corner when the lyrics come. */
+@Composable private fun Cover(tune: Tune, face: Shown, plays: () -> Float, light: () -> Float, stage: Stage, vinyl: MutableState<Boolean>) {
+    val u = face.u
+    val side = face.plans.cover.cover.width * u
+    val isUp by remember { derivedStateOf { face.moves.open.value > 0.02f } }
+    val isBig = isUp && Player.isOpen && CardState.side == CardState.Side.cover && !Player.showsVideo
+    // When another cover lands in the small player, this one gives way and springs back.
+    val scope = rememberCoroutineScope()
+    val bump = remember { Moving(1f, scope) }
+    val landed = Catch.count
+    LaunchedEffect(landed) { if (landed > 0 && !Frames.still) bump.go(1.22f, tween(80)) { bump.go(1f, Springs.of(0.42f, 0.42f, 0.001f)) } }
+    Box(Modifier.onCover(face, plays, { bump.value }, light).clearAndSetSemantics {}) {
         CoverStage(tune, Player.index, isBig, vinyl.value && Player.isOpen, face.moves.cuts, { face.coverWide(1 - plays()) / u }, { at, colors ->
             if (!MusicStore.likes(tune)) MusicStore.toggleLike(tune)
             Hearts.burst(at, Hearts.goal(), colors) { CardState.hearts++; Feel.land() }
-        }, { vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value) }, Modifier.fillMaxSize(), size = side.toInt().coerceAtMost(1080))
+        }, { vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value) }, Modifier.fillMaxSize(), side.toInt().coerceAtMost(1080), stage)
     }
 }
 

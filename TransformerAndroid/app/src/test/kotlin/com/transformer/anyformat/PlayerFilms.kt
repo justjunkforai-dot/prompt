@@ -57,6 +57,9 @@ abstract class PlayerFilms : ScreenTest() {
         val whole = rule.onRoot().captureToImage().asAndroidBitmap()
         seen += Bitmap.createBitmap(whole, (whole.width * part[0]).toInt(), (whole.height * part[1]).toInt(), (whole.width * part[2]).toInt(), (whole.height * part[3]).toInt())
     }
+    fun set(what: () -> Unit) { rule.runOnUiThread(what); rule.waitForIdle() }
+    /** Covers, colours and lines come from other threads, which don't follow the test's clock. */
+    fun settles() { repeat(9) { go(160); Thread.sleep(20); rule.waitForIdle() } }
     fun go(milliseconds: Long) { rule.mainClock.advanceTimeBy(milliseconds, true) }
     /** All the moments so far next to each other, each one [wide] pixels wide. */
     fun film(name: String, columns: Int = 6, wide: Int = 300) {

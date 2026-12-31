@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -131,7 +132,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     Column(Modifier.at(controls, u) { alpha = ramp(face.part, 0.5f, 0.95f) * (1 - face.moves.quiet.value).coerceIn(0f, 1f); translationY += face.sunk + 30 * u * face.moves.quiet.value }.then(if (isQuiet) Modifier.clearAndSetSemantics {} else Modifier)) {
         Scrubber(touched)
         Spacer(Modifier.height(92.dp))
-        VolumeBar(touched)
+        if (!whole.isShort) VolumeBar(touched)
         LowerRow(tune, side, touched)
     }
     // A touch where the controls were brings them back.
@@ -284,13 +285,13 @@ private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.to
             val gone by remember(isLive) { derivedStateOf { if (isLive) "LIVE" else clockText(time()) } }
             val left by remember(isLive) { derivedStateOf { if (isLive || clock.length <= 0) "" else "-" + clockText((clock.length - time()).coerceAtLeast(0.0)) } }
             Text(gone, Modifier.widthIn(min = 54.dp), style = style, maxLines = 1)
-            Box(Modifier.weight(1f).height(22.dp), Alignment.Center) { FormatLabel(Modifier.graphicsLayer { alpha = 1 - grip.coerceIn(0f, 1f) }) }
+            Box(Modifier.weight(1f).heightIn(min = 22.dp), Alignment.Center) { FormatLabel(Modifier.graphicsLayer { alpha = 1 - grip.coerceIn(0f, 1f) }) }
             Text(left, Modifier.widthIn(min = 54.dp), style = style, maxLines = 1, textAlign = TextAlign.End)
         }
     }
 }
 @Composable private fun FormatLabel(modifier: Modifier) = AnimatedContent(Player.format, modifier, transitionSpec = { fadeIn(fade()) togetherWith fadeOut(fade()) }, contentAlignment = Alignment.Center, label = "format") { format ->
-    if (format.isNotEmpty()) Row(Modifier.testTag("format").background(Color.White.copy(0.10f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    if (format.isNotEmpty()) Row(Modifier.testTag("format").background(Color.White.copy(0.10f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Icon(Icons.Rounded.GraphicEq, null, Modifier.size(13.dp), Color.White)
         Text(format, style = Type.caption.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
