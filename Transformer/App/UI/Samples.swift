@@ -134,6 +134,45 @@ enum Samples {
         try? JSONEncoder().encode(memory).write(to: support.appendingPathComponent("fresh.json"))
     }
 
+    /// Some weeks of listening, to look back at.
+    @MainActor private static func history() {
+        let mine = LocalMusic.known.values.sorted { $0.title < $1.title }
+        let others = [("Low Tide", "Mila Storm", "Salt"), ("Glasshouse", "Paper Boats", "First Songs"), ("Second Floor", "Ada Quinn", "Rooms"), ("Copper Wire", "Ada Quinn", "Rooms"), ("Slow Train", "The Lanterns", "Night Maps")].map { title, artist, album in
+            Tune(kind: "song", source: "match", key: title, title: title, artist: artist, album: album, duration: 210)
+        }
+        let songs = mine + others, calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        var taste = Taste()
+        for day in 1...60 where day % 11 != 8 {
+            guard let date = calendar.date(byAdding: .day, value: -day, to: today) else { continue }
+            for n in 0..<(9 + day % 4) {
+                let song = songs[(n * n + day) % songs.count], time = date.addingTimeInterval(3600 * Double(n % 4 == 0 ? 8 : 20) + Double(n) * 220)
+                taste.listens.append(.init(tune: song, date: time, share: n % 5 == 4 ? 0.1 : 1, skipped: n % 5 == 4, automatic: false))
+            }
+        }
+        taste.listens.sort { $0.date < $1.date }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? JSONEncoder().encode(taste).write(to: support.appendingPathComponent("taste.json"))
+    }
+
+    /// A PDF with three pages, and a video that arrives a moment later.
+    @MainActor private static func tools(_ home: URL) {
+        let page = CGRect(x: 0, y: 0, width: 420, height: 595)
+        try? UIGraphicsPDFRenderer(bounds: page).writePDF(to: home.appendingPathComponent("Booklet.pdf")) { c in
+            for (n, title) in ["Travel plan", "Day one", "Day two"].enumerated() {
+                c.beginPage()
+                (title as NSString).draw(at: CGPoint(x: 40, y: 48), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 34)])
+                UIColor(white: 0.85, alpha: 1).setFill()
+                for line in 0..<(6 + n * 4) { UIBezierPath(roundedRect: CGRect(x: 40, y: 120 + line * 26, width: 340 - line % 3 * 60, height: 10), cornerRadius: 5).fill() }
+            }
+        }
+        Task {
+            guard let clip = try? Paths.temporary().appendingPathComponent("Clip.mp4") else { return }
+            try? await Media.ffmpeg(["-filter_complex", "testsrc=s=640x360:d=8[v];sine=d=8[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-b:v", "2M", "-pix_fmt", "yuv420p", "-c:a", "aac", clip.path])
+            try? FileManager.default.moveItem(at: clip, to: home.appendingPathComponent("Clip.mp4"))
+            Offline.shared.library?.version += 1
+        }
+    }
+
     @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
@@ -144,9 +183,10 @@ enum Samples {
         Equalizer.shared.sings = false
         UserDefaults.standard.set(true, forKey: "cover-hint")
         FrameLog.shared.begin()
-        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "removed-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system"] { UserDefaults.standard.removeObject(forKey: name) }
+        for name in ["music-part", "autoplay", "flow-mood", "even-loudness", "crossfade", "kept-lists", "fresh-news", "transfer-sync", "offline-mode", "smart-downloads", "removed-downloads", "sound-quality", "equalizer", "vinyl", "always-120", "frame-meter", "haptics", "haptics-part", "haptics-strength", "haptics-shift", "haptics-system", "pinned-files", "files-grid"] { UserDefaults.standard.removeObject(forKey: name) }
         let fm = FileManager.default, home = Paths.documents
         for url in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: url) }
+        try? fm.removeItem(at: Vault.home)
         guard arguments.contains("-samples") else { return }
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { c in
             let colors = [UIColor(red: 0.13, green: 0.17, blue: 0.27, alpha: 1), UIColor(red: 0.93, green: 0.62, blue: 0.42, alpha: 1)].map(\.cgColor) as CFArray
@@ -170,6 +210,8 @@ enum Samples {
             if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }
         if arguments.contains("-mixes") { mixes() }
+        if arguments.contains("-history") { history() }
+        if arguments.contains("-tools") { tools(home) }
         try? fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
         let jpg = photo.jpegData(compressionQuality: 0.7) ?? Data()
         try? Archive.zip(home.appendingPathComponent("Holiday.zip"), entries: (1...6).map { ("Holiday/Day \($0)/IMG_\(1000 + $0 * 7).jpg", jpg, true) } + [("Holiday/itinerary.txt", Data("Day 1".utf8), false)])

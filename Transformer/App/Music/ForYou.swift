@@ -83,6 +83,7 @@ final class ForYou: ObservableObject {
         next.blockedArtists.merge(other.blockedArtists) { a, _ in a }
         taste = next
     }
+    func forget(where isIt: (Tune) -> Bool) { if taste.listens.contains(where: { isIt($0.tune) }) { taste.listens.removeAll { isIt($0.tune) } } }
     func forget() { taste = Taste(); page = Page(); try? FileManager.default.removeItem(at: Self.pageFile) }
 
     /// Takes what was just blocked off the page.
@@ -352,35 +353,56 @@ struct MixView: View {
     @ObservedObject private var fresh = Fresh.shared
     @State private var isGone = false
     @State private var arrived = Date()
+    @State private var picking = SongPicking()
+    @EnvironmentObject private var library: Library
 
     var body: some View {
         if let mix = mine.mix(id) {
-            ScrollView {
-                VStack(spacing: 16) {
-                    LivelyCover(side: 256) { MixCover(mix: mix) }.measuresScrolling()
-                    Text(mix.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    if !mix.isReleases {
-                        PlayButtons(tunes: mix.tunes).frame(maxWidth: 420)
-                        HStack(spacing: 12) {
-                            Menu { KeepButtons(tunes: mix.tunes, folder: mix.title) } label: { Label("Download", systemImage: "arrow.down.circle").frame(maxWidth: .infinity, minHeight: 44) }
-                            Button { store.makePlaylist(mix.title, mix.tunes); Player.shared.say("Saved to your playlists") } label: { Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44) }
+            page(mix)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        if picking.isOn { Button("Done") { picking.stop() }.fontWeight(.semibold) } else if !mix.isReleases {
+                            Menu { menu(mix) } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
                         }
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 420)
                     }
-                    if id == "fresh" { FreshOptions(tunes: mix.tunes) }
                 }
-                .padding(.horizontal, 24).padding(.top, 8)
-                if mix.isReleases {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(mix.tunes) { TuneCard(tune: $0).cascades($0, in: mix.tunes, arrived, after: 1) } }.padding(20)
-                } else {
-                    LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes).cascades($0, in: mix.tunes, arrived, after: 1) } }.padding(.horizontal, 20).padding(.vertical, 16)
-                }
-            }
-            .namedPage(mix.title, $isGone, after: 210).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
-            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-            .refreshable { if id == "fresh" { await fresh.check(again: true) } }
-            .onDisappear { if id == "fresh" { fresh.look() } }
+                .picksSongs($picking, among: mix.isReleases ? [] : mix.tunes, folder: mix.title)
         } else { Text("This mix was replaced by a newer one.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+
+    @ViewBuilder private func menu(_ mix: Mix) -> some View {
+        Button { picking.start() } label: { Label("Select songs", systemImage: "checkmark.circle") }
+        Button { Put.next(mix.tunes) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        Button { Put.last(mix.tunes) } label: { Label("Add to queue", systemImage: "text.append") }
+        Button { library.filing = .init(tunes: mix.tunes) } label: { Label("Add to playlist…", systemImage: "music.note.list") }
+    }
+
+    private func page(_ mix: Mix) -> some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                LivelyCover(side: 256) { MixCover(mix: mix) }.measuresScrolling()
+                Text(mix.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if !mix.isReleases {
+                    PlayButtons(tunes: mix.tunes).frame(maxWidth: 420)
+                    HStack(spacing: 12) {
+                        Menu { KeepButtons(tunes: mix.tunes, folder: mix.title) } label: { Label("Download", systemImage: "arrow.down.circle").frame(maxWidth: .infinity, minHeight: 44) }
+                        Button { store.makePlaylist(mix.title, mix.tunes); Player.shared.say("Saved to your playlists") } label: { Label("Save as playlist", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44) }
+                    }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).frame(maxWidth: 420)
+                }
+                if id == "fresh" { FreshOptions(tunes: mix.tunes) }
+            }
+            .padding(.horizontal, 24).padding(.top, 8)
+            if mix.isReleases {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) { ForEach(mix.tunes) { TuneCard(tune: $0).cascades($0, in: mix.tunes, arrived, after: 1) } }.padding(20)
+            } else {
+                LazyVStack(spacing: 2) { ForEach(mix.tunes) { TuneRow(tune: $0, among: mix.tunes).cascades($0, in: mix.tunes, arrived, after: 1).pickable($0, $picking) } }.padding(.horizontal, 20).padding(.vertical, 16)
+            }
+        }
+        .namedPage(mix.title, $isGone, after: 210).background(PageGlow(tune: mix.tunes.first { $0.art != nil }))
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .refreshable { if id == "fresh" { await fresh.check(again: true) } }
+        .onDisappear { if id == "fresh" { fresh.look() } }
     }
 }
 

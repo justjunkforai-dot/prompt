@@ -64,6 +64,7 @@ final class Offline: ObservableObject {
     // MARK: What's here
 
     func has(_ tune: Tune) -> Bool { tune.source == "file" || here.contains(tune.id) }
+    func howMany(_ tunes: [Tune]) -> Int { tunes.filter { has($0) }.count }
     func canPlay(_ tune: Tune) -> Bool { !isOn || has(tune) }
     /// Everything that plays without internet, except the user's own files.
     var songs: [Tune] { let saved = store.downloads, ids = store.downloadNames; return saved + cached.filter { !ids.contains($0.id) } }
@@ -92,8 +93,12 @@ final class Offline: ObservableObject {
         if on, isMobile, !mayUseMobileData { Player.shared.say("The songs are downloaded as soon as you're on Wi-Fi.") }
         sync(after: 0)
     }
-    var lists: [(key: String, name: String, tunes: [Tune])] {
-        (kept.contains("liked") ? [("liked", "Liked songs", store.all.liked)] : []) + (kept.contains("fresh") ? [("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [])] : []) + store.all.playlists.filter { kept.contains($0.id.uuidString) }.map { ($0.id.uuidString, $0.name, $0.tunes) }
+    var lists: [(key: String, name: String, tunes: [Tune], picture: String?)] {
+        var out: [(key: String, name: String, tunes: [Tune], picture: String?)] = []
+        if kept.contains("liked") { out.append(("liked", "Liked songs", store.all.liked, nil)) }
+        if kept.contains("fresh") { out.append(("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [], nil)) }
+        for list in store.all.playlists where kept.contains(list.id.uuidString) { out.append((list.id.uuidString, list.name, list.tunes, list.picture)) }
+        return out
     }
     private var mayUseMobileData: Bool { UserDefaults.standard.bool(forKey: "mobile-downloads") }
     /// Songs may be fetched without having been asked for right now.
@@ -158,6 +163,7 @@ enum Beside {
     }
     static func data(_ kind: String, _ name: String) -> Data? { try? Data(contentsOf: file(kind, name)) }
     static func keep(_ data: Data, _ kind: String, _ name: String) { try? data.write(to: file(kind, name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    static func remove(_ kind: String, _ name: String) { try? FileManager.default.removeItem(at: file(kind, name)) }
     static func read<T: Decodable>(_ type: T.Type, _ kind: String, _ name: String) -> T? { data(kind, name).flatMap { try? JSONDecoder().decode(type, from: $0) } }
     static func write<T: Encodable>(_ value: T, _ kind: String, _ name: String) { if let data = try? JSONEncoder().encode(value) { keep(data, kind, name) } }
 }
@@ -170,6 +176,12 @@ struct OfflineView: View {
     @ObservedObject private var offline = Offline.shared
     @ObservedObject private var store = MusicStore.shared
     @State private var files: [Tune] = []
+
+    private static func route(_ key: String) -> MusicRoute {
+        if key == "fresh" { return .mix("fresh") }
+        guard let id = UUID(uuidString: key) else { return .liked }
+        return .playlist(id)
+    }
 
     var body: some View {
         let songs = offline.songs, saved = store.downloads, all = songs + files
@@ -195,10 +207,10 @@ struct OfflineView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your lists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(offline.lists, id: \.key) { list in
-                    Button { library.music.append(list.key == "liked" ? .liked : list.key == "fresh" ? .mix("fresh") : UUID(uuidString: list.key).map { .playlist($0) } ?? .liked) } label: {
+                    Button { library.music.append(Self.route(list.key)) } label: {
                         HStack(spacing: 14) {
-                            PlaylistCover(tunes: list.tunes).frame(width: 54, height: 54)
-                            VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(list.tunes.filter { offline.has($0) }.count) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }
+                            PlaylistCover(tunes: list.tunes, picture: list.picture).frame(width: 54, height: 54)
+                            VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(offline.howMany(list.tunes)) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }

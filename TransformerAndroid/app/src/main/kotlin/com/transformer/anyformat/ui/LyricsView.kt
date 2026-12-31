@@ -109,6 +109,7 @@ internal object Words {
     private val known = object : LinkedHashMap<String, Lyrics>(16, 0.75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, Lyrics>) = size > 40 }
     fun ready(tune: Tune): Lyrics? = known[tune.id]
     suspend fun of(tune: Tune): Lyrics = known[tune.id] ?: (stub?.invoke(tune) ?: Music.lyrics(tune)).also { known[tune.id] = it }
+    fun keep(tune: Tune, lyrics: Lyrics) { known[tune.id] = lyrics }
     fun forget() = known.clear()
 }
 

@@ -35,13 +35,16 @@ abstract class PlayerFilms : ScreenTest() {
 
     @Before fun before() {
         Faces.painted = { tune -> tune.art?.toIntOrNull()?.let { covers[it % covers.size] } }
+        // Thrown covers start songs for real. Without internet that would end in a question, sooner or later.
+        Player.askForSong = { _, _, _, _, _ -> kotlinx.coroutines.awaitCancellation() }
         Frames.still = false; Frames.saves = false
         Air.acts.clear()
         CardState.side = CardState.Side.cover; CardState.covers = false; CardState.spot = null
         Player.isOpen = false; Player.notice = null; Player.problem = null; Player.clock.time = 0.0; Player.clock.length = 0.0
         player("queue", emptyList<Player.Entry>()); player("index", 0); player("isPlaying", false); player("showsVideo", false); player("isLive", false); player("format", ""); player("sleep", null); player("isLoading", false)
     }
-    @After fun after() { Faces.painted = null; Frames.still = false }
+    private val asks = Player.askForSong
+    @After fun after() { Player.askForSong = asks; Faces.painted = null; Frames.still = false }
 
     /** The player's own values can only be set by the player. */
     @Suppress("UNCHECKED_CAST") fun player(name: String, value: Any?) { (Player::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(null) as MutableState<Any?>).value = value }

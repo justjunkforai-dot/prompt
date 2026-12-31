@@ -90,9 +90,10 @@ export TEST_RUNNER_TRANSFORMER_DEBUG=1  # the downloader then reports where it i
 # Smoothness is only worth measuring in code that's built like the real app.
 FAST=(); if [[ "${PART:-}" == screens* ]]; then FAST=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=2); fi
 # Results are shown as they happen, and a test that hangs is stopped instead of taking the whole run with it.
+# Signed, like on a phone: iOS doesn't tell its Shortcuts service about apps without a signature, and every button for Control Center then stops the widgets.
 xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator ${ONLY[@]+"${ONLY[@]}"} \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 900 \
-  ${FAST[@]+"${FAST[@]}"} ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/results/xcodebuild.log \
+  ${FAST[@]+"${FAST[@]}"} ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 | tee /tmp/results/xcodebuild.log \
   | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
 status=${PIPESTATUS[0]}
 rm -f /tmp/results/film; sleep 3  # lets the camera finish

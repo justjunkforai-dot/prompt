@@ -109,10 +109,18 @@ enum ListReader {
     private static func tune(_ value: Any) -> Tune? {
         guard var row = value as? [String: Any] else { return nil }
         if let inner = first(row, ["track", "song", "item"]) as? [String: Any] { row = inner }
+        if let mine = own(row) { return mine }
         let length = (first(row, ["duration_ms", "durationMs", "duration", "length"]) as? NSNumber)?.doubleValue
         return tune(text(first(row, ["trackName", "track_name", "master_metadata_track_name", "title", "name", "track", "song"])), text(first(row, ["artistName", "artist_name", "master_metadata_album_artist_name", "artists", "artist", "creator"])),
                     album: text(first(row, ["albumName", "album_name", "master_metadata_album_album_name", "album"])), seconds: length.map { $0 > 10000 ? $0 / 1000 : $0 },
                     key: text(first(row, ["trackUri", "track_uri", "spotify_track_uri", "uri"])))
+    }
+
+    /// A song in a playlist that this app wrote says where it's from. It doesn't have to be found again.
+    private static func own(_ row: [String: Any]) -> Tune? {
+        guard let source = row["source"] as? String, ["youtube", "soundcloud", "radio", "link"].contains(source), row["id"] is String, row["kind"] is String,
+              let data = try? JSONSerialization.data(withJSONObject: row), let tune = try? JSONDecoder().decode(Tune.self, from: data) else { return nil }
+        return tune.plays && !tune.title.isEmpty ? tune : nil
     }
 
     private static func json(_ whole: Any, _ name: String) -> Haul {

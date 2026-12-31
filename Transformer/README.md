@@ -31,6 +31,19 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 | Subtitles, 3D, fonts | srt, vtt, ass; obj, stl, ply, usdz; ttf, otf | each other; pictures; sample sheets |
 | Anything else | shown as text or bytes | any archive, base64, hex, readable text |
 
+### Looking after your files
+
+Hold a file, or open it and tap •••, for everything that can be done with it.
+
+- **Recently deleted.** What you delete stays for 30 days. The first folder leads there as long as there's something in it. Songs you get back are in your music again, too.
+- **Private.** A folder that only opens with Face ID, Touch ID or the code of your iPhone, and closes when you leave the app. Other apps and the Files app can't see it, and what's in it doesn't show up in your music. Deleting something in there is final.
+- **Duplicate, Info, Pin to the top**, and folders as a list or a grid. Info also tells the size and length of pictures and videos, how they're encoded and the SHA-256; every line can be copied.
+- **Cut…** for videos and sounds: two handles over the pictures or the sound wave, exact to a tenth of a second (move the finger away from them to be more precise). Saves the part as a new file without losing quality, or as an *exact cut*; also as a ringtone, a single picture, or the video without its sound.
+- **Edit…** for pictures: cut out a part (freely, square, 4:3 or 16:9), rotate, mirror, straighten, make it smaller, and remove the place and the camera from the file. Saves a copy, or over the original, which then goes to *Recently deleted*.
+- **Pages…** for PDFs: drag pages to sort them, rotate or delete them, take some out into a PDF of their own, add other PDFs and pictures, and lock the PDF with a password or remove the one it has.
+- **Send to a computer** (••• in the Files tab). As long as this screen is open, a computer in the same Wi-Fi finds your files in its browser: it shows an address and a code. The page downloads files and whole folders, and takes files you drop on it. Private is never shown there, and ten wrong codes close it.
+- **Scan paper** (+ in the Files tab) with the camera. All pages become one PDF.
+
 ### Downloading from links
 
 Tap the link button in the Files tab and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.
@@ -57,6 +70,11 @@ The Music tab finds songs, artists, albums, playlists and videos on YouTube Musi
 - **Offline.** Without a connection, or with *Offline mode* on, only what's on the phone is shown and played: downloads, songs you played before, and your files. Turn on *Keep on this iPhone* for a playlist or your liked songs and new ones are fetched by themselves, on Wi-Fi unless you allow mobile data. *Smart downloads* keeps your first mix ready. iPhones only let apps download for a short while in the background, so leave Transformer open for long playlists, or play music meanwhile.
 - **Siri, Shortcuts and the app's icon.** "Play my mix in Transformer", "Next song in Transformer", "Like this song in Transformer". Hold the icon for your mix, liked songs, the search, or the link you just copied. In the Shortcuts app, *Play a link* and *Download a link* take a link from any app: make a shortcut with one of them, turn on *Show in Share Sheet*, and it's in every app's share menu.
 - **Library.** Liked songs, playlists, history, saved albums and artists, with a backup you can keep in iCloud or send to another phone.
+- **Several songs at once.** *Select songs* in the menu of every list: play them next, queue them, put them in a playlist, download, like or remove them. What you remove from a playlist, or a playlist you delete, comes back with *Undo*.
+- **Your playlists.** Give one a cover from your photos. Share it as a file for other players (`.m3u8`, with names and links), as one that brings every song back in another Transformer (`.json`, Library → Transfer opens it), or as text. The queue can be kept as a playlist too.
+- **Replay.** Your weeks, months, years and all time in music: minutes, songs, artists and albums, your longest row of days, and the hour you listen most. It's in the library, comes to the front page on Mondays and on the first of the month, and can be shared as a picture. It's counted on the phone, from the last 4000 songs you heard.
+- **Lyrics to share.** Hold a line in the lyrics, choose up to five, and get a picture in the colours of the cover.
+- **Song details and parts.** *Song details* shows what a song really sounds like (format, bitrate, sample rate, loudness, and whether it comes from a file or the internet), how often you played it, and since when you have it. *Repeat a part* in the player plays from one place to another again and again, for practising or for that one solo.
 - **New songs come in by themselves.** *Just Out* collects every new song of the artists you play, like or follow. The app looks a few times a day while you use it, and in the background whenever iOS allows. Turn on *Tell me about new songs* for a notification, and *Keep on this iPhone* to have them downloaded too. New albums, videos and what's trending are on the Discover page, and anything new can be searched for as soon as it's out.
 - **Moving in from Apple Music, Spotify and others.** Library → Transfer. Songs you add over there later follow by themselves, for playlists from the Apple Music library and for those brought by link. Files exported from Spotify are a snapshot: export again to add what's new.
   - *Apple Music:* one tap reads every playlist in the phone's music library, after you allow it.

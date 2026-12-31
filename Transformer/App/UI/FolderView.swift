@@ -10,13 +10,16 @@ struct FileItem: Identifiable, Hashable {
     let date: Date
     var id: URL { url }
 
+    private static let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+
+    init(_ url: URL) {
+        let v = try? url.resourceValues(forKeys: Set(Self.keys))
+        (self.url, kind, size, date) = (url, .quick(url), Int64(v?.fileSize ?? 0), v?.contentModificationDate ?? .distantPast)
+    }
+
     static func list(_ folder: URL) -> [FileItem] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
-        return urls.filter { !($0.lastPathComponent == "Inbox" && folder == Paths.documents) }.map { url in
-            let v = try? url.resourceValues(forKeys: Set(keys))
-            return FileItem(url: url, kind: .quick(url), size: Int64(v?.fileSize ?? 0), date: v?.contentModificationDate ?? .distantPast)
-        }
+        return urls.filter { !($0.lastPathComponent == "Inbox" && folder == Paths.documents) }.map { FileItem($0) }
     }
 
     var detail: String {
@@ -41,11 +44,18 @@ struct FolderView: View {
     @State private var renaming: URL?
     @State private var newName = ""
     @State private var deleting: [URL] = []
+    /// How many things are in the trash. Only the first folder leads there.
+    @State private var trashed = 0
     @AppStorage("sort") private var sort = "date"
+    @AppStorage("files-grid") private var isGrid = false
+    private var isFirst: Bool { folder == Paths.documents }
+    private var isPrivate: Bool { Vault.holds(folder) }
 
     private var shown: [FileItem] {
         let hits = search.isEmpty ? items : items.filter { $0.url.lastPathComponent.localizedCaseInsensitiveContains(search) }
+        let top: Set<URL> = library.pins.isEmpty ? [] : Set(hits.map(\.url).filter { library.isPinned($0) })
         return hits.sorted { a, b in
+            if !top.isEmpty, top.contains(a.url) != top.contains(b.url) { return top.contains(a.url) }
             if (a.kind == .folder) != (b.kind == .folder) { return a.kind == .folder }
             switch sort {
             case "name": return a.url.lastPathComponent.localizedStandardCompare(b.url.lastPathComponent) == .orderedAscending
@@ -61,11 +71,11 @@ struct FolderView: View {
             if items.isEmpty {
                 // On a small screen, or lying down, this doesn't fit.
                 GeometryReader { room in ScrollView { empty.frame(maxWidth: .infinity, minHeight: room.size.height) } }
-            } else { list }
+            } else { files }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
-        .navigationTitle(folder == Paths.documents ? "Transformer" : folder.lastPathComponent)
+        .navigationTitle(title)
         .toolbar { toolbar }
         .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
         .environment(\.editMode, $editMode)
@@ -90,69 +100,149 @@ struct FolderView: View {
         .confirmationDialog(deleting.count == 1 ? "Delete “\(deleting[0].lastPathComponent)”?" : "Delete \(deleting.count) items?",
                             isPresented: .init(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { [deleting] in library.delete(deleting); selection = [] }
-        } message: { Text("This can't be undone.") }
+        } message: { Text(isPrivate ? "This can't be undone." : "It stays in Recently deleted for 30 days.") }
     }
+
+    private var title: String { isFirst ? "Transformer" : folder == Vault.home ? "Private" : folder.lastPathComponent }
 
     private var empty: some View {
         VStack(spacing: 14) {
-            Image(systemName: folder == Paths.documents ? "doc.zipper" : "folder").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.silver)
+            Image(systemName: isFirst ? "doc.zipper" : isPrivate ? "lock" : "folder").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.silver)
                 .frame(width: 112, height: 112).glass(32).padding(.bottom, 12)
-            Text(folder == Paths.documents ? "Download, open, unzip or convert anything" : "This folder is empty").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text("Add something from Files or Photos, or paste a link to a video, picture, file or profile.")
+            Text(isFirst ? "Download, open, unzip or convert anything" : folder == Vault.home ? "Nothing private yet" : "This folder is empty").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+            Text(isPrivate ? "Hold a file and choose “Move to Private”, or add something here. No other app can see it." : "Add something from Files or Photos, or paste a link to a video, picture, file or profile.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             VStack(spacing: 12) {
                 Button { picking = true } label: { Text("Choose files").frame(maxWidth: .infinity) }.buttonStyle(SilverButton())
                 Button { pickingPhotos = true } label: { Text("Choose photos").frame(maxWidth: .infinity) }.buttonStyle(GlassButton())
-                Button { library.linking = .init() } label: { Text("Download from a link").frame(maxWidth: .infinity) }.buttonStyle(GlassButton()).accessibilityIdentifier("empty-link")
+                if !isPrivate { Button { library.linking = .init() } label: { Text("Download from a link").frame(maxWidth: .infinity) }.buttonStyle(GlassButton()).accessibilityIdentifier("empty-link") }
             }
             .frame(maxWidth: 300).padding(.top, 18)
+            if isFirst { VStack(spacing: 8) { doors }.padding(.top, 22) }
         }
         .padding(32).frame(maxWidth: 480)
     }
 
+    private var files: some View {
+        Group { if isGrid { grid } else { list } }
+            // Without a place of its own, iOS 26 can put it at the bottom, right under the bars there.
+            .searchable(text: $search, placement: .navigationBarDrawer, prompt: "Search")
+            .overlay { if shown.isEmpty { Text("Nothing matches “\(search)”").foregroundStyle(.secondary) } }
+            .refreshable { reload() }
+    }
+
     private var list: some View {
-        List(shown, selection: editMode.isEditing ? $selection : nil) { item in
-            // Plain buttons, not navigation links: in a list with selection, taps on links didn't always arrive.
-            Button { if !editMode.isEditing { library.path.append(item.url) } } label: {
-                HStack {
-                    FileRow(item: item)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-                .buttonStyle(.plain)
-                .allowsHitTesting(!editMode.isEditing)
-                .accessibilityIdentifier(item.url.lastPathComponent)
-                .padding(.horizontal, 14).padding(.vertical, 6).pane(18)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                .contextMenu { menu(for: item) }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) { deleting = [item.url] } label: { Label("Delete", systemImage: "trash") }.tint(.red)
-                    Button { library.converting = .init(urls: [item.url]) } label: { Label("Convert", systemImage: "arrow.triangle.2.circlepath") }.tint(Color(white: 0.32))
-                }
-                .swipeActions(edge: .leading) {
-                    if item.kind == .archive { Button { library.extract(item.url) } label: { Label("Extract", systemImage: "arrow.up.bin") }.tint(Color(white: 0.32)) }
-                }
+        List(selection: editMode.isEditing ? $selection : nil) {
+            ForEach(shown) { item in row(item) }
+            if showsDoors { doors }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        // Without a place of its own, iOS 26 can put it at the bottom, right under the bars there.
-        .searchable(text: $search, placement: .navigationBarDrawer, prompt: "Search")
-        .overlay { if shown.isEmpty { Text("Nothing matches “\(search)”").foregroundStyle(.secondary) } }
-        .refreshable { reload() }
+    }
+
+    private func row(_ item: FileItem) -> some View {
+        // Plain buttons, not navigation links: in a list with selection, taps on links didn't always arrive.
+        Button { if !editMode.isEditing { library.path.append(item.url) } } label: {
+            HStack {
+                FileRow(item: item)
+                Spacer(minLength: 0)
+                if library.isPinned(item.url) { Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.silver).accessibilityLabel("Pinned") }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!editMode.isEditing)
+        .accessibilityIdentifier(item.url.lastPathComponent)
+        .padding(.horizontal, 14).padding(.vertical, 6).pane(18)
+        .modifier(PlainRow())
+        .contextMenu { menu(for: item) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) { deleting = [item.url] } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+            Button { library.converting = .init(urls: [item.url]) } label: { Label("Convert", systemImage: "arrow.triangle.2.circlepath") }.tint(Color(white: 0.32))
+        }
+        .swipeActions(edge: .leading) {
+            if item.kind == .archive { Button { library.extract(item.url) } label: { Label("Extract", systemImage: "arrow.up.bin") }.tint(Color(white: 0.32)) }
+            if !isPrivate { Button { library.togglePin(item.url) } label: { Label(library.isPinned(item.url) ? "Unpin" : "Pin", systemImage: library.isPinned(item.url) ? "star.slash" : "star") }.tint(Color(white: 0.25)) }
+        }
+    }
+
+    private var grid: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 102, maximum: 180), spacing: 10, alignment: .top)], spacing: 10) {
+                    ForEach(shown) { item in tile(item) }
+                }
+                if showsDoors { VStack(spacing: 8) { doors } }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+    }
+
+    private func tile(_ item: FileItem) -> some View {
+        let isChosen = selection.contains(item.url)
+        return Button {
+            if !editMode.isEditing { library.path.append(item.url) } else if isChosen { selection.remove(item.url) } else { selection.insert(item.url) }
+        } label: {
+            VStack(spacing: 6) {
+                Thumbnail(item: item, side: 92).frame(height: 92).frame(maxWidth: .infinity)
+                Text(item.url.lastPathComponent).font(.footnote).lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.center)
+                Text(item.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(10)
+            .overlay(alignment: .topTrailing) { mark(item, isChosen) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TileButton())
+        .accessibilityIdentifier(item.url.lastPathComponent)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .contextMenu { menu(for: item) }
+    }
+
+    @ViewBuilder private func mark(_ item: FileItem, _ isChosen: Bool) -> some View {
+        if editMode.isEditing {
+            Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(isChosen ? Color.white : Color.secondary).padding(8)
+        } else if library.isPinned(item.url) {
+            Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.silver).padding(10).accessibilityLabel("Pinned")
+        }
+    }
+
+    // MARK: Ways to the hidden places
+
+    private var showsDoors: Bool { isFirst && search.isEmpty && !editMode.isEditing }
+    @ViewBuilder private var doors: some View {
+        if trashed > 0 { door("Recently deleted", trashed == 1 ? "1 item" : "\(trashed) items", "trash", to: Trash.shared.home, id: "recently-deleted") }
+        door("Private", "Only you can open it", "lock.fill", to: Vault.home, id: "private")
+    }
+    private func door(_ name: String, _ detail: String, _ symbol: String, to place: URL, id: String) -> some View {
+        Button { library.path.append(place) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.body).foregroundStyle(Theme.silver).frame(width: 46, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier(id)
+        .padding(.horizontal, 14).padding(.vertical, 10).pane(18)
+        .modifier(PlainRow())
     }
 
     @ViewBuilder private func menu(for item: FileItem) -> some View {
         Button { library.converting = .init(urls: [item.url]) } label: { Label(item.kind == .folder ? "Compress…" : "Convert…", systemImage: "arrow.triangle.2.circlepath") }
-        if item.kind == .audio {
+        if item.kind == .audio, !isPrivate {
             Button { Player.shared.play([.file(item.url)]) } label: { Label("Play in the background", systemImage: "play") }
             Button { Put.last([.file(item.url)]) } label: { Label("Add to queue", systemImage: "text.append") }
         }
+        FileTools(url: item.url, kind: item.kind, library: library)
         if item.kind != .folder { Button { library.extract(item.url) } label: { Label("Extract contents", systemImage: "arrow.up.bin") } }
         ShareLink(item: item.url)
         Button { newName = item.url.lastPathComponent; renaming = item.url } label: { Label("Rename", systemImage: "pencil") }
         Button { library.moving = .init(urls: [item.url]) } label: { Label("Move…", systemImage: "folder") }
+        FileKeeping(url: item.url, library: library)
         Divider()
         Button(role: .destructive) { deleting = [item.url] } label: { Label("Delete", systemImage: "trash") }
     }
@@ -165,13 +255,16 @@ struct FolderView: View {
                 Menu {
                     Button { editMode = .active } label: { Label("Select", systemImage: "checkmark.circle") }.disabled(items.isEmpty)
                     Button { library.newFolder() } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                    if !isPrivate { Button { library.tool = .send } label: { Label("Send to a computer", systemImage: "laptopcomputer.and.iphone") } }
+                    Picker("Show as", selection: $isGrid) { Label("List", systemImage: "list.bullet").tag(false); Label("Grid", systemImage: "square.grid.2x2").tag(true) }
                     Picker("Sort by", selection: $sort) { Text("Newest first").tag("date"); Text("Name").tag("name"); Text("Largest first").tag("size") }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
-                Button { library.linking = .init() } label: { Image(systemName: "link") }.accessibilityLabel("Download from a link")
+                if !isPrivate { Button { library.linking = .init() } label: { Image(systemName: "link") }.accessibilityLabel("Download from a link") }
                 Menu {
                     Button { picking = true } label: { Label("From Files", systemImage: "folder") }
                     Button { pickingPhotos = true } label: { Label("From Photos", systemImage: "photo.on.rectangle") }
-                    Button { library.linking = .init() } label: { Label("From a link", systemImage: "link") }
+                    if !isPrivate { Button { library.linking = .init() } label: { Label("From a link", systemImage: "link") } }
+                    if ScanView.isPossible { Button { library.tool = .scan } label: { Label("Scan paper", systemImage: "doc.viewfinder") } }
                 } label: { Image(systemName: "plus") }.accessibilityLabel("Add files")
             }
         }
@@ -194,7 +287,50 @@ struct FolderView: View {
         }
     }
 
-    private func reload() { items = FileItem.list(folder) }
+    private func reload() {
+        items = FileItem.list(folder)
+        if isFirst { trashed = Trash.shared.items().count }
+    }
+}
+
+/// A line of a list that looks like a pane of its own.
+private struct PlainRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+    }
+}
+
+/// The screens that change one file, for every menu that a file has.
+struct FileTools: View {
+    let url: URL
+    let kind: FileKind
+    let library: Library
+
+    var body: some View {
+        switch kind {
+        case .video, .audio: Button { library.tool = .cut(url) } label: { Label("Cut…", systemImage: "scissors") }
+        case .image: Button { library.tool = .edit(url) } label: { Label("Edit…", systemImage: "crop.rotate") }
+        case .pdf where url.pathExtension.lowercased() == "pdf": Button { library.tool = .pages(url) } label: { Label("Pages…", systemImage: "rectangle.grid.2x2") }
+        default: EmptyView()
+        }
+    }
+}
+
+/// Where a file is and how it's kept, for every menu that a file has.
+struct FileKeeping: View {
+    let url: URL
+    let library: Library
+
+    var body: some View {
+        Button { library.duplicate([url]) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+        if Vault.holds(url) {
+            Button { library.move([url], to: Paths.documents) } label: { Label("Move out of Private", systemImage: "lock.open") }
+        } else {
+            Button { library.togglePin(url) } label: { Label(library.isPinned(url) ? "Unpin" : "Pin to the top", systemImage: library.isPinned(url) ? "star.slash" : "star") }
+            Button { library.move([url], to: Vault.home) } label: { Label("Move to Private", systemImage: "lock") }
+        }
+        Button { library.informing = .init(urls: [url]) } label: { Label("Info", systemImage: "info.circle") }
+    }
 }
 
 /// Streams the original photo or video to disk instead of loading it into memory.
@@ -227,6 +363,7 @@ struct FileRow: View {
 
 struct Thumbnail: View {
     let item: FileItem
+    var side: CGFloat = 46
     @State private var image: UIImage?
 
     static func symbol(_ kind: FileKind) -> String {
@@ -252,13 +389,13 @@ struct Thumbnail: View {
                 Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08))
-                Image(systemName: Self.symbol(item.kind)).font(.title3).foregroundStyle(Theme.silver)
+                Image(systemName: Self.symbol(item.kind)).font(side > 60 ? Font.largeTitle.weight(.light) : Font.title3).foregroundStyle(Theme.silver)
             }
         }
         .accessibilityHidden(true)
         .task(id: item) {
             guard [.image, .video, .pdf, .document, .table, .model].contains(item.kind) else { return }
-            let request = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: 46, height: 46), scale: 3, representationTypes: .thumbnail)
+            let request = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: side, height: side), scale: 3, representationTypes: .thumbnail)
             image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
         }
     }

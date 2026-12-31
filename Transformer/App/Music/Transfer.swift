@@ -113,7 +113,7 @@ final class Transfer: ObservableObject {
     /// Files like "my_spotify_data.zip", which are shared to the app to be read, not to be kept.
     static func isExport(_ file: URL) -> Bool {
         let name = file.lastPathComponent.lowercased()
-        return ["zip", "csv", "json"].contains(file.pathExtension.lowercased()) && ["spotify", "exportify", "tunemymusic", "tune my music", "soundiiz"].contains { name.contains($0) }
+        return ["zip", "csv", "json"].contains(file.pathExtension.lowercased()) && ["spotify", "exportify", "tunemymusic", "tune my music", "soundiiz", ListWriter.mark.lowercased()].contains { name.contains($0) }
     }
 
     func read(files: [URL]) {
