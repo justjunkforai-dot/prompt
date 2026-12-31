@@ -64,6 +64,7 @@ final class Offline: ObservableObject {
     // MARK: What's here
 
     func has(_ tune: Tune) -> Bool { tune.source == "file" || here.contains(tune.id) }
+    func howMany(_ tunes: [Tune]) -> Int { tunes.filter { has($0) }.count }
     func canPlay(_ tune: Tune) -> Bool { !isOn || has(tune) }
     /// Everything that plays without internet, except the user's own files.
     var songs: [Tune] { let saved = store.downloads, ids = store.downloadNames; return saved + cached.filter { !ids.contains($0.id) } }
@@ -172,6 +173,12 @@ struct OfflineView: View {
     @ObservedObject private var store = MusicStore.shared
     @State private var files: [Tune] = []
 
+    private static func route(_ key: String) -> MusicRoute {
+        if key == "fresh" { return .mix("fresh") }
+        guard let id = UUID(uuidString: key) else { return .liked }
+        return .playlist(id)
+    }
+
     var body: some View {
         let songs = offline.songs, saved = store.downloads, all = songs + files
         VStack(alignment: .leading, spacing: 14) {
@@ -196,10 +203,10 @@ struct OfflineView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your lists").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 ForEach(offline.lists, id: \.key) { list in
-                    Button { library.music.append(list.key == "liked" ? .liked : list.key == "fresh" ? .mix("fresh") : UUID(uuidString: list.key).map { .playlist($0) } ?? .liked) } label: {
+                    Button { library.music.append(Self.route(list.key)) } label: {
                         HStack(spacing: 14) {
                             PlaylistCover(tunes: list.tunes, picture: list.picture).frame(width: 54, height: 54)
-                            VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(list.tunes.filter { offline.has($0) }.count) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 3) { Text(list.name).lineLimit(1); Text("\(offline.howMany(list.tunes)) of \(list.tunes.count) here").font(.footnote).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
