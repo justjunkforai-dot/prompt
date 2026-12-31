@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -55,6 +58,7 @@ import com.transformer.anyformat.ui.SettingsPage
 import com.transformer.anyformat.ui.TransformerTheme
 import java.time.ZonedDateTime
 import java.time.temporal.IsoFields
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -118,6 +122,14 @@ class MusicScreensTest : ScreenTest() {
         picture("music/front")
         Prefs.set("music-part", "library"); settle(); picture("music/library")
         scale = 1.5f; settle(); picture("music/library-big")
+        rule.onNodeWithTag("library-Downloads", useUnmergedTree = true).performTouchInput { click() }; settle()
+        assertEquals("large tiles can be tapped", 1, Library.music.size)
+        Go.back(); settle()
+        rule.onNodeWithTag("front").performTouchInput { swipeDown() }; settle()
+        rule.onNodeWithTag("music-search", useUnmergedTree = true).performTouchInput { click(); advanceEventTime(90); click() }; settle()
+        assertEquals("two quick taps open one page", listOf<MusicRoute>(MusicRoute.Search), Library.music)
+        rule.onNodeWithTag("music-field").assertIsFocused()
+        Go.back(); settle()
         Prefs.set("music-part", "discover"); settle(); picture("music/front-big")
         scale = 1f
         MusicStore.replace(MusicStore.Contents()); page(ForYou.Page()); settle(); picture("music/front-new")

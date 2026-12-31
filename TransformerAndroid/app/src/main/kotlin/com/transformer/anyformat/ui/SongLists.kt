@@ -299,7 +299,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         PageGlow(remember(playlist.picture, playlist.tunes) { playlist.picture?.let(::ownCover) ?: playlist.tunes.firstOrNull { it.art != null } })
         Page(playlist.name, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, begin = if (picking.isOn) ({ PickAll(picking, shown) }) else null, low = { PickingBar(picking, shown, playlist.name, remover) }, end = {
             if (picking.isOn) PickDone(picking)
-            else if (isEditing) GlassWord("Done") { isEditing = false }
+            else if (isEditing) PlainWord("Done") { isEditing = false }
             else GlassMore { close ->
                 var leaf by remember { mutableStateOf(PlaylistLeaf.all) }
                 when (leaf) {
@@ -385,7 +385,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 
 private fun chooseCover(id: String) = Pick.photos { photos ->
     App.scope.launch {
-        val picture = Pictures.square(ImageDecoder.createSource(App.context.contentResolver, photos.firstOrNull() ?: return@launch))
+        val picture = CardPictures.square(ImageDecoder.createSource(App.context.contentResolver, photos.firstOrNull() ?: return@launch))
         if (picture == null) Player.say("This picture couldn't be read.") else { Feel.success(); MusicStore.setPicture(picture, id) }
     }
 }

@@ -136,8 +136,9 @@ final class MusicStore: ObservableObject {
 
     /// Songs come back to where they were. What happened in the meantime stays.
     static func putBack(_ gone: Set<String>, from old: [Tune], into now: [Tune]) -> [Tune] {
-        var tunes = now, here = Set(now.map(\.id))
-        for (place, tune) in old.enumerated() where gone.contains(tune.id) && here.insert(tune.id).inserted { tunes.insert(tune, at: min(place, tunes.count)) }
+        let here = Set(now.map(\.id))
+        var tunes = now
+        for (place, tune) in old.enumerated() where gone.contains(tune.id) && !here.contains(tune.id) { tunes.insert(tune, at: min(place, tunes.count)) }
         return tunes
     }
 
@@ -235,7 +236,7 @@ final class MusicStore: ObservableObject {
     }
     /// Both go behind what's already there.
     func like(_ tunes: [Tune]) { note(tunes); let mine = Set(all.liked.map(\.id)); all.liked += tunes.filter { !mine.contains($0.id) } }
-    func keep(_ tunes: [Tune]) { let mine = Set(all.saved.map(\.id)); all.saved += tunes.filter { !mine.contains($0.id) } }
+    func keep(_ tunes: [Tune]) { note(tunes); let mine = Set(all.saved.map(\.id)); all.saved += tunes.filter { !mine.contains($0.id) } }
     /// Takes names out of everything.
     func forget(_ names: Set<String>) {
         var next = all

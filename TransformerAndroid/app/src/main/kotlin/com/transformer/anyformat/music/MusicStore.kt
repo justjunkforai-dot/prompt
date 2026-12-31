@@ -54,7 +54,8 @@ object MusicStore {
         val taste: Taste? = null, val pictures: Map<String, String>? = null,
     )
 
-    private var contents by mutableStateOf(Contents())
+    // Read before it becomes a state: the first one who asks may be somebody who's only allowed to look, and then nothing can be changed.
+    private var contents by mutableStateOf(read<Contents>(place) ?: Contents())
     var all: Contents
         get() = contents
         private set(value) { contents = value; ids = null; saveSoon() }
@@ -62,8 +63,6 @@ object MusicStore {
     private val place get() = File(Paths.support, "music.json")
     /** For quick answers about what's liked. */
     private var ids: Set<String>? = null
-
-    init { read<Contents>(place)?.let { contents = it } }
 
     /** What was saved in a file. Something that can't be read is put aside, so that nothing writes over it. */
     inline fun <reified T> read(file: File): T? {
@@ -209,7 +208,7 @@ object MusicStore {
     }
     /** Both go behind what's already there. */
     fun like(tunes: List<Tune>) { note(tunes); val mine = all.liked.mapTo(HashSet()) { it.id }; all = all.copy(liked = all.liked + tunes.filter { it.id !in mine }) }
-    fun keep(tunes: List<Tune>) { val mine = all.saved.mapTo(HashSet()) { it.id }; all = all.copy(saved = all.saved + tunes.filter { it.id !in mine }) }
+    fun keep(tunes: List<Tune>) { note(tunes); val mine = all.saved.mapTo(HashSet()) { it.id }; all = all.copy(saved = all.saved + tunes.filter { it.id !in mine }) }
     /** Takes names out of everything. */
     fun forget(names: Set<String>) {
         fun without(tunes: List<Tune>) = tunes.filter { it.id !in names }

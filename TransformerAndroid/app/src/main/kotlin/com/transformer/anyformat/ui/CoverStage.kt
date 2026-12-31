@@ -147,7 +147,7 @@ internal class Slide(var value: Float) {
                 // The rest of this touch means nothing any more.
                 do { val event = awaitPointerEvent(); event.changes.forEach { it.consume() } } while (event.changes.any { it.pressed })
             } finally { stage.letGo() }
-            if (isTap && stage.tapped(finger.position, side)) both(whole[0]?.takeIf { it.isAttached }?.localToWindow(finger.position) ?: finger.position, stage.tints)
+            if (isTap && stage.tapped(finger.position, side, finger.uptimeMillis)) both(whole[0]?.takeIf { it.isAttached }?.localToWindow(finger.position) ?: finger.position, stage.tints)
         }
     }) {
         if (mine == null) StageGlow(stage, isBig)
@@ -395,9 +395,9 @@ internal class Stage {
     private var tappedAt = 0L
     private var tappedPlace = Offset.Zero
     /** True for the second of two quick ones. */
-    fun tapped(place: Offset, side: Float): Boolean {
-        val now = System.nanoTime()
-        val isSecond = now - tappedAt < 380_000_000 && (place - tappedPlace).getDistance() < 60 * density
+    /** [now]: when the finger came down. How late the app hears of it doesn't matter. */
+    fun tapped(place: Offset, side: Float, now: Long): Boolean {
+        val isSecond = now - tappedAt < 420 && (place - tappedPlace).getDistance() < 60 * density
         if (!isRecord) ripple(place.x / side, place.y / side, if (isSecond) 1f else 0.75f)
         if (isSecond) tappedAt = 0 else { tappedAt = now; tappedPlace = place; Feel.tap() }
         return isSecond

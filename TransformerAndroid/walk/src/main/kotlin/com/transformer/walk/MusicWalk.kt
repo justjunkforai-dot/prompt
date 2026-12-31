@@ -112,7 +112,7 @@ class MusicWalk : Walk() {
         phone.click(x, y)
         sleep(1200)
         frames("ripple")
-        phone.click(x, y); phone.click(x, y)
+        tapTwice(x, y)
         snap("71c-hearts")
         sleep(1500)
         assertTrue("two taps on the cover like the song", has(By.desc("Remove from liked"), 5))
@@ -176,6 +176,39 @@ class MusicWalk : Walk() {
         // The system's own back button leads out of the search and not out of the app.
         phone.pressBack(); sleep(500); if (!has(tag("music-search"))) phone.pressBack()
         assertTrue("back leads to the front page", has(tag("music-search"), 10))
+    }
+
+    /** The place to search in answers to every tap, with and without a song at the bottom, and the keyboard comes each time. */
+    @Test fun searchBar() {
+        start()
+        val missed = ArrayList<String>()
+        fun keyboard() = "mInputShown=true" in shell("dumpsys input_method")
+        fun comes(what: String) {
+            val opened = has(tag("music-field"), 10)
+            var up = false
+            if (opened) for (n in 1..16) { up = keyboard(); if (up) break; sleep(500) }
+            say("search bar, $what: ${if (!opened) "NOT opened" else if (up) "fine" else "NO keyboard"}")
+            if (!up) { missed += what; snap("90-search-${missed.size}") }
+        }
+        fun leave() { for (n in 1..4) { if (has(tag("music-search"), 2) && !has(tag("music-field"))) return; phone.pressBack(); sleep(700) } }
+        for (round in 1..2) {
+            find(tag("music-search")); tap(tag("music-search")); comes("round $round")
+            // Without the keyboard, a tap on the field brings it back.
+            phone.pressBack(); sleep(1200)
+            if (has(tag("music-field"))) { tap(tag("music-field")); comes("round $round, the field again") }
+            leave()
+            val at = find(tag("music-search")).visibleCenter
+            tapTwice(at.x, at.y); comes("round $round, two quick taps")
+            sleep(500); phone.pressBack(); sleep(1000); phone.pressBack(); sleep(1500)
+            if (has(tag("music-field"))) missed += "round $round: there was a second page"
+            leave()
+            // Back, and at once in again.
+            tap(tag("music-search")); comes("round $round, before the change of mind")
+            phone.pressBack(); sleep(700); phone.pressBack(); sleep(150); phone.click(at.x, at.y); comes("round $round, changed its mind")
+            leave()
+            if (round == 1) { songs(); tap(tag("tune-Harbour")); find(tag("mini-player")); phone.pressBack(); sleep(800); tap(By.desc("Discover")); scroll(false); sleep(800) }
+        }
+        assertTrue("the search bar didn't answer: $missed", missed.isEmpty())
     }
 
     /** Very large letters, and the phone lying on its side: everything can still be reached. */

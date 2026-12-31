@@ -240,7 +240,7 @@ internal fun occasion(day: LocalDate): Period? = if ("monday" in SampleStart.wis
 
 /** Shows the picture before it goes anywhere: contents of a sheet. */
 @Composable private fun ColumnScope.ReplaySharing(title: String, replay: Replay) {
-    val image by produceState<Bitmap?>(null, replay) { value = Pictures.look(replay.songs.firstOrNull()?.tune).let { look -> Pictures.draw(look.tints, replayPicture(title, replay, look)) } }
+    val image by produceState<Bitmap?>(null, replay) { value = CardPictures.look(replay.songs.firstOrNull()?.tune).let { look -> CardPictures.draw(look.tints, replayPicture(title, replay, look)) } }
     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), Alignment.Center) {
         val made = image
         if (made == null) CircularProgressIndicator(Modifier.size(34.dp), Color.White, 3.dp)
@@ -250,7 +250,7 @@ internal fun occasion(day: LocalDate): Period? = if ("monday" in SampleStart.wis
 }
 
 /** The picture is as tall as phones are: 360 by 640 points. */
-internal fun replayPicture(title: String, replay: Replay, look: Pictures.Look): CardPaper.() -> Pair<Float, CardPen.() -> Unit> = {
+internal fun replayPicture(title: String, replay: Replay, look: CardPictures.Look): CardPaper.() -> Pair<Float, CardPen.() -> Unit> = {
     val edge = 28f; val top = 40f; val high = 640f; val wide = CardPaper.WIDTH - 2 * edge
     val name = words("Replay", 15f, 600, wide, 0.7f)
     val time = words(title, 28f, 700, wide, least = 0.6f)

@@ -63,7 +63,7 @@ import com.transformer.anyformat.ui.LyricLine
 import com.transformer.anyformat.ui.LyricsPick
 import com.transformer.anyformat.ui.MusicFront
 import com.transformer.anyformat.ui.MusicRoute
-import com.transformer.anyformat.ui.Pictures
+import com.transformer.anyformat.ui.CardPictures
 import com.transformer.anyformat.ui.ReplayCard
 import com.transformer.anyformat.ui.ReplayRow
 import com.transformer.anyformat.ui.Root
@@ -188,12 +188,12 @@ class MusicToolsTest : ScreenTest() {
     @Test fun aPictureForAPlaylist() {
         val list = MusicStore.makePlaylist("Picture", MusicSamples.songs(5))
         val wide = picture(900, 500) { canvas, paint -> canvas.drawColor(Color.RED); paint.color = Color.BLUE; canvas.drawRect(200f, 0f, 700f, 500f, paint) }
-        val small = done { Pictures.square(source(wide)) }!!
+        val small = done { CardPictures.square(source(wide)) }!!
         val image = BitmapFactory.decodeByteArray(small, 0, small.size)
         assertEquals(listOf(600, 600), listOf(image.width, image.height))
         assertTrue("only the middle is left", listOf(3, 300, 596).all { Color.blue(image.getPixel(it, 300)) > 200 })
         assertTrue(small.size < 120_000)
-        assertNull(done { Pictures.square(source("no picture".toByteArray())) })
+        assertNull(done { CardPictures.square(source("no picture".toByteArray())) })
         MusicStore.setPicture(small, list.id)
         val name = MusicStore.playlist(list.id)!!.picture!!
         assertArrayEquals(small, Beside.data("covers", name))
@@ -467,15 +467,15 @@ class MusicToolsTest : ScreenTest() {
     }
 
     @Test fun cardsAreDrawn() {
-        val look = done { Pictures.look(MusicSamples.song(2)) }
+        val look = done { CardPictures.look(MusicSamples.song(2)) }
         assertNotNull(look.cover); assertEquals(4, look.tints.size)
         val replay = Replay(history() + Taste.Listen(MusicSamples.long, System.currentTimeMillis(), 1.0, false, false), Replay.Period.always)
-        val full = done { Pictures.draw(look.tints, replayPicture("30 Dec 2025 – 5 Jan 2026", replay, look)) }
+        val full = done { CardPictures.draw(look.tints, replayPicture("30 Dec 2025 – 5 Jan 2026", replay, look)) }
         assertEquals(1080 to 1920, full.width to full.height)
-        val little = done { Pictures.draw(emptyList(), replayPicture("All time", Replay(listOf(Taste.Listen(tune("Heard"), System.currentTimeMillis(), 1.0, false, false)), Replay.Period.always), Pictures.Look(null, emptyList()))) }
+        val little = done { CardPictures.draw(emptyList(), replayPicture("All time", Replay(listOf(Taste.Listen(tune("Heard"), System.currentTimeMillis(), 1.0, false, false)), Replay.Period.always), CardPictures.Look(null, emptyList()))) }
         assertEquals(1080 to 1920, little.width to little.height)
-        val one = done { Pictures.draw(look.tints, lyricsCard(MusicSamples.song(2), listOf("Only one line"), look)) }
-        val five = done { Pictures.draw(emptyList(), lyricsCard(MusicSamples.long, List(4) { "A line that is so long that it doesn't fit" } + "ضوء الصباح على البحر", Pictures.Look(null, emptyList()))) }
+        val one = done { CardPictures.draw(look.tints, lyricsCard(MusicSamples.song(2), listOf("Only one line"), look)) }
+        val five = done { CardPictures.draw(emptyList(), lyricsCard(MusicSamples.long, List(4) { "A line that is so long that it doesn't fit" } + "ضوء الصباح على البحر", CardPictures.Look(null, emptyList()))) }
         assertEquals(1080, one.width); assertEquals(1080, five.width)
         assertTrue("it grows with the words", five.height > one.height + 600)
         keep(full, "card-replay"); keep(little, "card-little"); keep(one, "card-line"); keep(five, "card-lines")

@@ -107,9 +107,9 @@ class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Ro
 }
 
 /** Stands where the way back is. */
-@Composable fun PickAll(picking: SongPicking, songs: List<Tune>) = GlassWord(if (picking.hasAll(songs)) "Select none" else "Select all") { Feel.tick(); picking.toggleAll(songs) }
-@Composable fun PickDone(picking: SongPicking) = GlassWord("Done", FontWeight.SemiBold) { picking.stop() }
-@Composable fun GlassWord(text: String, weight: FontWeight = FontWeight.Medium, onTap: () -> Unit) = Box(Modifier.tap(onTap = onTap).glass(21.dp).heightIn(min = 42.dp).padding(horizontal = 18.dp), Alignment.Center) { Text(text, style = Type.headline.copy(fontWeight = weight), maxLines = 1) }
+@Composable fun PickAll(picking: SongPicking, songs: List<Tune>) = PlainWord(if (picking.hasAll(songs)) "Select none" else "Select all") { Feel.tick(); picking.toggleAll(songs) }
+@Composable fun PickDone(picking: SongPicking) = PlainWord("Done", FontWeight.SemiBold) { picking.stop() }
+@Composable fun PlainWord(text: String, weight: FontWeight = FontWeight.Medium, onTap: () -> Unit) = Box(Modifier.tap(onTap = onTap).glass(21.dp).heightIn(min = 42.dp).padding(horizontal = 18.dp), Alignment.Center) { Text(text, style = Type.headline.copy(fontWeight = weight), maxLines = 1) }
 
 /** What can be done with the picked songs. [folder]: where downloads go, which is the name of the list. */
 @Composable fun PickingBar(picking: SongPicking, songs: List<Tune>, folder: String, remover: SongRemover? = null) = AnimatedVisibility(picking.isOn, enter = fadeIn(Motion.fade()) + slideInVertically(Motion.snappy()) { it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.snappy()) { it }) {

@@ -116,7 +116,7 @@ class CardPen(private val page: DrawScope) {
     }
 }
 
-object Pictures {
+object CardPictures {
     /** The middle of a picture, as a small JPEG. Null when it can't be read. */
     suspend fun square(source: ImageDecoder.Source, side: Int = 600): ByteArray? = withContext(Dispatchers.IO) {
         try {
@@ -196,11 +196,11 @@ object Pictures {
     var isRefused by remember { mutableStateOf(false) }
     val title = remember(name) { name.replace(Regex("""[/\\:?%*|"<>\p{Cntrl}]"""), "-").take(80).trimEnd { it.isHighSurrogate() } }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SilverButton("Share", Modifier.weight(1f).testTag("card-share"), Icons.Rounded.Share, image != null) { scope.launch { Pictures.file(image ?: return@launch, title)?.let { Share.files(listOf(it)) } } }
+        SilverButton("Share", Modifier.weight(1f).testTag("card-share"), Icons.Rounded.Share, image != null) { scope.launch { CardPictures.file(image ?: return@launch, title)?.let { Share.files(listOf(it)) } } }
         GlassButton(if (isSaved) "Saved" else "Save", Modifier.weight(1f).testTag("card-save"), if (isSaved) Icons.Rounded.Check else Icons.Rounded.Download, image != null && !isSaved && !isBusy) {
             // It takes a moment, and a second touch would make a second picture.
             isBusy = true
-            scope.launch { val done = Pictures.save(image ?: return@launch, title); isBusy = false; if (done) Feel.success(); isSaved = done; isRefused = !done }
+            scope.launch { val done = CardPictures.save(image ?: return@launch, title); isBusy = false; if (done) Feel.success(); isSaved = done; isRefused = !done }
         }
     }
     if (isRefused) Text("It couldn't be saved. Transformer needs to be allowed to add pictures, and there has to be room for them.", style = Type.footnote, color = Theme.second, textAlign = TextAlign.Center)

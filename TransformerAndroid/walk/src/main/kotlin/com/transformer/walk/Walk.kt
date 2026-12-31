@@ -80,6 +80,16 @@ abstract class Walk {
     }
     protected fun hold(what: BySelector) { val at = find(what).visibleCenter; press(at.x, at.y, 900) }
     protected fun press(x: Int, y: Int, milliseconds: Int) { phone.swipe(arrayOf(Point(x, y), Point(x, y)), milliseconds / 5) }
+    /** Two taps, as close to each other as a finger makes them, however slow this computer is. */
+    protected fun tapTwice(x: Int, y: Int) {
+        val begin = android.os.SystemClock.uptimeMillis() - 200
+        fun touch(what: Int, down: Long, at: Long) {
+            val event = android.view.MotionEvent.obtain(begin + down, begin + at, what, x.toFloat(), y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
+            InstrumentationRegistry.getInstrumentation().uiAutomation.injectInputEvent(event, true); event.recycle()
+        }
+        touch(android.view.MotionEvent.ACTION_DOWN, 0, 0); touch(android.view.MotionEvent.ACTION_UP, 0, 40)
+        touch(android.view.MotionEvent.ACTION_DOWN, 160, 160); touch(android.view.MotionEvent.ACTION_UP, 160, 200)
+    }
     /** From here to there, in parts of the screen. */
     protected fun swipe(x: Double, y: Double, toX: Double, toY: Double, steps: Int = 24) { phone.swipe((width * x).toInt(), (height * y).toInt(), (width * toX).toInt(), (height * toY).toInt(), steps) }
     protected fun scroll(down: Boolean = true) = swipe(0.5, if (down) 0.72 else 0.35, 0.5, if (down) 0.3 else 0.75)

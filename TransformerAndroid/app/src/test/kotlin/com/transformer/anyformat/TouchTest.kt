@@ -78,6 +78,15 @@ class TouchTest : PlayerFilms() {
         go(900); assertFalse(Player.isOpen)
     }
 
+    /** A busy phone passes a whole swipe on in one piece. */
+    @Test fun swipesInOnePiece() {
+        starts()
+        tag("mini-player").performTouchInput { down(center); moveBy(Offset(0f, -900f), 60); up() }
+        go(1600); assertTrue("pulled up", Player.isOpen)
+        rule.onRoot().performTouchInput { down(Offset(width / 2f, height * 0.25f)); moveBy(Offset(0f, height * 0.5f), 90); up() }
+        go(1600); assertFalse("pulled down", Player.isOpen)
+    }
+
     /** The system's way back, held by the finger: it shows where it leads, and can change its mind. */
     @Test fun backWithTheFinger() {
         starts(true)

@@ -29,16 +29,15 @@ object Go {
     /** What a tap does: songs play, everything else opens. [spot] is the key the cover was given with [zooms], so that the page grows out of it. */
     fun tap(tune: Tune, among: List<Tune> = emptyList(), spot: String? = null) {
         if (!tune.plays) {
-            Zoom.source = spot
-            Library.music = Library.music + MusicRoute.Page(tune)
-            return
+            return to(MusicRoute.Page(tune), spot)
         }
         Feel.tap()
         if (!Offline.canPlay(tune)) return Player.say("“${tune.title}” isn't on this phone, and you're offline.")
         val place = among.indexOf(tune)
         if (among.size > 1 && place >= 0) Player.play(among, at = place) else Player.play(listOf(tune))
     }
-    fun to(route: MusicRoute, spot: String? = null) { Zoom.source = spot; Library.music = Library.music + route }
+    /** Two quick taps open one page and not two. */
+    fun to(route: MusicRoute, spot: String? = null) { if (Library.music.lastOrNull() == route) return; Zoom.source = spot; Library.music = Library.music + route }
     /** Opens a page from anywhere, also from the big player. */
     fun open(tune: Tune) {
         Player.isOpen = false

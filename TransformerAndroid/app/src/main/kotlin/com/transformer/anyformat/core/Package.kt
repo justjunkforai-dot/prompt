@@ -5,7 +5,7 @@ import java.util.zip.ZipFile
 
 /** Reads members of a zip-based document (docx, xlsx, odt, epub…). */
 class Package(file: File) : AutoCloseable {
-    private val zip: ZipFile? = try { ZipFile(file).takeIf { it.size() > 0 } } catch (_: Exception) { null }
+    private val zip: ZipFile? = try { ZipFile(file).takeIf { it.size() > 0 } } catch (e: Exception) { if (App.hasPhone) android.util.Log.w("Transformer", "${file.length()} bytes don't open as a document: $e"); null }
     /** What libarchive still gets out of a broken one. */
     private val rest = HashMap<String, ByteArray>()
     private val names = HashMap<String, String>()
@@ -16,7 +16,11 @@ class Package(file: File) : AutoCloseable {
             if (head.size == 8 && head[0] == 0xD0.toByte() && head[1] == 0xCF.toByte()) throw AppError("This document is locked with a password, and that kind of lock can't be opened here.")
             val work = Paths.fresh()
             try { runCatching { Archive.unpackDocument(file, work) }; for (item in work.walk()) if (item.isFile) rest[item.relativeTo(work).path] = item.readBytes() } finally { work.deleteRecursively() }
-            if (rest.isEmpty()) throw AppError("This document is damaged.")
+            if (rest.isEmpty()) {
+                // Can it be read at all? Otherwise the phone says why not.
+                file.inputStream().use { it.read() }
+                throw AppError("This document is damaged.")
+            }
         }
         for (name in zip?.entries()?.asSequence()?.filter { !it.isDirectory }?.map { it.name } ?: rest.keys.asSequence()) names[plain(name).lowercase()] = name
     }

@@ -73,10 +73,10 @@ internal class LyricsShare(val tune: Tune, val lines: List<LyricLine>, val first
 /** Which lines, how it looks, and where it goes: contents of a sheet. */
 @Composable internal fun ColumnScope.LyricsSharing(share: LyricsShare) {
     var pick by remember(share) { mutableStateOf(LyricsPick(share.first)) }
-    val look by produceState<Pictures.Look?>(null, share) { value = Pictures.look(share.tune) }
+    val look by produceState<CardPictures.Look?>(null, share) { value = CardPictures.look(share.tune) }
     var image by remember(share) { mutableStateOf<Bitmap?>(null) }
     // The card before stays until the next one is drawn.
-    LaunchedEffect(pick, look) { look?.let { image = Pictures.draw(it.tints, lyricsCard(share.tune, pick.text(share.lines), it)) } }
+    LaunchedEffect(pick, look) { look?.let { image = CardPictures.draw(it.tints, lyricsCard(share.tune, pick.text(share.lines), it)) } }
     fun choose(place: Int) { val next = pick.toggle(place); if (next == null) Feel.land() else { Feel.tick(); pick = next } }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         // On screens that lie down the card is next to the words.
@@ -118,7 +118,7 @@ internal class LyricsShare(val tune: Tune, val lines: List<LyricLine>, val first
 }
 
 /** The picture: 360 points wide and as high as the words need. */
-internal fun lyricsCard(tune: Tune, lines: List<String>, look: Pictures.Look): CardPaper.() -> Pair<Float, CardPen.() -> Unit> = {
+internal fun lyricsCard(tune: Tune, lines: List<String>, look: CardPictures.Look): CardPaper.() -> Pair<Float, CardPen.() -> Unit> = {
     val edge = 28f; val side = 54f; val wide = CardPaper.WIDTH - 2 * edge
     val names = listOfNotNull(words(tune.title, 17f, 600, wide - side - 12), tune.artist?.let { words(it, 15f, 400, wide - side - 12, 0.75f) })
     val text = lines.map { words(it, 26f, 700, wide, lines = Int.MAX_VALUE, fills = true) }

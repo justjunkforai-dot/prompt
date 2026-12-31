@@ -340,7 +340,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
                     if (moves.open.isRunning || (if (isSmall) way.y < 0 else way.y > 0 && (isCover || !stage(now).contains(at)))) CardPull.card else CardPull.ignored
                 } else if (isSmall) CardPull.names
                 else if (isCover && !Player.showsVideo && moves.open.value > 0.98f && plan.cover.inflate(20f).contains(at)) CardPull.cover else CardPull.ignored
-                way = Offset.Zero
+                // What goes beyond the threshold counts: when the phone is busy, a whole swipe can come in one piece.
+                way *= 1 - slop / way.getDistance()
                 from = when (pull) { CardPull.card -> moves.open.value; CardPull.cover -> moves.aside.value; CardPull.names -> moves.nudge.value; else -> 0f }
             }
             when (pull) {
@@ -355,8 +356,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
         val speed = tracker.calculateVelocity()
         when (pull) {
             CardPull.card -> moves.release(speed.y)
-            CardPull.cover -> moves.aside.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 90 * u || abs(coming) > 260 * u && coming * far > 0) moves.throwAway(if (far < 0) -1 else 1, now.whole.width) else moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f), speed.x) }
-            CardPull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far > 0) moves.skip(if (far < 0) -1 else 1, u) else moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f) }
+            CardPull.cover -> moves.aside.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 90 * u || abs(coming) > 260 * u && coming * far >= 0) moves.throwAway(if (far < 0) -1 else 1, now.whole.width) else moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f), speed.x) }
+            CardPull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far >= 0) moves.skip(if (far < 0) -1 else 1, u) else moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f) }
             else -> {}
         }
         pull = CardPull.none

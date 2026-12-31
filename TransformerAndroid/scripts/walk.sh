@@ -48,7 +48,8 @@ if 'OK (' not in text and not bad: print(f'WALK Android {api}: it broke off\n' +
 log = (out / 'logcat.txt').read_text(errors='replace').splitlines()
 for line in log:
     if ' WALK ' in line or 'WALK    :' in line: print('CHECKED ' + re.sub(r'^.*?WALK\s*:\s*', '', line)[:3200])
+    if re.search(r' Transformer\s*: ', line): print('CHECKED the app says: ' + re.sub(r'^.*? Transformer\s*:\s*', '', line)[:600])
 for n, line in enumerate(log):
-    if 'FATAL EXCEPTION' in line or 'Fatal signal' in line: print('CRASH ' + '\n    '.join(log[n:n + 22]))
+    if 'FATAL EXCEPTION' in line or 'Fatal signal' in line: print('CRASH ' + '\n    '.join(log[n:n + 22] + [l for m, l in enumerate(log[n + 22:n + 200], n + 22) if any('Caused by' in log[k] for k in range(m - 6, m + 1))]))
 sys.exit(1 if bad else 0)
 PY

@@ -162,6 +162,8 @@ final class MusicToolsTests: XCTestCase {
         XCTAssertEqual(names("b", "xacdef"), "xbacdef", "what came in the meantime stays")
         XCTAssertEqual(names("bc", "acdef"), "abcdef", "nothing is there twice")
         XCTAssertEqual(names("f", "a"), "af", "the end may be nearer now")
+        let twice = "abca".map { tune(String($0)) }
+        XCTAssertEqual(MusicStore.putBack([twice[0].id], from: twice, into: [twice[1], twice[2]]).map(\.title).joined(), "abca", "a song that was there twice comes back twice")
     }
 
     func testUndoInTheLibrary() throws {

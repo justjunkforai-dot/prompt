@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +38,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,7 +127,16 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
     val focused = LocalFocusManager.current
     var isTyping by remember { mutableStateOf(false) }
     var bar by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { if (state.asked.isEmpty()) { delay(450); runCatching { focus.requestFocus() } } }
+    val letters = LocalSoftwareKeyboardController.current
+    val isUp = rememberUpdatedState(WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0)
+    // Somebody who goes back and changes his mind on the way comes to the same page again.
+    val isShown = LocalPage.current?.transition?.targetState?.let { it == EnterExitState.Visible } != false
+    LaunchedEffect(isShown) {
+        if (!isShown || state.asked.isNotEmpty()) return@LaunchedEffect
+        delay(400)
+        // A busy phone may not listen the first time.
+        for (attempt in 1..3) { if (isUp.value) break; runCatching { focus.requestFocus() }; letters?.show(); delay(300) }
+    }
     LaunchedEffect(state.text) { state.suggest() }
     LaunchedEffect(state.question) { state.answer() }
     // The keyboard makes room for whoever looks around.
@@ -138,7 +150,8 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         val page = state.page
         val keys = remember(page) { page?.shelves.orEmpty().map { keysOf(it.items) } }
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(room.calculateStart(), room.calculateTopPadding(), room.calculateEnd(), maxOf(room.calculateBottomPadding(), keyboard + 16.dp))) {
-            if (isTyping || state.asked.isEmpty()) {
+            // What was found stays until there's something better to show.
+            if (state.asked.isEmpty() || isTyping && (past && MusicStore.all.searches.isNotEmpty() || !past && state.words.isNotEmpty())) {
                 val searches = MusicStore.all.searches
                 if (past && searches.isNotEmpty()) item("recent") {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +188,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         Column(Modifier.fillMaxWidth().onSizeChanged { bar = it.height }) {
             Column(Modifier.fillMaxWidth().background(Theme.ink.copy(0.96f)).padding(top = pad.calculateTopPadding())) {
                 val sides = PaddingValues(0.dp).withSides(isUnderHeader = false)
-                Field(state.text, { state.text = it }, "Songs, artists, albums or a link", Modifier.padding(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()).focusRequester(focus).onFocusChanged { isTyping = it.isFocused }.testTag("music-field"), Icons.Rounded.Search,
+                Field(state.text, { state.text = it }, "Songs, artists, albums or a link", Modifier.padding(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()).focusRequester(focus).onFocusChanged { isTyping = it.isFocused; if (it.isFocused) letters?.show() }.testTag("music-field"), Icons.Rounded.Search,
                     KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search), KeyboardActions(onSearch = { ask(state.text) }), end = { ClearField(state.text.isNotEmpty()) { state.text = ""; focus.requestFocus() } })
                 LazyRow(contentPadding = PaddingValues(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                     items(filters, { it.first }) { (key, name) -> Pill(name, state.filter == key, Modifier.testTag("filter-$key")) { state.filter = key; if (state.text.isNotBlank()) ask(state.text) } }
