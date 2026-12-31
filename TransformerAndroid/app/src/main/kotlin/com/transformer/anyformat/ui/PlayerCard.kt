@@ -309,7 +309,7 @@ internal class Shown(val moves: CardMoves, val plans: Plans, val whole: Size, va
 /** How round the corners of the screen itself are, in pixels. */
 private fun screenCorner(view: View): Float = if (Build.VERSION.SDK_INT >= 31) (view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0).toFloat() else 0f
 
-private enum class Pull { none, card, cover, names, ignored }
+private enum class CardPull { none, card, cover, names, ignored }
 /** One finger for all of it: up and down moves the card, to the side changes the song. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(moves: CardMoves, face: () -> Shown) = awaitEachGesture {
     val first = awaitFirstDown(requireUnconsumed = false)
@@ -317,49 +317,49 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
     val now = face()
     val u = now.u
     val slop = viewConfiguration.touchSlop
-    var pull = Pull.none
+    var pull = CardPull.none
     var way = Offset.Zero
     var from = 0f
     try {
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
             // Bars, lists and the record know what to do with it themselves.
-            if (change.isConsumed) { if (pull == Pull.none) pull = Pull.ignored; if (pull == Pull.ignored && change.pressed) continue }
+            if (change.isConsumed) { if (pull == CardPull.none) pull = CardPull.ignored; if (pull == CardPull.ignored && change.pressed) continue }
             tracker.addPointerInputChange(change)
             way += change.positionChange()
-            if (pull == Pull.none && way.getDistance() > slop) {
+            if (pull == CardPull.none && way.getDistance() > slop) {
                 val isSmall = moves.goal == 0f
                 val at = Offset(first.position.x / u, first.position.y / u)
                 val plan = now.plans.cover
                 val isCover = CardState.side == CardState.Side.cover
                 pull = if (abs(way.y) > abs(way.x)) {
                     // Lyrics and the queue scroll by themselves. On its way, the card can be caught anywhere.
-                    if (moves.open.isRunning || (if (isSmall) way.y < 0 else way.y > 0 && (isCover || !stage(now).contains(at)))) Pull.card else Pull.ignored
-                } else if (isSmall) Pull.names
-                else if (isCover && !Player.showsVideo && moves.open.value > 0.98f && plan.cover.inflate(20f).contains(at)) Pull.cover else Pull.ignored
+                    if (moves.open.isRunning || (if (isSmall) way.y < 0 else way.y > 0 && (isCover || !stage(now).contains(at)))) CardPull.card else CardPull.ignored
+                } else if (isSmall) CardPull.names
+                else if (isCover && !Player.showsVideo && moves.open.value > 0.98f && plan.cover.inflate(20f).contains(at)) CardPull.cover else CardPull.ignored
                 way = Offset.Zero
-                from = when (pull) { Pull.card -> moves.open.value; Pull.cover -> moves.aside.value; Pull.names -> moves.nudge.value; else -> 0f }
+                from = when (pull) { CardPull.card -> moves.open.value; CardPull.cover -> moves.aside.value; CardPull.names -> moves.nudge.value; else -> 0f }
             }
             when (pull) {
-                Pull.card -> moves.drag(from - way.y / moves.travel)
-                Pull.cover -> moves.aside.set(from + way.x)
-                Pull.names -> moves.nudge.set(from + way.x * 0.8f)
+                CardPull.card -> moves.drag(from - way.y / moves.travel)
+                CardPull.cover -> moves.aside.set(from + way.x)
+                CardPull.names -> moves.nudge.set(from + way.x * 0.8f)
                 else -> {}
             }
-            if (pull != Pull.none && pull != Pull.ignored) change.consume()
+            if (pull != CardPull.none && pull != CardPull.ignored) change.consume()
             if (!change.pressed) break
         }
         val speed = tracker.calculateVelocity()
         when (pull) {
-            Pull.card -> moves.release(speed.y)
-            Pull.cover -> moves.aside.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 90 * u || abs(coming) > 260 * u && coming * far > 0) moves.throwAway(if (far < 0) -1 else 1, now.whole.width) else moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f), speed.x) }
-            Pull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far > 0) moves.skip(if (far < 0) -1 else 1, u) else moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f) }
+            CardPull.card -> moves.release(speed.y)
+            CardPull.cover -> moves.aside.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 90 * u || abs(coming) > 260 * u && coming * far > 0) moves.throwAway(if (far < 0) -1 else 1, now.whole.width) else moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f), speed.x) }
+            CardPull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far > 0) moves.skip(if (far < 0) -1 else 1, u) else moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f) }
             else -> {}
         }
-        pull = Pull.none
+        pull = CardPull.none
     } finally {
         // The system took the finger away.
-        when (pull) { Pull.card -> moves.release(0f); Pull.cover -> moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f)); Pull.names -> moves.nudge.go(0f, Springs.of(0.46f, 0.84f, 0.5f)); else -> {} }
+        when (pull) { CardPull.card -> moves.release(0f); CardPull.cover -> moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f)); CardPull.names -> moves.nudge.go(0f, Springs.of(0.46f, 0.84f, 0.5f)); else -> {} }
     }
 }
 private fun stage(now: Shown): Rect = now.plans.other.stage

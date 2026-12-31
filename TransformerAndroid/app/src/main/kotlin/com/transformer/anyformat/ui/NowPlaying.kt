@@ -207,24 +207,24 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     }
 }
 
-private enum class Leaf(val title: String) { all(""), feels("Music Haptics"), sleeps("Sleep timer"), speeds("Speed") }
+private enum class PlayerLeaf(val title: String) { all(""), feels("Music Haptics"), sleeps("Sleep timer"), speeds("Speed") }
 @Composable private fun ColumnScope.More(tune: Tune, vinyl: MutableState<Boolean>, close: () -> Unit) {
-    var leaf by remember { mutableStateOf(Leaf.all) }
-    if (leaf != Leaf.all) { MenuItem(leaf.title, Icons.AutoMirrored.Rounded.ArrowBackIos, "Back") { leaf = Leaf.all }; MenuLine() }
+    var leaf by remember { mutableStateOf(PlayerLeaf.all) }
+    if (leaf != PlayerLeaf.all) { MenuItem(leaf.title, Icons.AutoMirrored.Rounded.ArrowBackIos, "Back") { leaf = PlayerLeaf.all }; MenuLine() }
     when (leaf) {
-        Leaf.all -> {
+        PlayerLeaf.all -> {
             TuneMenuItems(tune, close)
             MenuLine()
             MenuItem(if (vinyl.value) "Show the cover" else "Turn it into a record", if (vinyl.value) Icons.Rounded.Image else Icons.Rounded.Album) { close(); CardState.side = CardState.Side.cover; vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value); Feel.land() }
-            if (MusicHaptics.isPossible && MusicHaptics.isOn) MenuItem("Music Haptics", Icons.Rounded.Vibration, MusicHaptics.part.title, more = true) { leaf = Leaf.feels }
-            MenuItem("Sleep timer", Icons.Rounded.Bedtime, more = true) { leaf = Leaf.sleeps }
+            if (MusicHaptics.isPossible && MusicHaptics.isOn) MenuItem("Music Haptics", Icons.Rounded.Vibration, MusicHaptics.part.title, more = true) { leaf = PlayerLeaf.feels }
+            MenuItem("Sleep timer", Icons.Rounded.Bedtime, more = true) { leaf = PlayerLeaf.sleeps }
             MenuItem("Equalizer", Icons.Rounded.Tune) { close(); CardState.equalizer = true }
-            MenuItem("Speed", Icons.Rounded.Speed, if (Player.speed == 1f) null else speedText(Player.speed), more = true) { leaf = Leaf.speeds }
+            MenuItem("Speed", Icons.Rounded.Speed, if (Player.speed == 1f) null else speedText(Player.speed), more = true) { leaf = PlayerLeaf.speeds }
             MenuItem("Stop and clear", Icons.Rounded.Close, danger = true) { close(); Player.isOpen = false; Player.close() }
         }
-        Leaf.feels -> for (part in MusicHaptics.Part.entries) MenuItem(part.title, chosen = MusicHaptics.part == part) { MusicHaptics.part = part; close() }
-        Leaf.sleeps -> SleepItems(close)
-        Leaf.speeds -> for (speed in listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)) MenuItem(speedText(speed), chosen = Player.speed == speed) { Player.speed = speed; close() }
+        PlayerLeaf.feels -> for (part in MusicHaptics.Part.entries) MenuItem(part.title, chosen = MusicHaptics.part == part) { MusicHaptics.part = part; close() }
+        PlayerLeaf.sleeps -> SleepItems(close)
+        PlayerLeaf.speeds -> for (speed in listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)) MenuItem(speedText(speed), chosen = Player.speed == speed) { Player.speed = speed; close() }
     }
 }
 private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
