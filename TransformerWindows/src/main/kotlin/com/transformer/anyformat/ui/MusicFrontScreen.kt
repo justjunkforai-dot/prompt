@@ -136,6 +136,17 @@ import kotlinx.coroutines.launch
 private val day = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 internal fun greeting(hour: Int) = when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
 
+/** Which of these lists the music comes from. Two of them can hold the same songs: then it's the one with the same order. */
+@Composable internal fun soundingList(lists: List<MusicStore.Playlist>): String? {
+    val all = lists.filter { sounds(it.tunes) }
+    if (all.size < 2) return all.firstOrNull()?.id
+    val queue = Player.queue
+    return remember(all, queue) {
+        val order = queue.filter { !it.automatic }.map { it.tune.id }
+        (all.firstOrNull { list -> val ids = list.tunes.map { it.id }; order.filter { it in ids } == ids.filter { it in order } } ?: all.first()).id
+    }
+}
+
 /** Whether what plays comes from this list, and not only from another one with some of the same songs. */
 @Composable internal fun sounds(tunes: List<Tune>): Boolean {
     if (!Player.isPlaying || tunes.isEmpty()) return false
@@ -213,7 +224,7 @@ internal fun greeting(hour: Int) = when (hour) { in 5..11 -> "Good morning"; in 
 private fun kindOf(mix: Mix) = when {
     mix.id == "fresh" -> "Just out"
     mix.id == "weekly" -> "New every Monday"
-    mix.id == "repeat" -> "You can't stop"
+    mix.id == "repeat" -> "Again and again"
     mix.id == "rediscover" -> "Long time no hear"
     mix.id.startsWith("daily") -> "Made for you today"
     else -> "Made for you"

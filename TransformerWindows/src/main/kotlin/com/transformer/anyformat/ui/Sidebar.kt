@@ -92,7 +92,7 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
                     Text("From Spotify, Apple Music and other apps, or start a new one with +.", style = Type.caption, color = Theme.second)
                 }
             }
-            items(all.playlists, { it.id }) { ListLine(it, isSlim) }
+            items(all.playlists, { it.id }) { ListLine(it, isSlim, soundingList(all.playlists) == it.id) }
         }
         Column(Modifier.padding(horizontal = 9.dp).padding(bottom = 9.dp)) {
             Spacer(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().height(0.7.dp).background(Color.White.copy(0.09f)))
@@ -173,7 +173,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
         .rightClick(held).tapOrHold(held, 0.985f, onTap = onTap).testTag(tag).semantics { selected = on; contentDescription = name }.heightIn(min = 38.dp).padding(horizontal = if (SideBar.isSlim) 0.dp else 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, content)
 }
 
-@Composable private fun ListLine(playlist: MusicStore.Playlist, isSlim: Boolean) {
+@Composable private fun ListLine(playlist: MusicStore.Playlist, isSlim: Boolean, plays: Boolean) {
     val route = MusicRoute.Playlist(playlist.id)
     val held = remember { Held() }
     val key = "list " + playlist.id
@@ -186,7 +186,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
                 Box(Modifier.size(if (isSlim) 48.dp else 30.dp, 40.dp), Alignment.Center) { if (playlist.tunes.isEmpty() && playlist.picture == null) Box(Modifier.size(30.dp).pane(7.dp), Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.size(16.dp), Theme.second) } else PlaylistCover(playlist.tunes, Modifier.size(30.dp), 7.dp, playlist.picture) }
                 if (!isSlim) {
                     Text(playlist.name, Modifier.weight(1f), style = word, color = if (isHere(route)) Color.White else Color.White.copy(0.84f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (sounds(playlist.tunes)) PlayingBars(Modifier.size(15.dp))
+                    if (plays) PlayingBars(Modifier.size(15.dp))
                 }
             }
         }

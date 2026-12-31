@@ -64,3 +64,6 @@ items(rows, { it.id }, { "row" }) { Movable(it, order) } => items(rows, { it.id 
 # Shuffle and repeat are in the bar below. Here is what plays now, and whether the app goes on by itself.
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), Arrangement.spacedBy(8.dp)) { => NowRow(); if (false) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), Arrangement.spacedBy(8.dp)) {
 if (Player.autoplays) item("mood", "mood") { Mood(Modifier.moves(), rows.size > own) } => item(if (Player.autoplays) "mood" else "no mood", "mood") { AutoplayRow(Modifier.moves(), rows.size > own) }
+# How often it was played stands in a column of its own, down to the same edge as everything else.
+Row(Modifier.animateItem().padding(start = 14.dp, end = if (name == "Songs") 14.dp else 20.dp) => Row(Modifier.animateItem().padding(start = 14.dp, end = 20.dp)
+Text("${entry.plays}×", style = Type.footnote.even => Text("${entry.plays}×", Modifier.widthIn(min = 34.dp), textAlign = TextAlign.End, style = Type.footnote.even
