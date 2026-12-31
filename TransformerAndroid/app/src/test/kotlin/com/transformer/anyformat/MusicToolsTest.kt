@@ -24,15 +24,19 @@ import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Beside
 import com.transformer.anyformat.core.Downloader
+import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.json
 import com.transformer.anyformat.music.ListWriter
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.music.SoundFacts
+import com.transformer.anyformat.music.SoundKind
 import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.ui.CardState
 import com.transformer.anyformat.ui.Covers
+import com.transformer.anyformat.ui.Doors
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MusicFront
 import com.transformer.anyformat.ui.MusicRoute
@@ -42,6 +46,7 @@ import com.transformer.anyformat.ui.SongPicking
 import com.transformer.anyformat.ui.TransformerTheme
 import com.transformer.anyformat.ui.ownCover
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -58,7 +63,7 @@ import org.robolectric.annotation.Config
 /** Picking songs, taking things back, parts of a song, details, pictures: the tools around the music. */
 class MusicToolsTest : ScreenTest() {
     @Before fun fill() { Player.notice = null; Covers.forget(); Covers.stub = MusicSamples::cover; Downloader.stub = { name, about -> MusicSamples.site(name, about.toString()) }; MusicStore.replace(MusicStore.Contents()) }
-    @After fun empty() { Covers.stub = null; Downloader.stub = null; Library.music = emptyList(); Library.filing = null; MusicStore.replace(MusicStore.Contents()); MusicFront.replace(null); Player.close() }
+    @After fun empty() { Covers.stub = null; Downloader.stub = null; Library.music = emptyList(); Library.filing = null; Library.details = null; MusicStore.replace(MusicStore.Contents()); MusicFront.replace(null); Player.close() }
 
     private fun tune(name: String) = Tune("song", "youtube", "test-$name", name)
     private fun settle(times: Int = 60) = repeat(times) { rule.mainClock.advanceTimeBy(48); idle(16); Thread.sleep(3) }
@@ -121,7 +126,8 @@ class MusicToolsTest : ScreenTest() {
         MusicStore.toggleLike(tune("One"))
         val date = MusicStore.added(tune("One"))!!
         assertTrue(date in before..System.currentTimeMillis())
-        MusicStore.makePlaylist("List", listOf(tune("One"), tune("Two")))
+        MusicStore.makePlaylist("List", listOf(tune("One"), tune("Two"), tune("Four").copy(source = "match")))
+        assertNull("a name isn't a song yet", MusicStore.added(tune("Four").copy(source = "match")))
         assertEquals("the first time counts", date, MusicStore.added(tune("One")))
         assertNotNull(MusicStore.added(tune("Two")))
         assertNull(MusicStore.added(tune("Three")))
@@ -195,6 +201,41 @@ class MusicToolsTest : ScreenTest() {
         tapTag("undo")
         assertEquals(listOf("One", "Two", "Three"), MusicStore.all.playlists.map { it.name })
     }
+
+    // MARK: Song details
+
+    @Test fun soundInNumbers() {
+        assertEquals("Opus · 134 kbps · 48 kHz · Stereo", SoundFacts("Opus", 134_400.0, 48000.0, 2).text)
+        assertEquals("WAV · 353 kbps · 22.1 kHz · Mono", SoundFacts.of(SoundKind("PCM", 22_050, 1, 353)).text)
+        assertEquals("6 channels", SoundFacts(channels = 6).text)
+        assertEquals("", done { SoundFacts.of(File(Paths.fresh(), "nothing.mp3")) }.text)
+        assertEquals(listOf("Vorbis", "WAV", "WMAV2"), listOf("vorbis", "pcm_s16le", "wmav2").map(SoundFacts::name))
+    }
+
+    @Test fun details() {
+        val song = MusicSamples.song(5)
+        MusicStore.toggleLike(song); repeat(3) { MusicStore.played(song) }
+        show(MusicRoute.Liked)
+        rule.onNodeWithTag("tune-" + song.title).performTouchInput { down(center) }; settle(20); rule.onNodeWithTag("tune-" + song.title).performTouchInput { up() }; settle()
+        tap("Song details"); settle()
+        rule.onNodeWithText("It isn't on this phone. Play it to see how it sounds.").assertExists()
+        rule.onNodeWithText("3 times").assertExists()
+        rule.onNodeWithTag("detail-Last played").assertDoesNotExist()
+        rule.onNodeWithTag("detail-Added").assertExists()
+        rule.runOnUiThread {
+            player("queue", listOf(Player.Entry(tune = song)))
+            player("details", Player.Details(Player.From.internet, "Opus 134 kbps", SoundKind("Opus", 48000, 2, 134), -9.34, null))
+        }
+        settle(); picture("music/details")
+        rule.onNodeWithText("Opus · 134 kbps · 48 kHz · Stereo").assertExists()
+        rule.onNodeWithText("-9.3 LUFS").assertExists()
+        rule.onNodeWithTag("copy-link").performClick(); settle(10)
+        rule.onNodeWithText("Copied").assertExists()
+        assertEquals(song.page, Doors.clipboard())
+    }
+
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    @Test fun detailsLyingDown() { show(MusicRoute.Liked); rule.runOnUiThread { Library.details = MusicSamples.song(5) }; settle(); picture("music/details-land") }
 
     // MARK: The queue
 

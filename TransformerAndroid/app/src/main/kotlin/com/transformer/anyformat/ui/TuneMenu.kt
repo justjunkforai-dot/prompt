@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
@@ -99,6 +100,7 @@ import com.transformer.anyformat.music.Tune
     album?.let { MenuItem("Go to album", Icons.Rounded.Album) { close(); Go.open(it) } }
     file?.let { MenuItem("Share the file", Icons.Rounded.Share) { close(); Share.files(listOf(it)) } }
     tune.page?.let { MenuItem("Share link", Icons.Rounded.Link) { close(); Share.text(it) } }
+    if (tune.plays && !tune.isLive) MenuItem("Song details", Icons.Rounded.Info) { close(); Library.details = tune }
     if (kept != null) MenuItem("Delete the download", Icons.Rounded.Delete, danger = true) { close(); deleteDownload(tune) }
 }
 fun deleteDownload(tune: Tune) { try { MusicStore.removeDownload(tune); Library.changed() } catch (e: Exception) { Library.fail(e.told) } }

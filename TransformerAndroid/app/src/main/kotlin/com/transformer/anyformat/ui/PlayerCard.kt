@@ -461,6 +461,7 @@ private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float,
 /** Sheets and questions that belong to the player. */
 @Composable fun PlayerSheets() {
     if (CardState.equalizer) Sheet({ CardState.equalizer = false }, "Equalizer") { EqualizerSheet { CardState.equalizer = false } }
+    Library.details?.let { tune -> Sheet({ Library.details = null }, "Song details") { SongDetails(tune) } }
     var signsIn by remember { mutableStateOf(false) }
     if (signsIn) SignIn { signsIn = false; Player.resume() }
     val problem = Player.problem

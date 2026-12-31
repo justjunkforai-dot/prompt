@@ -72,6 +72,8 @@ object Library {
     var music by mutableStateOf<List<MusicRoute>>(emptyList())
     /** Songs on their way into a playlist. */
     var filing by mutableStateOf<List<Tune>?>(null)
+    /** The song whose details are on the screen. */
+    var details by mutableStateOf<Tune?>(null)
     var jobs by mutableStateOf<List<Job>>(emptyList()); private set
     var result by mutableStateOf<File?>(null)
     var failure by mutableStateOf<String?>(null)
