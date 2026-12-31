@@ -24,7 +24,7 @@ fun Modifier.press(
     holdLabel: String? = "More", feels: Boolean = true, onHold: (() -> Unit)? = null, onTap: () -> Unit,
 ): Modifier = composed {
     val held = remember { Held() }
-    val touch = Modifier.combinedClickable(source, null, enabled, label, role, holdLabel, null, null, feels, onTap)
+    val touch = Modifier.combinedClickable(source, null, enabled, label, role, holdLabel, null, null, feels) { if (onHold != null) Clicks.opens(); onTap() }
     if (onHold == null) this then touch else this.rightClick(held, onHold) then touch
 }
 

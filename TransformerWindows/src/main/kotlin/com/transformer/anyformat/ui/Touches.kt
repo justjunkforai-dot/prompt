@@ -77,6 +77,16 @@ fun Modifier.rightClick(held: Held, open: () -> Unit = held::open): Modifier = p
     }
 }
 
+/** Many people click twice on everything. Here the first click does it already, and the second one isn't meant for whatever came up under the mouse in the meantime. */
+internal object Clicks {
+    /** What the mouse did, with the time when it did it: that the app was busy in between doesn't matter. */
+    private val now get() = java.awt.EventQueue.getCurrentEvent() as? java.awt.event.MouseEvent
+    private var opened = 0L
+    fun opens() { opened = now?.`when` ?: 0L }
+    /** Windows counts, with its owner's own idea of how fast a double click is. */
+    fun isSecond() = now?.let { it.clickCount > 1 && it.`when` - opened < 900 } == true
+}
+
 /** Gets a pane under the mouse ([lights], for rows) or a little lighter, and opens a menu with the right button. */
 fun Modifier.tapOrHold(held: Held, scale: Float = 0.945f, lights: Boolean = false, onTap: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
@@ -89,7 +99,7 @@ fun Modifier.tapOrHold(held: Held, scale: Float = 0.945f, lights: Boolean = fals
     rightClick(held)
         .graphicsLayer { val size = 1f - (1f - (if (lights) 0.994f else scale)) * down.value; scaleX = size; scaleY = size; if (!lights && light.value > 0.01f) colorFilter = lit(light.value * 0.6f) }
         .drawBehind { if (lights) rowLight(light.value, down.value) }
-        .clickable(source, null, role = Role.Button, onClick = onTap)
+        .clickable(source, null, role = Role.Button) { Clicks.opens(); onTap() }
 }
 
 /** The pane under a row. */

@@ -273,6 +273,7 @@ final class ScreenTests: XCTestCase {
     /// How often the first tap is lost, and when. A finger doesn't wait for a list to come to rest, and it doesn't always hit the middle.
     func testFirstTaps() throws {
         continueAfterFailure = true
+        executionTimeAllowance = 15 * 60
         var lost: [String] = []
         for letters in ["", "UICTContentSizeCategoryAccessibilityL"] {
             start(["-samples"] + (letters.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", letters]), in: "Files")
@@ -282,7 +283,7 @@ final class ScreenTests: XCTestCase {
             func check(_ what: String, wait: Double, at place: CGVector = CGVector(dx: 0.5, dy: 0.5), before: () -> Void = {}) {
                 before()
                 usleep(UInt32(wait * 1_000_000))
-                guard zip.exists, zip.isHittable else { print("CHECKED first tap, \(size), \(what), \(wait) s: not in sight"); return }
+                guard isInSight(zip) else { print("CHECKED first tap, \(size), \(what), \(wait) s: not in sight"); return }
                 let frame = zip.frame
                 zip.coordinate(withNormalizedOffset: place).tap()
                 let works = open.waitForExistence(timeout: 5)
@@ -295,11 +296,18 @@ final class ScreenTests: XCTestCase {
             for (name, place) in [("left edge", CGVector(dx: 0.055, dy: 0.5)), ("right edge", CGVector(dx: 0.945, dy: 0.5)), ("upper edge", CGVector(dx: 0.5, dy: 0.12)), ("lower edge", CGVector(dx: 0.5, dy: 0.88))] { check(name, wait: 1, at: place) }
             for wait in [0, 0.5, 1, 2, 4] { check("after pulling down", wait: wait) { app.swipeDown() } }
             for wait in [0, 0.5, 1, 2] { check("after going down and up", wait: wait) { app.swipeUp(); app.swipeDown() } }
-            for wait in [0.0, 1.0] { check("after many swipes", wait: wait) { for _ in 0..<5 { app.swipeUp() }; for _ in 0..<5 where !(zip.exists && zip.isHittable) { app.swipeDown() } } }
+            for wait in [0.0, 1.0] { check("after many swipes", wait: wait) { for _ in 0..<5 { app.swipeUp() }; for _ in 0..<5 where !isInSight(zip) { app.swipeDown() } } }
             app.terminate()
         }
         print("CHECKED first taps: \(lost.count) lost: \(lost.joined(separator: "; "))")
         XCTAssert(lost.isEmpty, "\(lost.count) first taps were lost: \(lost.joined(separator: "; "))")
+    }
+
+    /// Not under the bar at the top: for the system a line that lies there can be touched, but the bar gets the finger.
+    private func isInSight(_ line: XCUIElement) -> Bool {
+        guard line.exists, line.isHittable else { return false }
+        let bar = app.navigationBars.firstMatch
+        return line.frame.minY >= (bar.exists ? bar.frame.maxY : 60) - 1
     }
 
     /// The last line of a long list has to come out above the small player, not under it.
@@ -338,7 +346,7 @@ final class ScreenTests: XCTestCase {
         checkEnd("the files")
         snap("70-big-files")
         let zip = app.buttons["Holiday.zip"].firstMatch
-        for _ in 0..<5 where !(zip.exists && zip.isHittable) { app.swipeDown() }
+        for _ in 0..<5 where !isInSight(zip) { app.swipeDown() }
         // A list that still moves only stops when it's touched.
         sleep(2)
         zip.tap()

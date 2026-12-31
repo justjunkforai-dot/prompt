@@ -36,6 +36,7 @@ import com.transformer.anyformat.pc.Back
         // The two buttons at the side of the mouse.
         .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
             Keys.isWalking = false
+            if (Clicks.isSecond()) return@onPointerEvent event.changes.forEach { it.consume() }
             when (event.button) { PointerButton.Back -> Back.go(); PointerButton.Forward -> if (!Player.isOpen && Library.tool == null) Trail.forward(); else -> return@onPointerEvent }
             event.changes.forEach { it.consume() }
         }

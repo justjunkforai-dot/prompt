@@ -20,8 +20,10 @@ import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import java.io.File
 import javax.imageio.ImageIO
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,6 +218,24 @@ internal object Walk {
             val rows = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("queued-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.sortedBy { it.top }
             if (rows.size > 1) { pull(rows[1], rows[0], 0.4f, 0.4f, 0.2f) { shot("pulling in the queue") }; check("songs in the queue change places") { Player.queue.map { it.id } != order && Player.queue.size == order.size } } else notes += "too few songs in the queue: ${rows.size}"
             press(KeyEvent.VK_Q); gone("panel")
+        }
+        // Many people click twice on everything.
+        part("clicks") {
+            // The robot's own clicks come too late for a double click where the screen is slow. These are what Windows says about a quick one.
+            suspend fun twice(name: String) {
+                point(find(name)); val at = java.awt.MouseInfo.getPointerInfo().location; val inside = java.awt.Point(at).also { SwingUtilities.convertPointFromScreen(it, window) }
+                val on = SwingUtilities.getDeepestComponentAt(window, inside.x, inside.y); SwingUtilities.convertPointFromScreen(at, on); val start = System.currentTimeMillis()
+                for (n in 0..1) for ((kind, held) in listOf(MouseEvent.MOUSE_PRESSED to InputEvent.BUTTON1_DOWN_MASK, MouseEvent.MOUSE_RELEASED to 0))
+                    java.awt.EventQueue.invokeLater { on.dispatchEvent(MouseEvent(on, kind, start + n * 120L + if (held == 0) 50 else 0, held, at.x, at.y, n + 1, false, MouseEvent.BUTTON1)) }
+                delay(1400)
+            }
+            click("side-liked-songs"); val other = listOf("Harbour", "Morning Light").first { it != Player.tune?.title }
+            twice("tune-$other"); check("two clicks on a song play it") { Player.tune?.title == other && Player.isPlaying }
+            Player.play(songs); delay(700); press(KeyEvent.VK_Q); find("panel"); delay(700); val next = Player.queue.getOrNull(Player.index + 1)?.tune?.title
+            twice("queued-$next"); check("two clicks in the queue jump once") { Player.tune?.title == next && Player.isPlaying }; press(KeyEvent.VK_Q); gone("panel")
+            twice("mini-player"); check("two clicks open the player") { Player.isOpen && Player.isPlaying }; press(KeyEvent.VK_ESCAPE)
+            twice("side-settings"); check("two clicks open the settings, and leave them open") { Settings.isOpen }; press(KeyEvent.VK_ESCAPE); check("they close") { !Settings.isOpen }
+            val song = Player.tune?.id; twice("now-next"); check("two clicks on “next” are two songs") { Player.tune?.id != song && Player.index >= 2 || Player.queue.size < 3 }
         }
         part("picking") {
             val focus = { MusicStore.all.playlists.first { it.name == "Focus" }.tunes.size }; val picked = { SongPicking.now?.picked?.size ?: -1 }

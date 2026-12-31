@@ -72,7 +72,7 @@ private val dark = Color(0xFF141518)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shape = RoundedCornerShape(24.dp)
     Dialog(leave, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, scrimColor = Color.Transparent, animateTransition = false)) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = here.value.coerceIn(0f, 1f) }.background(Color.Black.copy(0.46f)).clickable(null, null, onClick = leave), Alignment.Center) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = here.value.coerceIn(0f, 1f) }.background(Color.Black.copy(0.46f)).clickable(null, null) { if (!Clicks.isSecond()) leave() }, Alignment.Center) {
             Column(modifier.padding(horizontal = 24.dp, vertical = 44.dp).widthIn(max = wide).graphicsLayer { val size = 0.94f + 0.06f * here.value; scaleX = size; scaleY = size; translationY = (1 - here.value) * 14.dp.toPx() }
                 .dropShadow(shape, Shadow(60.dp, Color.Black, offset = DpOffset(0.dp, 24.dp), alpha = 0.55f)).glass(24.dp, smoked = true).background(dark.copy(0.35f)).clickable(null, null) {}
                 .onKeyEvent { if (enter != null && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) { enter(); leave(); true } else false }
