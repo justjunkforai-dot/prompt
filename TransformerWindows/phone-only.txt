@@ -1,0 +1,35 @@
+# What only makes sense on a phone. src/main has something else in its place, or it isn't needed.
+android/print/Printed.kt
+core/App.kt                 # src/main: App.kt
+core/Browser.kt
+core/WebRenderer.kt
+core/Prefs.kt
+core/Scripts.kt
+core/SampleStart.kt
+core/Voice.kt
+core/Start.kt
+music/ExoDeck.kt
+music/Sound.kt
+music/Focus.kt
+music/PlayerService.kt
+music/WidgetFaces.kt
+music/WidgetFeed.kt
+music/WidgetSetup.kt
+music/Widgets.kt
+music/Shortcuts.kt
+music/MusicHaptics.kt
+music/LocalMusic.kt
+music/Fresh.kt
+ui/BrowserScreen.kt
+ui/WebPreview.kt
+ui/FilesProvider.kt
+ui/MainActivity.kt
+ui/WorkService.kt
+ui/PrivateGate.kt
+ui/Ringtones.kt
+ui/Scan.kt
+ui/Feel.kt
+ui/Share.kt
+ui/Doors.kt
+ui/Film.kt
+ui/Loud.kt

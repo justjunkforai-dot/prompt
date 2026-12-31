@@ -1,12 +1,13 @@
 #!/bin/bash
 # Builds the native engines (FFmpeg + codecs, libarchive, 7-Zip) as static libraries.
-#   scripts/build-deps.sh iphoneos | iphonesimulator | android-arm64 | android-x86_64 | linux
+#   scripts/build-deps.sh iphoneos | iphonesimulator | android-arm64 | android-x86_64 | windows | linux
+# "windows" is built on Linux, with https://github.com/mstorsjo/llvm-mingw in $LLVM_MINGW.
 # "linux" exists so the engines can be exercised without a Mac or a phone.
 # Sources are unpacked into a fresh temporary directory on every run. Finished packages are
 # remembered in $PREFIX/done, so an interrupted build picks up where it stopped.
 set -uo pipefail
 
-PLATFORM=${1:?usage: build-deps.sh iphoneos|iphonesimulator|android-arm64|android-x86_64|linux}
+PLATFORM=${1:?usage: build-deps.sh iphoneos|iphonesimulator|android-arm64|android-x86_64|windows|linux}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${WORK:-$ROOT/build}
 PREFIX=$WORK/deps/$PLATFORM
@@ -50,6 +51,21 @@ case $PLATFORM in
     # Threads are part of Android's C library, but some build scripts insist on linking this.
     "$AR" rcs "$PREFIX/lib/libpthread.a"
     FF=(--enable-cross-compile --target-os=android --arch="$CPU" --nm="$NM") ;;
+  windows)
+    TOOLS=${LLVM_MINGW:?where llvm-mingw is}/bin/x86_64-w64-mingw32
+    export PATH="$LLVM_MINGW/bin:$PATH" CC="$TOOLS-clang" CXX="$TOOLS-clang++" AR="$TOOLS-ar" NM="$TOOLS-nm" RANLIB="$TOOLS-ranlib" STRIP="$TOOLS-strip"
+    WINDRES="$TOOLS-windres"
+    # Windows doesn't care how the names of its headers are spelled. This computer does.
+    mkdir -p "$SRC/spelled"
+    for n in CommCtrl ShlObj WinUser Shlwapi ShlGuid ShObjIdl Psapi NTSecAPI Windows WinVer TlHelp32 OleCtl MAPI HtmlHelp; do
+      ln -s "$LLVM_MINGW/generic-w64-mingw32/include/$(tr A-Z a-z <<< "$n").h" "$SRC/spelled/$n.h"
+    done
+    CPU=x86_64
+    # Windows 10 and later, on every processor of the last 15 years.
+    FLAGS="-O2 -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -msse4.2"; HOST=(--host=x86_64-w64-mingw32); VPX=(--target=x86_64-win64-gcc)
+    # NVIDIA's and everybody else's video chips. Their drivers are only looked for when they're used.
+    FF=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$TOOLS-" --enable-w32threads --disable-pthreads
+        --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-d3d11va --enable-dxva2 --enable-mediafoundation) ;;
   iphoneos|iphonesimulator)
     SDK=$(xcrun --sdk "$PLATFORM" --show-sdk-path)
     ARCH=arm64; SUFFIX=""; VPX=(--target=arm64-darwin-gcc)
@@ -70,6 +86,8 @@ case $PLATFORM in
 esac
 # CPPFLAGS repeats the flags: configure runs the bare preprocessor too, which needs the SDK path
 export CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" CPPFLAGS="$FLAGS -I$PREFIX/include" LDFLAGS="$FLAGS -L$PREFIX/lib"
+# The program that makes Windows resources takes "-O2" for a file format.
+[ "$PLATFORM" != windows ] || export CPPFLAGS="-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -I$PREFIX/include"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_PATH=""
 
 autotools() { # name, configure args...
@@ -100,6 +118,9 @@ build_libarchive() {
     android-*) system=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_PLATFORM=android-28
       -DANDROID_ABI="$([ "$CPU" = aarch64 ] && echo arm64-v8a || echo x86_64)" -DBZIP2_INCLUDE_DIR="$PREFIX/include" -DBZIP2_LIBRARIES="$PREFIX/lib/libbz2.a") ;;
   esac
+  [ "$PLATFORM" != windows ] || system=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_C_COMPILER="$CC" -DCMAKE_AR="$AR" -DCMAKE_RANLIB="$RANLIB" -DCMAKE_RC_COMPILER="$WINDRES" -DCMAKE_C_FLAGS="$FLAGS"
+    -DCMAKE_FIND_ROOT_PATH="$PREFIX" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DZLIB_INCLUDE_DIR="$PREFIX/include" -DZLIB_LIBRARY="$PREFIX/lib/libz.a" -DBZIP2_INCLUDE_DIR="$PREFIX/include" -DBZIP2_LIBRARIES="$PREFIX/lib/libbz2.a"
+    -DICONV_INCLUDE_DIR="$PREFIX/include" -DLIBICONV_PATH="$PREFIX/lib/libiconv.a" -DENABLE_CNG=OFF)
   for option in TEST TAR CPIO CAT UNZIP OPENSSL MBEDTLS NETTLE LIBB2 LZ4 LZO LIBXML2 EXPAT ACL XATTR WERROR; do system+=("-DENABLE_$option=OFF"); done
   mkdir -p "$SRC/libarchive/out"; cd "$SRC/libarchive/out"
   # CMake picks the compiler and target itself
@@ -121,8 +142,10 @@ build_sevenzip() {
   cd "$SRC/sevenzip/CPP/7zip/Bundles/Alone2"
   mkdir -p "$SRC/sevenzip/objects"
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  local system=()
+  [ "$PLATFORM" != windows ] || system=(IS_MINGW=1 MSYSTEM=1 RC="$WINDRES" MY_ARCH="$FLAGS -I$SRC/spelled")
   run make -j"$JOBS" -f makefile.gcc O="$SRC/sevenzip/objects" CC="$CC" CXX="$CXX" MY_ARCH="$FLAGS" \
-    CFLAGS_WARN_WALL= transformer_objects
+    CFLAGS_WARN_WALL= ${system[@]+"${system[@]}"} transformer_objects
   "$AR" rcs "$PREFIX/lib/lib7zz.a" "$SRC/sevenzip/objects"/*.o
 }
 
@@ -151,7 +174,7 @@ build_vpx() {
   if [ "${VPX[0]}" = --target=generic-gnu ]; then
     export CC="$CC $FLAGS" CXX="$CXX $FLAGS"; export LD="$CC"
     unset STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-  elif [[ ${VPX[0]} = *-android-* ]]; then
+  elif [[ ${VPX[0]} = *-android-* || $PLATFORM = windows ]]; then
     export LD="$CC"  # the tools of the NDK are what it should use
     unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
     [ "$CPU" = x86_64 ] || export AS="$CC"
@@ -164,6 +187,25 @@ build_vpx() {
     --enable-vp8 --enable-vp9 --disable-webm-io --disable-libyuv --disable-runtime-cpu-detect
   run make -j"$JOBS"
   run make install
+}
+
+# What every other system brings along.
+build_zlib() {
+  fetch zlib https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+  cd "$SRC/zlib"
+  run make -j"$JOBS" -f win32/Makefile.gcc libz.a CC="$CC" AR="$AR" RC="$WINDRES" CFLAGS="$FLAGS"
+  cp libz.a "$PREFIX/lib/"; cp zlib.h zconf.h "$PREFIX/include/"
+}
+build_iconv() {
+  fetch iconv https://github.com/win-iconv/win-iconv/archive/refs/tags/v0.0.8.tar.gz 23adea990a8303c6e69e32a64a30171efcb1b73824a1c2da1bbf576b0ae7c520
+  cd "$SRC/iconv"
+  run "$CC" $FLAGS -c win_iconv.c -o win_iconv.o
+  "$AR" rcs "$PREFIX/lib/libiconv.a" win_iconv.o; cp iconv.h "$PREFIX/include/"
+}
+build_nvidia() {
+  fetch nvidia https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.2.72.0.tar.gz dbeaec433d93b850714760282f1d0992b1254fc3b5a6cb7d76fc1340a1e47563
+  cd "$SRC/nvidia"
+  run make install PREFIX="$PREFIX"
 }
 
 # iPhones bring these along: bzip2, and a chip that makes H.264. Android has neither (its chips differ too much to rely on),
@@ -185,8 +227,8 @@ build_dav1d() {
   cd "$SRC/dav1d"
   local cross=()
   if [ "$PLATFORM" != linux ]; then
-    printf "[binaries]\nc='%s'\ncpp='%s'\nar='%s'\nstrip='%s'\n[host_machine]\nsystem='android'\ncpu_family='%s'\ncpu='%s'\nendian='little'\n" \
-      "$CC" "$CXX" "$AR" "$STRIP" "$CPU" "$CPU" > cross.txt
+    printf "[binaries]\nc='%s'\ncpp='%s'\nar='%s'\nstrip='%s'\n[host_machine]\nsystem='%s'\ncpu_family='%s'\ncpu='%s'\nendian='little'\n" \
+      "$CC" "$CXX" "$AR" "$STRIP" "${PLATFORM%%-*}" "$CPU" "$CPU" > cross.txt
     cross=(--cross-file cross.txt)
   fi
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
@@ -229,6 +271,7 @@ build_ffmpeg() {
 FFMPEG=ffmpeg-7.1.1
 case $PLATFORM in iphone*) ;; *)
   FFMPEG=ffmpeg-7.1.1-x264-3
+  if [ "$PLATFORM" = windows ]; then package zlib-1.3.1 build_zlib; package win-iconv-0.0.8 build_iconv; package nv-codec-12.2.72 build_nvidia; fi
   package bzip2-1.0.8 build_bzip2
   package x264-31e19f9 build_x264
   package dav1d-1.6.0 build_dav1d
