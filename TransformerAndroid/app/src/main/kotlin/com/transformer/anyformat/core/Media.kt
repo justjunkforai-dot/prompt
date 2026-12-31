@@ -143,7 +143,7 @@ object Media {
     }
 
     /** Five seconds of a picture. */
-    suspend fun imageToVideo(picture: File, output: File, ext: String, quality: Quality, progress: (Double) -> Unit) {
+    suspend fun imageToVideo(picture: File, output: File, ext: String, quality: Quality, progress: (Double) -> Unit = {}) {
         val still = File(Paths.temporary(), "still.mkv")
         ffmpeg(listOf("-loop", "1", "-framerate", "25", "-t", "5", "-i", picture.path, "-vf", "scale='min(1920,iw)':-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "mpeg4", "-q:v", "1", still.path))
         convert(still, output, ext, quality, progress)

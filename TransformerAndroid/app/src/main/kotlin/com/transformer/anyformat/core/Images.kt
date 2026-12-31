@@ -56,8 +56,10 @@ object Images {
         val head = FileKind.readHead(file, 16)
         if (ext == "svg") return Pages(1) { WebRenderer.svg(file) }
         if (head.size > 8 && (head[0] == 'I'.code.toByte() && head[1] == head[0] && head[2] == 42.toByte() || head[0] == 'M'.code.toByte() && head[1] == head[0] && head[3] == 42.toByte()) && ext in setOf("tif", "tiff", "")) {
-            val turns = Tiff.orientations(file)
-            return Pages(maxOf(1, turns.size)) { n -> upright(convert(file, listOf("-page", "${n + 1}")), turns.getOrElse(n) { 1 }) }
+            val pages = Tiff.pages(file).ifEmpty { throw unreadable }
+            if (pages.size == 1) return Pages(1) { upright(convert(file), pages[0].turn) }
+            val copy = File(Paths.temporary(), "pages.tiff")
+            return Pages(pages.size) { n -> if (!copy.exists()) Paths.copy(file, copy); Tiff.choose(copy, pages[n]); upright(convert(copy), pages[n].turn) }
         }
         return Pages(1) { decode(file) ?: read(file, ext) }
     }
@@ -91,7 +93,7 @@ object Images {
         val png = File(Paths.temporary(), "image.png")
         val ext = file.extension.lowercase()
         // FFmpeg calls ordinary DPX files linear, which would make them look washed out.
-        val filters = arrayListOf(if (ext == "dpx") "setparams=color_trc=iec61966-2-1" else if (ext in linear) "format=gbrpf32le,format=gbrp16le,lutrgb=" + "rgb".map { "$it='maxval*if(lte(val/maxval,0.0031308),val/maxval*12.92,1.055*pow(val/maxval,1/2.4)-0.055)'" }.joinToString(":") else "null")
+        val filters = arrayListOf(if (ext == "dpx") "setparams=color_trc=iec61966-2-1" else if (ext in linear) "format=gbrpf32le,format=gbrp16le,lutrgb=" + "rgb".map { "$it='maxval*if(lte(val/maxval,0.0031308),val/maxval*12.92,1.055*pow(val/maxval,1/2.4)-0.055)'" }.joinToString(":") + ",setparams=color_trc=iec61966-2-1" else "null")
         filters += "scale='min($LONGEST,min(iw,iw*sqrt($most/(iw*ih))))':-1"
         try { Media.ffmpeg(before + listOf("-i", file.path, "-vf", filters.joinToString(","), "-frames:v", "1", "-update", "1", png.path)) } catch (e: CancellationException) { throw e } catch (_: AppError) { throw unreadable }
         return (decode(png) ?: throw unreadable).also { png.delete() }
@@ -227,7 +229,8 @@ object Images {
                     "tiff" -> listOf("-compression_algo", "lzw")
                     "gif" -> listOf("-vf", "split[a][b];[a]palettegen=reserve_transparent=${if (see) 1 else 0}[p];[b][p]paletteuse")
                     "apng" -> listOf("-plays", "0")
-                    in linear -> listOf("-vf", "format=gbr${if (see && ext == "exr") "a" else ""}p16le,lutrgb=" + "rgb".map { "$it='maxval*if(lte(val/maxval,0.04045),val/maxval/12.92,pow((val/maxval+0.055)/1.055,2.4))'" }.joinToString(":"))
+                    // FFmpeg writes PHM files upside down.
+                    in linear -> listOf("-vf", (if (ext == "phm") "vflip," else "") + "format=gbr${if (see && ext == "exr") "a" else ""}p16le,lutrgb=" + "rgb".map { "$it='maxval*if(lte(val/maxval,0.04045),val/maxval/12.92,pow((val/maxval+0.055)/1.055,2.4))'" }.joinToString(":"))
                     else -> emptyList()
                 }
                 // Moving formats don't know what "update" means.
@@ -306,11 +309,14 @@ private class PicturePdf(target: File) : AutoCloseable {
 
 /** How many pages a TIFF has, and which way up they are. */
 internal object Tiff {
-    fun orientations(file: File): List<Int> = RandomAccessFile(file, "r").use { f ->
+    class Page(val at: Int, /** As in EXIF */ val turn: Int)
+    /** FFmpeg opens the first page only. So the page that's wanted becomes the first. */
+    fun choose(file: File, page: Page) = RandomAccessFile(file, "rw").use { f -> val isLittle = f.readUnsignedByte() == 'I'.code; f.seek(4); f.writeInt(if (isLittle) Integer.reverseBytes(page.at) else page.at) }
+    fun pages(file: File): List<Page> = RandomAccessFile(file, "r").use { f ->
         val isLittle = f.readUnsignedByte() == 'I'.code
         fun u16() = f.readUnsignedShort().let { if (isLittle) Integer.reverseBytes(it) ushr 16 else it }
         fun u32() = f.readInt().let { if (isLittle) Integer.reverseBytes(it) else it }.toLong() and 0xFFFFFFFFL
-        val out = ArrayList<Int>()
+        val out = ArrayList<Page>()
         val seen = HashSet<Long>()
         try {
             f.seek(4)
@@ -321,10 +327,10 @@ internal object Tiff {
                 var turn = 1
                 var isThumbnail = false
                 for (i in 0 until count) { f.seek(at + 2 + i * 12L); val tag = u16(); f.seek(at + 10 + i * 12L); if (tag == 274) turn = u16() else if (tag == 254) isThumbnail = u32() and 1 == 1L }
+                // Small copies of a page aren't pages.
+                if (!isThumbnail || out.isEmpty()) out += Page(at.toInt(), turn)
                 f.seek(at + 2 + count * 12L)
                 at = u32()
-                // Small copies of a page aren't pages. FFmpeg counts them, so they may only be left out at the end.
-                if (!isThumbnail || at > 0) out += turn
             }
         } catch (_: java.io.EOFException) {}
         out

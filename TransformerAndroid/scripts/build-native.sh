@@ -27,10 +27,11 @@ for file in "$SHARED"/Native/{media,pulse,loudness,sing,equalizer}.c "$ROOT"/nat
   "$CC" -O2 -fPIC -std=gnu11 -Wall -Wno-unused-function -I"$DEPS/include" "${FLAGS[@]}" -c "$file" -o "$WORKING/$(basename "$file" .c).o" &
 done
 wait
-# Only what Java calls is visible from outside.
+# Only what Java calls is visible from outside. All of 7-Zip is taken: its formats sign themselves up, so nothing seems to need them.
 printf '{ global: Java_*; local: *; };' > "$WORKING/visible.txt"
 "$CXX" -shared -o "$OUT/libtransformer.so" "$WORKING"/*.o -Wl,--start-group "$DEPS"/lib/{libfftools,libavfilter,libavformat,libavcodec,libswscale,libswresample,libavutil}.a \
-  "$DEPS"/lib/{libarchive,lib7zz,liblzma,libzstd,libbz2,libmp3lame,libopus,libvpx,libwebpmux,libwebp,libsharpyuv,libx264,libdav1d,libquickjs}.a -Wl,--end-group \
+  "$DEPS"/lib/{libarchive,liblzma,libzstd,libbz2,libmp3lame,libopus,libvpx,libwebpmux,libwebp,libsharpyuv,libx264,libdav1d,libquickjs}.a -Wl,--end-group \
+  -Wl,--whole-archive "$DEPS/lib/lib7zz.a" -Wl,--no-whole-archive \
   -Wl,--version-script="$WORKING/visible.txt" -Wl,--gc-sections -Wl,-Bsymbolic -Wl,--no-undefined -Wl,-soname,libtransformer.so "${LIBS[@]}" -lm
 "$STRIP" --strip-unneeded "$OUT/libtransformer.so"
 ls -lh "$OUT/libtransformer.so"
