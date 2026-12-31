@@ -78,11 +78,14 @@ abstract class Walk {
         val end = android.os.SystemClock.uptimeMillis() + seconds * 1000L
         while (android.os.SystemClock.uptimeMillis() < end) {
             phone.findObject(what)?.let { return it }
-            runCatching { phone.findObject(tag("now-wake"))?.click() }
+            runCatching { phone.findObject(tag("now-wake"))?.visibleCenter?.let { phone.click(it.x, it.y) } }
             phone.wait(Until.hasObject(what), 1500)
         }
+        if (!has(what)) say("the buttons didn't come back. Touches: ${touches().takeLast(12).joinToString("; ")}")
         return find(what, 1)
     }
+    /** What the app says became of the touches since the last `logcat -c`. "tap": a button got it. */
+    protected fun touches(): List<String> = shell("logcat -d -v raw -s TransformerTouch:I").lines().filter { it.isNotBlank() && !it.startsWith("---") }
     protected fun has(what: BySelector, seconds: Int = 0): Boolean = if (seconds == 0) phone.hasObject(what) else phone.wait(Until.hasObject(what), seconds * 1000L)
     protected fun goes(what: BySelector, seconds: Int = 10) = assertTrue("$what should be gone", phone.wait(Until.gone(what), seconds * 1000L))
     protected fun tap(what: BySelector, seconds: Int = 20) {

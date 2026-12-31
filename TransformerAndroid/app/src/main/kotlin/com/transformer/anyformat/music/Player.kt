@@ -12,6 +12,7 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.Wished
 import com.transformer.anyformat.core.readJson
 import com.transformer.anyformat.core.writeJson
 import com.transformer.anyformat.ui.clockText
@@ -71,7 +72,7 @@ object Player {
     var isShuffled by mutableStateOf(false); private set
     var showsVideo by mutableStateOf(false); private set
     var sleep by mutableStateOf<Sleep?>(null); private set
-    private var repeating by mutableStateOf(Repeat.off)
+    private var repeating by mutableStateOf(if ("loop" in Wished.all) Repeat.all else Repeat.off)
     var repeats: Repeat
         get() = repeating
         set(value) { repeating = value; queueChanged() }

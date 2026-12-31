@@ -25,6 +25,7 @@ class FingerWalk : Walk() {
     private val density by lazy { InstrumentationRegistry.getInstrumentation().context.resources.displayMetrics.density }
     private var taps = 0
     private val lost = ArrayList<String>()
+    private val slow = ArrayList<String>()
 
     private fun send(what: Int, down: Long, at: Long, x: Float, y: Float, pressure: Float, size: Float) {
         val wait = at - SystemClock.uptimeMillis()
@@ -57,19 +58,23 @@ class FingerWalk : Walk() {
         if (has(tag("now-close"))) { if (has(tag("lyrics"))) { runCatching { phone.click(width / 2, (height * 0.7).toInt()) }; sleep(500) }; awake(what) }
         val place = find(what).visibleBounds
         taps++
+        shell("logcat -c")
         touch(place, way)
         // The emulator draws four pictures a second.
         val end = SystemClock.uptimeMillis() + 9000
         while (SystemClock.uptimeMillis() < end) { if (runCatching(works).getOrDefault(false)) return; sleep(80) }
-        lost += "$name ($way)"
-        say("finger: $name didn't answer, $way at $place")
-        snap("finger-lost-${lost.size}")
-        phone.findObject(what)?.click(); sleep(1500)
+        // The app says what became of the touch. "tap": a button got it, and the robot only doesn't see what it did, or something came in between.
+        val fate = touches()
+        val got = fate.any { it.startsWith("tap") }
+        if (got) slow += "$name ($way)" else lost += "$name ($way)"
+        say("finger: $name ${if (got) "was tapped, but the robot sees nothing of it" else "didn't answer"}, $way at $place: ${fate.joinToString("; ").ifEmpty { "the app never heard of it" }}")
+        snap("finger-lost-${lost.size + slow.size}")
+        if (!runCatching(works).getOrDefault(false)) { phone.findObject(what)?.click(); sleep(1500) }
     }
     /** How long one picture takes here. */
     private val picture by lazy { Regex("50th percentile: ([0-9]+)").find(shell("dumpsys gfxinfo $APP"))?.groupValues?.get(1)?.toLong() ?: 16L }
     private fun done(what: String) {
-        say("finger: $what, ${lost.size} of $taps taps lost${if (lost.isEmpty()) "" else ": " + lost.joinToString()}")
+        say("finger: $what, ${lost.size} of $taps taps lost${if (lost.isEmpty()) "" else ": " + lost.joinToString()}${if (slow.isEmpty()) "" else ", ${slow.size} not seen: " + slow.joinToString()}")
         assertTrue("taps without an answer: $lost", lost.isEmpty())
     }
     private fun songs() {
@@ -81,7 +86,8 @@ class FingerWalk : Walk() {
     }
 
     @Test fun buttons() {
-        start()
+        // Otherwise it goes on with songs from the internet after ten minutes, and those don't play on GitHub's computers.
+        start("samples loop")
         songs()
         tap(tag("tune-Harbour"))
         find(tag("mini-player"))

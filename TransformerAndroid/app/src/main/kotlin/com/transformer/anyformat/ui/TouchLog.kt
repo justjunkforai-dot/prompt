@@ -1,8 +1,10 @@
 package com.transformer.anyformat.ui
 
 import android.os.Build
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.Wished
 import com.transformer.anyformat.music.Player
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -19,14 +21,17 @@ internal object TouchLog {
     private val all = ArrayDeque<Touch>()
     private var now: Touch? = null
     private var isTaken = false
+    /** The robots that walk through the app read there whether a button got what they sent. */
+    private val tells = Wished.all.isNotEmpty()
+    private fun tell(touch: Touch) { if (tells) Log.i("TransformerTouch", "${touch.what} at ${touch.at.x.roundToInt()},${touch.at.y.roundToInt()} on ${touch.page}, ${touch.long} ms, ${touch.far.roundToInt()} px") }
 
     fun down(time: Long, at: Offset, page: String) { now = Touch(time, at, page).also { if (all.size >= MOST) all.removeFirst(); all.addLast(it) }; isTaken = false }
     /** [taken]: something goes along with the finger, like a list. */
     fun move(at: Offset, taken: Boolean) { val touch = now ?: return; touch.far = max(touch.far, (at - touch.at).getDistance()); if (taken) isTaken = true }
-    fun up(time: Long, taken: Boolean) { val touch = now ?: return; now = null; touch.long = time - touch.start; touch.what = if (isTaken) "moved something" else if (taken) "tap" else "nothing" }
+    fun up(time: Long, taken: Boolean) { val touch = now ?: return; now = null; touch.long = time - touch.start; touch.what = if (isTaken) "moved something" else if (taken) "tap" else "nothing"; tell(touch) }
     /** The button had given up on it, and still got it. */
-    fun saved() { (now ?: all.lastOrNull())?.what = "tap, saved" }
-    fun lost() { now?.what = "taken away by Android"; now = null }
+    fun saved() { val touch = now ?: all.lastOrNull() ?: return; touch.what = "tap, saved"; tell(touch) }
+    fun lost() { now?.let { it.what = "taken away by Android"; tell(it) }; now = null }
 
     fun report(): String = buildString {
         val density = App.context.resources.displayMetrics.density
