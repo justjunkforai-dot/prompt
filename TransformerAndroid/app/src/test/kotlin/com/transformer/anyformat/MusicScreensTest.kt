@@ -33,6 +33,7 @@ import com.transformer.anyformat.music.Fresh
 import com.transformer.anyformat.music.Haul
 import com.transformer.anyformat.music.MusicHaptics
 import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Offline
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Transfer
@@ -52,6 +53,8 @@ import com.transformer.anyformat.ui.PasteForm
 import com.transformer.anyformat.ui.Root
 import com.transformer.anyformat.ui.SettingsPage
 import com.transformer.anyformat.ui.TransformerTheme
+import java.time.ZonedDateTime
+import java.time.temporal.IsoFields
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -89,7 +92,12 @@ class MusicScreensTest : ScreenTest() {
         @Suppress("UNCHECKED_CAST") (field.get(what) as MutableState<Any?>).value = value
     }
     private fun number(name: String, value: Int) { val field = Transfer::class.java.getDeclaredField(name + "\$delegate"); field.isAccessible = true; (field.get(Transfer) as androidx.compose.runtime.MutableIntState).intValue = value }
-    private fun page(new: ForYou.Page) = set(ForYou, "page", new)
+    /** Made today, so that nobody makes a new one. */
+    private fun page(new: ForYou.Page) {
+        val time = ZonedDateTime.now()
+        val week = time.get(IsoFields.WEEK_BASED_YEAR) * 100 + time.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        set(ForYou, "page", new.copy(day = "${time.year * 10000 + time.monthValue * 100 + time.dayOfMonth}", week = "$week", listens = 100, moment = Taste.moment(System.currentTimeMillis())))
+    }
 
     private fun show(content: @Composable () -> Unit = { Root() }) {
         rule.mainClock.autoAdvance = false
@@ -147,7 +155,7 @@ class MusicScreensTest : ScreenTest() {
     }
 
     @Test fun mine() {
-        for (n in 0 until 60) ForYou.heard(com.transformer.anyformat.music.Taste.Listen(MusicSamples.song(n % 14), System.currentTimeMillis() - n * 3_600_000L * 5, if (n % 7 == 0) 0.1 else 1.0, n % 7 == 0, n % 2 == 0))
+        for (n in 0 until 60) ForYou.heard(Taste.Listen(MusicSamples.song(n % 14), System.currentTimeMillis() - n * 3_600_000L * 5, if (n % 7 == 0) 0.1 else 1.0, n % 7 == 0, n % 2 == 0))
         ForYou.blockSong(MusicSamples.song(20)); ForYou.blockArtistOf(MusicSamples.song(5))
         show()
         go(MusicRoute.MixOf("daily1")); picture("music/mix")
@@ -201,7 +209,7 @@ class MusicScreensTest : ScreenTest() {
     @Test fun forms() {
         val state = Choosing()
         val haul = Haul(listOf(Haul.ListOfSongs("a", "Liked songs", MusicSamples.songs(212), true), Haul.ListOfSongs("b", "Roadtrip 2024", MusicSamples.songs(48, 5)), Haul.ListOfSongs("c", "A playlist somebody else made and gave a long name", MusicSamples.songs(100, 9), isWanted = false, note = "Only the first 100 songs of it could be read."), Haul.ListOfSongs("most played", "Your most played", MusicSamples.songs(50, 3))),
-            List(5) { MusicSamples.album(it) }, List(7) { MusicSamples.artist(it) }, List(1234) { com.transformer.anyformat.music.Taste.Listen(MusicSamples.song(it % 20), 0, 1.0, false, false) })
+            List(5) { MusicSamples.album(it) }, List(7) { MusicSamples.artist(it) }, List(1234) { Taste.Listen(MusicSamples.song(it % 20), 0, 1.0, false, false) })
         var content by mutableStateOf<@Composable ColumnScope.() -> Unit>({ ArtistChoice(state) })
         show { InSheet { content() } }
         state.toggle(MusicSamples.artist(0)); state.toggle(MusicSamples.artist(4)); settle(); picture("music/artists")
