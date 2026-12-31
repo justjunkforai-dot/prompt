@@ -51,6 +51,69 @@
 
         <service android:name="com.transformer.anyformat.ui.WorkService" android:foregroundServiceType="dataSync" android:exported="false"/>
 
+        <!-- Music in the background, for the lock screen, headphones, watches, cars and assistants -->
+        <service android:name="com.transformer.anyformat.music.PlayerService" android:foregroundServiceType="mediaPlayback" android:exported="true" tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService"/>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
+        <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true" tools:ignore="ExportedReceiver">
+            <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter>
+        </receiver>
+        <provider android:name="com.transformer.anyformat.music.CoverProvider" android:authorities="com.transformer.anyformat.covers" android:exported="true" tools:ignore="ExportedContentProvider"/>
+        <activity android:name="com.transformer.anyformat.music.SearchDoor" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/car"/>
+
+        <!-- Widgets, and the buttons next to the ones for Wi-Fi and the torch -->
+        <receiver android:name="com.transformer.anyformat.music.NowWidget" android:exported="false" android:label="@string/widget_now">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.PlayWidget" android:exported="false" android:label="@string/widget_play">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_play"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.MixesWidget" android:exported="false" android:label="@string/widget_mixes">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mixes"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.FreshWidget" android:exported="false" android:label="@string/widget_fresh">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_fresh"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.QuickWidget" android:exported="false" android:label="@string/widget_quick">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.OneWidget" android:exported="false" android:label="@string/widget_one">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_one"/>
+        </receiver>
+        <receiver android:name="com.transformer.anyformat.music.Press" android:exported="false"/>
+        <activity android:name="com.transformer.anyformat.music.WidgetSetup" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>
+        </activity>
+        <service android:name="com.transformer.anyformat.music.PlayTile" android:exported="true" android:label="@string/tile_play" android:icon="@drawable/mark" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <service android:name="com.transformer.anyformat.music.FeelTile" android:exported="true" android:label="@string/tile_feel" android:icon="@drawable/w_feel" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <service android:name="com.transformer.anyformat.music.MixTile" android:exported="true" android:label="@string/tile_mix" android:icon="@drawable/w_stack" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
+        </service>
+
         <provider android:name="androidx.core.content.FileProvider" android:authorities="com.transformer.anyformat.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared"/>
         </provider>

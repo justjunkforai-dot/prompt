@@ -4,6 +4,7 @@
     <string name="door_search">Search music</string>
     <string name="door_liked">Liked songs</string>
     <string name="door_paste">Download a link</string>
+    <string name="player_channel">Now playing</string>
     <color name="ink">#FF090A0B</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>

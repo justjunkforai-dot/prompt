@@ -1,0 +1,5 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/tint" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/w_rim" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+</FrameLayout>

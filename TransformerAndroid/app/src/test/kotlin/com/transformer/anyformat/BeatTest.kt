@@ -27,7 +27,7 @@ private const val STEP = 0.5
 private fun folder() = Files.createTempDirectory("beat").toFile()
 
 /** A drum every half second, a shaker in between, and a bass that hums along. The last quarter is quieter, and between [silence] there's nothing. */
-private fun song(seconds: Double, silence: ClosedFloatingPointRange<Double>? = null): Pair<File, List<Double>> {
+internal fun drums(seconds: Double, silence: ClosedFloatingPointRange<Double>? = null): Pair<File, List<Double>> {
     val rate = 22050
     val count = (seconds * rate).toInt()
     val sound = DoubleArray(count) { sin(it / rate.toDouble() * 2 * PI * 55) * 0.1 }
@@ -62,7 +62,7 @@ private fun song(seconds: Double, silence: ClosedFloatingPointRange<Double>? = n
 @Config(sdk = [36], application = QuietApp::class)
 class PulseTest {
     @Test fun theBeatIsFoundInASong() {
-        val (file, kicks) = song(40.0, 14.0..18.0)
+        val (file, kicks) = drums(40.0, 14.0..18.0)
         val start = System.nanoTime()
         val pulse = Pulse.read(file.path)!!
         val took = (System.nanoTime() - start) / 1_000_000
@@ -114,7 +114,7 @@ class BeatTest {
     private fun play(at: Double, speed: Double = 1.0) { from = at; rate = speed; began = System.nanoTime(); Beat.check() }
 
     @Test fun itMovesWithThePlayer() {
-        val (file, kicks) = song(60.0)
+        val (file, kicks) = drums(60.0)
         Beat.ask = { Beat.Pace(time, rate) }
         Beat.play(null)
         assertTrue(Beat.isDeaf && !Beat.isLive)
@@ -155,7 +155,7 @@ class BeatTest {
         assertEquals(0f, Beat.strength(9), 0f)
 
         // The next song is known when it starts, and one without a file is a secret.
-        val next = song(8.0).first
+        val next = drums(8.0).first
         Beat.prepare(next.path)
         wait("it should be listened to ahead") { play(0.0); Beat.play(file.path); Beat.prepare(next.path); Beat.isLive }
         idle(3000); Thread.sleep(300); idle(200)
@@ -167,7 +167,7 @@ class BeatTest {
 
     @Test fun askingInEveryFrameCostsNothing() {
         Beat.ask = { Beat.Pace(time, rate) }
-        val (file, _) = song(10.0)
+        val (file, _) = drums(10.0)
         play(1.0)
         Beat.play(file.path)
         wait("the beat should be known") { Beat.isLive }
