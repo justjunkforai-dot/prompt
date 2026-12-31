@@ -24,6 +24,7 @@ import java.io.File
 sealed interface Tool {
     val file: File? get() = null
     data class Cutting(override val file: File) : Tool
+    data class Editing(override val file: File) : Tool
 }
 
 /** They cover the whole screen, because sheets would move away under a finger that drags something. */
@@ -43,6 +44,7 @@ sealed interface Tool {
                 key(shown) {
                     when (shown) {
                         is Tool.Cutting -> CutScreen(shown.file, leave)
+                        is Tool.Editing -> EditScreen(shown.file, leave)
                     }
                 }
             }

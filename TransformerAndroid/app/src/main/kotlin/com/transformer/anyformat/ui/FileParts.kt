@@ -114,6 +114,10 @@ import kotlinx.coroutines.flow.collectLatest
     Box(Modifier.height(42.dp).glass(21.dp).tap(onTap = onTap).semantics { contentDescription = text }.padding(horizontal = 16.dp), Alignment.Center) { Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
 }
 
+/** A word at the top right that can be tapped. */
+@Composable fun GlassTap(text: String, enabled: Boolean = true, onTap: () -> Unit) =
+    Box(Modifier.height(44.dp).tap(enabled, onTap = onTap).glass(22.dp).padding(horizontal = 16.dp), Alignment.Center) { Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
+
 /** What a list keeps free: [sides] left and right (more next to a camera), and above and below what the page says. */
 @Composable fun PaddingValues.with(sides: Dp, top: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues {
     val way = LocalLayoutDirection.current

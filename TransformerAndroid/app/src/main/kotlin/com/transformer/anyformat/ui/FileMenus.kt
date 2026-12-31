@@ -3,6 +3,7 @@ package com.transformer.anyformat.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CopyAll
+import androidx.compose.material.icons.rounded.CropRotate
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -17,6 +18,7 @@ import java.io.File
 /** The screens that change one file, for every menu that a file has. */
 @Composable fun FileTools(file: File, kind: FileKind, close: () -> Unit) {
     if (kind == FileKind.VIDEO || kind == FileKind.AUDIO) MenuItem("Cut…", Icons.Rounded.ContentCut) { close(); Library.tool = Tool.Cutting(file) }
+    if (kind == FileKind.IMAGE) MenuItem("Edit…", Icons.Rounded.CropRotate) { close(); Library.tool = Tool.Editing(file) }
 }
 
 /** Where a file is and how it's kept, for every menu that a file has. */

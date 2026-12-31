@@ -1,13 +1,21 @@
 package com.transformer.anyformat
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Looper
+import androidx.exifinterface.media.ExifInterface
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.Area
 import com.transformer.anyformat.core.Cut
+import com.transformer.anyformat.core.Extent
 import com.transformer.anyformat.core.FileFacts
 import com.transformer.anyformat.core.Images
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.PictureEdit
 import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
@@ -263,5 +271,127 @@ class FileToolsTest {
             Media.still(video, time, still)
             assertEquals("at $time", 320, Images.load(still)[0].width)
         }
+    }
+
+    // MARK: Pictures
+
+    private fun same(expected: Area, found: Area) { assertEquals(expected.x, found.x, 0.0001); assertEquals(expected.y, found.y, 0.0001); assertEquals(expected.width, found.width, 0.0001); assertEquals(expected.height, found.height, 0.0001) }
+    @Test fun cropMaths() {
+        val photo = Extent(4000.0, 3000.0)
+        var edit = PictureEdit()
+        assertFalse(edit.changesPicture)
+        assertEquals(photo, edit.result(photo))
+        // Frames lie down on wide pictures and stand on tall ones.
+        edit = edit.fit(PictureEdit.ratio(PictureEdit.Shape.wide, photo))
+        assertEquals(Extent(4000.0, 2250.0), edit.result(photo))
+        assertEquals(0.5, edit.crop.y + edit.crop.height / 2, 0.0001)
+        edit = edit.fit(PictureEdit.ratio(PictureEdit.Shape.wide, Extent(3000.0, 4000.0)))
+        assertEquals(Extent(2250.0, 4000.0), edit.result(Extent(3000.0, 4000.0)))
+        edit = edit.fit(PictureEdit.ratio(PictureEdit.Shape.square, photo))
+        assertEquals(Extent(3000.0, 3000.0), edit.result(photo))
+        // A corner keeps the shape, and stays in the picture.
+        val ratio = PictureEdit.ratio(PictureEdit.Shape.square, photo)!!
+        edit = edit.drag(PictureEdit.Corner.bottomRight, 0.5, 0.2, ratio)
+        assertEquals(ratio, edit.crop.width / edit.crop.height, 0.0001)
+        assertEquals(0.125, edit.crop.x, 0.0001)
+        edit = edit.drag(PictureEdit.Corner.topLeft, -3.0, -3.0, ratio)
+        assertTrue(edit.crop.x >= -0.0001 && edit.crop.y >= -0.0001)
+        assertEquals(ratio, edit.crop.width / edit.crop.height, 0.0001)
+        edit = edit.drag(PictureEdit.Corner.topLeft, 5.0, 5.0, null)
+        assertEquals("never smaller than a finger can hold", PictureEdit.LEAST, edit.crop.width, 0.0001)
+        edit = edit.slide(Area(0.2, 0.2, 0.5, 0.5), 9.0, -9.0)
+        same(Area(0.5, 0.0, 0.5, 0.5), edit.crop)
+        // Turned, the frame shows the same part of the picture.
+        edit = edit.turn()
+        same(Area(0.5, 0.5, 0.5, 0.5), edit.crop)
+        assertEquals(Extent(1500.0, 2000.0), edit.result(photo))
+        repeat(3) { edit = edit.turn() }
+        assertEquals(0, edit.quarter)
+        same(Area(0.5, 0.0, 0.5, 0.5), edit.crop)
+        edit = edit.mirror()
+        assertEquals(0.0, edit.crop.x, 0.0001)
+        edit = edit.mirror()
+        assertEquals(0.5, edit.crop.x, 0.0001)
+        assertEquals(Extent(500.0, 375.0), edit.copy(width = 500).result(photo))
+        assertTrue(edit.copy(width = 1_000_000).result(photo).width < 12_000)
+        // Tilted by 45 degrees, a square needs its diagonal.
+        assertEquals(Math.sqrt(2.0), edit.copy(tilt = 45.0).growth(Extent(100.0, 100.0)), 0.0001)
+    }
+
+    /** Red, green, blue and white in the corners, so that it's clear which way is up. */
+    private fun corners(): Bitmap = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888).apply {
+        setHasAlpha(false)
+        val paint = Paint()
+        for ((n, colour) in listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE).withIndex()) { paint.color = colour; Canvas(this).drawRect(n % 2 * 200f, n / 2 * 100f, n % 2 * 200f + 200, n / 2 * 100f + 100, paint) }
+    }
+    /** The colours in the corners, line by line: "RGBW". */
+    private fun look(image: Bitmap) = listOf(0.1 to 0.1, 0.9 to 0.1, 0.1 to 0.9, 0.9 to 0.9).joinToString("") { (x, y) ->
+        val pixel = image.getPixel((image.width * x).toInt(), (image.height * y).toInt())
+        val (r, g, b) = Triple(Color.red(pixel) > 128, Color.green(pixel) > 128, Color.blue(pixel) > 128)
+        if (r && g && b) "W" else if (r) "R" else if (g) "G" else if (b) "B" else "?"
+    }
+
+    @Test fun editedPictures() {
+        val image = corners()
+        assertEquals("RGBW", look(image))
+        var edit = PictureEdit().turn()
+        var made = edit.draw(image)
+        assertEquals(200 to 400, made.width to made.height)
+        assertEquals("a quarter turn clockwise", "BRWG", look(made))
+        edit = edit.mirror()
+        assertEquals("left and right change places as they are on the screen", "RBGW", look(edit.draw(image)))
+        made = PictureEdit(crop = Area(0.5, 0.0, 0.5, 0.5)).draw(image)
+        assertEquals(200 to 100, made.width to made.height)
+        assertEquals("GGGG", look(made))
+        made = PictureEdit(tilt = 10.0, width = 100).draw(image)
+        assertEquals(100 to 50, made.width to made.height)
+        assertEquals("RGBW", look(made))
+        for ((x, y) in listOf(0 to 0, 99 to 0, 0 to 49, 99 to 49)) assertEquals("no empty corner", 255, Color.alpha(made.getPixel(x, y)))
+    }
+
+    @Test fun placeAndCameraAreRemoved() = runBlocking {
+        for (ext in listOf("jpg", "png", "webp")) {
+            val photo = File(work, "photo.$ext")
+            Images.write(corners(), photo, ext, Quality.best)
+            ExifInterface(photo).apply { setLatLong(52.5, 13.4); setAttribute(ExifInterface.TAG_MODEL, "Test camera"); setAttribute(ExifInterface.TAG_F_NUMBER, "1.8"); saveAttributes() }
+            assertEquals(FileFacts.Tells(true, "Test camera"), FileFacts.tells(photo))
+            // Other changes keep them.
+            val turned = PictureEdit().turn().save(photo, Paths.fresh(work))
+            assertEquals(FileFacts.Tells(true, "Test camera"), FileFacts.tells(turned))
+            assertEquals(52.5, ExifInterface(turned).latLong!![0], 0.001)
+            assertEquals("1.8", ExifInterface(turned).getAttribute(ExifInterface.TAG_F_NUMBER))
+            assertEquals(200 to 400, Images.load(turned)[0].let { it.width to it.height })
+            for (changes in listOf(false, true)) {
+                val made = PictureEdit(isClean = true, width = if (changes) 100 else null).save(photo, Paths.fresh(work))
+                assertEquals(FileFacts.Tells(false, null), FileFacts.tells(made))
+                val bytes = made.readBytes().toString(Charsets.ISO_8859_1)
+                assertFalse("$ext, changed: $changes", bytes.contains("Test camera") || bytes.contains("Exif"))
+                assertEquals(if (changes) 100 else 400, Images.load(made)[0].width)
+                assertEquals("RGBW", look(Images.load(made)[0]))
+            }
+        }
+        // What lies on its side has to be upright afterwards, and films behind the picture have to be gone.
+        val lying = File(work, "lying.jpg")
+        Images.write(corners(), lying, "jpg", Quality.best)
+        ExifInterface(lying).apply { setLatLong(52.5, 13.4); setAttribute(ExifInterface.TAG_ORIENTATION, "6"); saveAttributes() }
+        lying.appendBytes("a small film from 52.5, 13.4".encodeToByteArray())
+        val made = PictureEdit(isClean = true).save(lying, Paths.fresh(work))
+        assertFalse(made.readBytes().toString(Charsets.ISO_8859_1).contains("a small film"))
+        assertEquals(6, ExifInterface(made).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
+        assertFalse(FileFacts.tells(made).place)
+    }
+
+    @Test fun savingOverAFile() {
+        for (isPrivate in listOf(false, true)) {
+            val folder = if (isPrivate) Vault.home.apply { mkdirs() } else Paths.documents
+            val file = write("old", File(folder, "Replace test.txt"))
+            val before = Trash.shared.items().size
+            val made = Library.replace(file, write("new", File(Paths.fresh(work), "Replace test.txt")))
+            assertEquals("Replace test.txt", made.name)
+            assertEquals("new", file.readText())
+            assertEquals(before + if (isPrivate) 0 else 1, Trash.shared.items().size)
+            assertTrue(file.delete())
+        }
+        Trash.shared.remove(Trash.shared.items().filter { it.name == "Replace test.txt" })
     }
 }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.ensureActive
 object FileFacts {
     data class Fact(val name: String, val value: String)
     /** Whether a picture's file says where it was taken, and with what. */
-    class Tells(val place: Boolean, val camera: String?)
+    data class Tells(val place: Boolean, val camera: String?)
 
     /** Reads from disk: call off the main thread. */
     suspend fun read(file: File): List<Fact> {

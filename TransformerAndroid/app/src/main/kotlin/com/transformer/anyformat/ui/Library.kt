@@ -19,6 +19,7 @@ import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.NeedsPassword
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.PictureEdit
 import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
@@ -450,6 +451,36 @@ object Library {
             Media.still(file, time, made)
             Made(keep(listOf(made), file.name, folder))
         }
+    }
+
+    // MARK: Pictures
+
+    fun edit(file: File, edit: PictureEdit, over: Boolean) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Saving ${file.name}", file.name) {
+            val made = edit.save(file, Paths.temporary())
+            Made(if (over) listOf(replace(file, made)) else keep(listOf(made), file.name, folder))
+        }
+    }
+
+    /** Whether the old one is still there after something was saved over it. */
+    fun staysAfter(file: File) = !Vault.holds(file) && Trash.shared.takes(file)
+    /** Puts [made] in the place of a file. Not on the main thread. */
+    fun replace(file: File, made: File): File {
+        val folder = file.parentFile ?: Paths.documents
+        if (staysAfter(file)) {
+            val old = Trash.shared.put(file)
+            val target = Paths.unique(made.name, folder)
+            try { Paths.move(made, target) } catch (e: Exception) { target.delete(); runCatching { Trash.shared.restore(old) }; throw e }
+            App.scope.launch { pinned(file, target); tell(listOf(target)) }
+            return target
+        }
+        // First the new one, so that there's never none.
+        val target = Paths.unique(made.name, folder)
+        try { Paths.move(made, target) } catch (e: Exception) { target.delete(); throw e }
+        if (!file.delete()) { target.delete(); throw AppError("“${file.name}” couldn't be replaced.") }
+        val own = File(folder, made.name)
+        return if (target != own && !own.exists() && target.renameTo(own)) own else target
     }
 
     // MARK: Private

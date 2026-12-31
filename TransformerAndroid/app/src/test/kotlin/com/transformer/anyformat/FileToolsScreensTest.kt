@@ -4,8 +4,11 @@ import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import com.transformer.anyformat.core.Images
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.Prefs
@@ -130,4 +133,31 @@ class FileToolsScreensTest : FilesWalk() {
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun cuttingLyingDown() = cutting("cut-land", film("Birthday.mp4"))
     @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun cuttingOnATablet() = cutting("cut-tablet", film("Birthday.mp4"))
     @Test fun nothingToCut() { val file = put("Broken.mp3", ByteArray(300)); show(); rule.runOnUiThread { Library.tool = Tool.Cutting(file) }; find("There's no sound or picture in this file."); settle(); shoot("cut-broken"); tap("Cancel"); settle(); assertNull(Library.tool) }
+
+    // MARK: Pictures
+
+    @Test fun editing() {
+        put("Lake.jpg", picture(3)); show()
+        hold("Lake.jpg"); reachInMenu("Edit…"); tap("Edit…"); find("edit-save"); settle(80); shoot("edit"); find("edit-save").assertIsNotEnabled()
+        tap("16:9"); settle(); shoot("edit-wide"); assertTrue(text("edit-size"), text("edit-size").contains("1500 × 844"))
+        // A corner, and then the whole frame.
+        val stage = find("The picture").fetchSemanticsNode().size
+        tap("Free")
+        val high = stage.width * 844f / 1500
+        find("The picture").performTouchInput { down(Offset(width.toFloat() - 4, center.y + high / 2 - 4)); repeat(5) { moveBy(Offset(-60f, -30f)) }; up() }; settle(); shoot("edit-corner")
+        assertFalse(text("edit-size").contains("1500 ×"))
+        val before = text("edit-size")
+        find("The picture").performTouchInput { down(center); repeat(5) { moveBy(Offset(20f, 6f)) }; up() }; settle(); assertEquals("only moved", before, text("edit-size"))
+        tap("Rotate"); settle(); tap("Mirror"); settle(); shoot("edit-turned")
+        tap("Reset"); assertTrue(text("edit-size").contains("1500 × 1000"))
+        find("edit-tilt").performTouchInput { click(Offset(width * 0.62f, center.y)) }; settle(); shoot("edit-tilt")
+        reach("edit-width"); find("edit-width").performTextInput("600"); settle(); assertTrue(text("edit-size"), text("edit-size").contains("600 × 400"))
+        reach("edit-clean"); tap("edit-clean"); reach("edit-save"); settle(); shoot("edit-below"); tap("Save over the original")
+        wait("it's saved") { Library.jobs.isEmpty() && Trash.shared.items().size == 1 }
+        settle(); assertEquals(600, runBlocking { Images.load(File(home, "Lake.jpg")) }[0].width); assertNull(Library.tool)
+    }
+    private fun editing(name: String) { val file = put("A picture with a long name of the lake.jpg", picture(3, 1000, 1500)); show(); settle(); rule.runOnUiThread { Library.tool = Tool.Editing(file) }; find("edit-save"); settle(80); shoot(name) }
+    @Test @Config(fontScale = 1.5f) fun editingInLargeLetters() = editing("edit-big")
+    @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun editingLyingDown() = editing("edit-land")
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun editingOnATablet() = editing("edit-tablet")
 }
