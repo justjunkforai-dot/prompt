@@ -65,6 +65,8 @@ android {
         unitTests.all {
             // The engines, built for this computer: scripts/build-native.sh linux
             it.systemProperty("java.library.path", rootProject.file("build/linux").path)
+            // Without this, Java can't write file names like “日本.txt” on some machines.
+            it.environment("LC_ALL", "C.UTF-8")
             it.systemProperty("fixtures", rootProject.file("../Transformer/Tests/Fixtures").path)
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true; events("failed", "skipped") }
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
