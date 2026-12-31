@@ -109,10 +109,10 @@ struct EditView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Width in pixels").font(.subheadline)
-                Text("Becomes \(Int(out.width)) × \(Int(out.height))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).accessibilityIdentifier("edit-size")
+                Text(verbatim: "Becomes \(Int(out.width)) × \(Int(out.height))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).accessibilityIdentifier("edit-size")
             }
             Spacer(minLength: 0)
-            TextField("\(Int(edit.area(size).width))", text: $width).keyboardType(.numberPad).focused($isTyping).multilineTextAlignment(.trailing)
+            TextField(String(Int(edit.area(size).width)), text: $width).keyboardType(.numberPad).focused($isTyping).multilineTextAlignment(.trailing)
                 .frame(width: 96).padding(.horizontal, 12).frame(minHeight: 40).pane(12).accessibilityLabel("Width in pixels").accessibilityIdentifier("edit-width")
         }
         .padding(14).pane(18)

@@ -249,7 +249,7 @@ private struct PageTile: View {
                     if let picture { Image(uiImage: picture).resizable().scaledToFit().rotationEffect(.degrees(Double(page.turns) * 90)) } else { ProgressView() }
                 }
                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(isChosen ? Color.white : Color.secondary)
+                Text(verbatim: "\(number)").font(.caption.monospacedDigit()).foregroundStyle(isChosen ? Color.white : Color.secondary)
             }
             .padding(8)
             .overlay(alignment: .topTrailing) { if isChosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.black, .white).padding(6) } }

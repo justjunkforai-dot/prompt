@@ -134,6 +134,25 @@ enum Samples {
         try? JSONEncoder().encode(memory).write(to: support.appendingPathComponent("fresh.json"))
     }
 
+    /// A PDF with three pages, and a video that arrives a moment later.
+    @MainActor private static func tools(_ home: URL) {
+        let page = CGRect(x: 0, y: 0, width: 420, height: 595)
+        try? UIGraphicsPDFRenderer(bounds: page).writePDF(to: home.appendingPathComponent("Booklet.pdf")) { c in
+            for (n, title) in ["Travel plan", "Day one", "Day two"].enumerated() {
+                c.beginPage()
+                (title as NSString).draw(at: CGPoint(x: 40, y: 48), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 34)])
+                UIColor(white: 0.85, alpha: 1).setFill()
+                for line in 0..<(6 + n * 4) { UIBezierPath(roundedRect: CGRect(x: 40, y: 120 + line * 26, width: 340 - line % 3 * 60, height: 10), cornerRadius: 5).fill() }
+            }
+        }
+        Task {
+            guard let clip = try? Paths.temporary().appendingPathComponent("Clip.mp4") else { return }
+            try? await Media.ffmpeg(["-filter_complex", "testsrc=s=640x360:d=8[v];sine=d=8[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-b:v", "2M", "-pix_fmt", "yuv420p", "-c:a", "aac", clip.path])
+            try? FileManager.default.moveItem(at: clip, to: home.appendingPathComponent("Clip.mp4"))
+            Offline.shared.library?.version += 1
+        }
+    }
+
     @MainActor static func prepareIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-samples") || arguments.contains("-empty") else { return }
@@ -171,6 +190,7 @@ enum Samples {
             if n == 1 { LyricsView.kept[tune.id] = lyrics }
         }
         if arguments.contains("-mixes") { mixes() }
+        if arguments.contains("-tools") { tools(home) }
         try? fm.createDirectory(at: home.appendingPathComponent("Projects"), withIntermediateDirectories: true)
         let jpg = photo.jpegData(compressionQuality: 0.7) ?? Data()
         try? Archive.zip(home.appendingPathComponent("Holiday.zip"), entries: (1...6).map { ("Holiday/Day \($0)/IMG_\(1000 + $0 * 7).jpg", jpg, true) } + [("Holiday/itinerary.txt", Data("Day 1".utf8), false)])
