@@ -40,11 +40,13 @@ abstract class Walk {
     @get:Rule val watcher = object : TestWatcher() {
         override fun failed(e: Throwable, description: Description) { snap("failed-${description.methodName}"); tell("without what was wanted, in ${description.methodName}") }
     }
-    @Before fun awake() { phone.wakeUp(); shell("wm dismiss-keyguard") }
+    @Before fun awake() { patient(); phone.wakeUp(); shell("wm dismiss-keyguard") }
+    /** Before it looks for something, UiAutomator waits until nothing on the screen moves. Lyrics always move, and the buttons beside them are only there for five seconds. */
+    protected fun patient(yes: Boolean = true) { androidx.test.uiautomator.Configurator.getInstance().waitForIdleTimeout = if (yes) 10_000 else 300 }
     @After fun end() { phone.setOrientationNatural(); phone.unfreezeRotation(); shell("settings put system font_scale 1.0") }
 
     /** Starts the app as if it had just been installed. */
-    protected fun start(wishes: String = "samples", tab: String? = null) {
+    protected fun start(wishes: String = "samples", tab: String? = null, tries: Int = 3) {
         shell("am force-stop $APP")
         shell("pm clear $APP")
         shell("rm -rf /sdcard/Download/Transformer")
@@ -53,6 +55,8 @@ abstract class Walk {
         for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
         shell("setprop debug.transformer.start ${wishes.replace(' ', ',')}")
         open()
+        // The system was late with it: then half of the samples are gone.
+        if ("samples" in wishes && tries > 1) { sleep(1200); if ("Report.docx" !in shell("ls -R /sdcard/Android/data/$APP/files")) { say("the system took the samples away, once more"); return start(wishes, tab, tries - 1) } }
         tab?.let { tap(By.desc(it)) }
     }
     protected fun open() {

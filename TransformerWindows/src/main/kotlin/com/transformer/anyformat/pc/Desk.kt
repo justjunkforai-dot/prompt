@@ -112,7 +112,7 @@ object Desk {
             }
         }.distinct()
         if (endings.isEmpty()) return listOf(all)
-        val title = if (names.size in 1..3 && names.size == types.distinct().size) names.joinToString(" and ").replaceFirst(" and ", if (names.size == 3) ", " else " and ").let { t -> t[0] + t.drop(1).lowercase().replace("pdf", "PDF") } else "Files that fit"
+        val title = if (names.size in 1..3 && names.size == types.distinct().size) names.mapIndexed { i, n -> if (i == 0 || n == "PDFs") n else n.lowercase() }.joinToString(" and ").replaceFirst(" and ", if (names.size == 3) ", " else " and ") else "Files that fit"
         return listOf(title to endings, all)
     }
 

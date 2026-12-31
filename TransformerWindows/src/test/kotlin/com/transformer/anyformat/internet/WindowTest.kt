@@ -3,12 +3,15 @@ package com.transformer.anyformat.internet
 import androidx.compose.ui.awt.ComposeWindow
 import com.transformer.anyformat.core.Browser
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.WebRenderer
 import com.transformer.anyformat.pc.Web
 import com.transformer.anyformat.pc.text
 import com.transformer.anyformat.ui.BrowserScreen
 import com.transformer.anyformat.ui.Frame
 import java.awt.Color
 import java.awt.Robot
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -69,6 +72,9 @@ class WindowTest {
             // The app goes on drawing, but not over the page, and the page stays in its place.
             for (turn in 1..20) { assertTrue(isColour(400, 400, Color(0, 0, 200)), "the app drew over it"); assertTrue(isColour(50, 50, Color(0, 160, 0)) && isColour(800, 500, Color(0, 160, 0)), "it's too large"); Thread.sleep(20) }
             shot("inside")
+            val before = System.nanoTime(); val picture = WebRenderer.picture(view, true); val took = (System.nanoTime() - before) / 1_000_000
+            assertEquals(600, picture.width); assertEquals(400, picture.height); val dot = org.jetbrains.skia.Bitmap.makeFromImage(picture).getColor(300, 300)
+            assertTrue((dot and 255) in 188..212 && (dot shr 8 and 0xFFFF) < 0x0C0C, "the picture is ${Integer.toHexString(dot)} there"); println("CHECKED a picture of the page took $took ms")
             // Whoever clicks into the page types there.
             val at = window!!.locationOnScreen; robot.mouseMove(at.x + 200, at.y + 130); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); Thread.sleep(400)
             type(KeyEvent.VK_A); type(KeyEvent.VK_B); Thread.sleep(400)
@@ -91,24 +97,59 @@ class WindowTest {
         println("CHECKED a page of Windows' web engine in our window")
     }
 
+    /** The browser of the app in a window that fits on a small screen, too: GitHub's has 1024 × 768. */
+    private fun screen(width: Int, height: Int, body: (Site) -> Unit) = Site().use { site ->
+        site.serve("/page") { page("Blue page", "<style>body { margin: 0; background: #0000c8; color: white; height: 3000px }</style><h1>Hello</h1>") }
+        site.serve("/red") { page("Red page", "<style>body { margin: 0; background: #c80000; height: 3000px }</style>") }
+        SwingUtilities.invokeAndWait {
+            val made = ComposeWindow(); window = made; made.isUndecorated = true; made.isAlwaysOnTop = true; made.setBounds(20, 20, width, height); Frame.window = made
+            made.setContent { BrowserScreen("${site.home}/page", {}) { _, _, _ -> } }
+            made.isVisible = true
+        }
+        try { until("the page") { isColour(width / 2, height - 200, blue) }; Thread.sleep(800); body(site) }
+        finally { SwingUtilities.invokeAndWait { (window as ComposeWindow).setContent {}; Frame.window = null }; Thread.sleep(300); runBlocking { Browser.web.end() } }
+    }
+    private val blue = Color(0, 0, 200)
+    private fun click(x: Int, y: Int) { val at = window!!.locationOnScreen; robot.mouseMove(at.x + x, at.y + y); Thread.sleep(150); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK) }
+
     @Test fun theWholeScreen() {
-        Site().use { site ->
-            site.serve("/page") { page("Blue page", "<style>body { margin: 0; background: #0000c8; color: white; height: 3000px }</style><h1>Hello</h1>") }
-            SwingUtilities.invokeAndWait {
-                val made = ComposeWindow(); window = made; made.isUndecorated = true; made.isAlwaysOnTop = true; made.setBounds(40, 40, 1100, 720); Frame.window = made
-                made.setContent { BrowserScreen("${site.home}/page", {}) { _, _, _ -> } }
-                made.isVisible = true
-            }
-            try {
-                until("the page") { isColour(550, 500, Color(0, 0, 200)) }
-                Thread.sleep(800); assertTrue(isColour(550, 500, Color(0, 0, 200))); assertTrue(!isColour(550, 12, Color(0, 0, 200)), "it lies over the buttons")
-                shot("screen")
-                // Another size, as when somebody pulls at the window.
-                SwingUtilities.invokeAndWait { window!!.setSize(1240, 760) }
-                until("the larger page") { isColour(1200, 730, Color(0, 0, 200)) }
-                shot("larger")
-            } finally { SwingUtilities.invokeAndWait { (window as ComposeWindow).setContent {}; Frame.window = null }; Thread.sleep(300); runBlocking { Browser.web.end() } }
+        screen(900, 600) {
+            assertTrue(isColour(450, 500, blue)); assertTrue(!isColour(450, 12, blue), "it lies over the buttons")
+            shot("screen")
+            // Another size, as when somebody pulls at the window. All of it has to be on the screen, or there's nothing to see there.
+            val all = Toolkit.getDefaultToolkit().screenSize; assertTrue(all.width >= 1000 && all.height >= 700, "$all")
+            SwingUtilities.invokeAndWait { window!!.setSize(980, 680) }
+            until("the larger page") { isColour(950, 500, blue) && isColour(450, 660, blue) }
+            shot("larger")
         }
         println("CHECKED the browser of the app")
+    }
+
+    /** The page is a window of its own that lies over everything the app draws. So it has to go when there's a menu, and a picture of it takes its place. */
+    @Test fun aMenuOverThePage() {
+        screen(900, 600) {
+            fun menu() = (70..260 step 6).any { !isColour(900 - 165, it, blue) }
+            assertTrue(!menu())
+            click(900 - 165, 30); until("the menu", 10) { menu() }; Thread.sleep(400)
+            shot("menu")
+            assertTrue(menu(), "it didn't stay"); assertTrue(isColour(200, 500, blue), "there's no picture of the page behind it")
+            type(KeyEvent.VK_ESCAPE); until("the page without the menu", 10) { !menu() }
+        }
+        println("CHECKED a menu over the page")
+    }
+
+    /** The way from the page to the address field and back, for which the keys go from one program to the other. */
+    @Test fun anAddressByHand() {
+        screen(900, 600) { site ->
+            click(200, 400); Thread.sleep(400)
+            click(380, 30); Thread.sleep(600)
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection("${site.home}/red"), null)
+            type(KeyEvent.VK_CONTROL, KeyEvent.VK_A); type(KeyEvent.VK_CONTROL, KeyEvent.VK_V); Thread.sleep(300)
+            shot("address")
+            type(KeyEvent.VK_ENTER); until("the red page", 20) { isColour(450, 400, Color(200, 0, 0)) }; Thread.sleep(600)
+            // The page has the keys now, and knows this one itself.
+            type(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); until("the page before", 20) { isColour(450, 400, blue) }
+        }
+        println("CHECKED an address typed by hand")
     }
 }

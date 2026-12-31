@@ -35,6 +35,14 @@ function Last-Words { # why it stopped, if it stopped
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', 'Windows Error Reporting'; StartTime = (Get-Date).AddMinutes(-10) } -MaxEvents 3 -ErrorAction Ignore | ForEach-Object { Write-Host "--- $($_.Message)" }
 }
 
+# A second app makes them where nobody sees it. It's done when app.jsa is newer than what the app wrote down before.
+function Notes([string]$where) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    if (-not (Until 240 { $file = Get-Item "$where\app\app.jsa" -ErrorAction Ignore; $about = Get-Item "$where\app\app.jsa.txt" -ErrorAction Ignore; $file -and $about -and $file.LastWriteTime -ge $about.LastWriteTime })) { throw 'there are none' }
+    Start-Sleep 2
+    '{0:N0} MB, waited {1:N0} seconds' -f ((Get-Item "$where\app\app.jsa").Length / 1MB), $clock.Elapsed.TotalSeconds
+}
+
 function Open-And-Look([string]$program, [string]$name) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Start-Process $program
@@ -67,16 +75,19 @@ if ($Part -eq 'walk') {
     }
     Check 'the helper hands a link over quickly' { $clock = [Diagnostics.Stopwatch]::StartNew(); $helped = Start-Process $helper 'transformer:liked' -PassThru -Wait; if ($helped.ExitCode) { throw "answer $($helped.ExitCode)" }; '{0:N0} ms' -f $clock.ElapsedMilliseconds }
     Start-Sleep 2; Picture 'folder-liked'
+    Check 'Java makes its notes for a quick start' { Notes "$folder\Transformer" }
     Close-It 'folder'
-    Check 'Java has made its notes for a quick start' { if (-not (Until 20 { Test-Path "$folder\Transformer\app\app.jsa" })) { throw 'there are none' }; $true }
     Open-And-Look $program 'folder-again'
     Close-It 'folder-again'
     # A robot goes through the app and takes its own pictures.
-    $walked = (New-Item -ItemType Directory -Force "$Pictures\walk").FullName
-    $walk = Start-Process $program '--walk', "`"$walked`"" -PassThru; [void]$walk.Handle
-    for ($i = 1; $i -le 40 -and -not $walk.HasExited; $i++) { [void]$walk.WaitForExit(30000); if ($i -le 6) { Picture "walk-$i" } }
-    Check 'the walk through the app' { if (-not $walk.HasExited) { Last-Words; Stop-All; throw 'it never ended' }; if ($walk.ExitCode) { Last-Words; throw "answer $($walk.ExitCode)" }; "$(@(Get-ChildItem $walked -Recurse -Filter *.png).Count) pictures" }
+    # First with songs that don't exist, then with what's really on the internet.
+    foreach ($kind in 'walk', 'real') {
+    $walked = (New-Item -ItemType Directory -Force "$Pictures\$kind").FullName
+    $walk = Start-Process $program (@('--walk', "`"$walked`"") + @(if ($kind -eq 'real') { '--real' })) -PassThru; [void]$walk.Handle
+    for ($i = 1; $i -le 40 -and -not $walk.HasExited; $i++) { [void]$walk.WaitForExit(30000); if ($i -le 3) { Picture "$kind-$i" } }
+    Check "the walk through the app ($kind)" { if (-not $walk.HasExited) { Last-Words; Stop-All; throw 'it never ended' }; if ($walk.ExitCode) { Last-Words; throw "answer $($walk.ExitCode)" }; "$(@(Get-ChildItem $walked -Recurse -Filter *.png).Count) pictures" }
     Get-ChildItem $walked -Recurse -Filter *.txt | ForEach-Object { Get-Content $_.FullName }
+    }
 }
 
 if ($Part -eq 'install') {
@@ -90,6 +101,7 @@ if ($Part -eq 'install') {
 
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Check 'installs' { Install 'first'; '{0:N0} seconds, {1:N0} MB' -f $clock.Elapsed.TotalSeconds, ((Get-ChildItem -Recurse -File $place | Measure-Object Length -Sum).Sum / 1MB) }
+    Check 'Java has its notes for a quick start' { Notes $place }
     Check 'is in the Start menu and on the desktop' { @(Links).Count -eq 2 }
     Check 'the Start menu knows it as an app' { $app = Get-StartApps | Where-Object Name -eq 'Transformer'; if ($app.AppID -ne 'Transformer.AnyFormat') { throw "it is '$($app.AppID)'" }; $true }
     Check 'links belong to it' { (Get-ItemProperty -LiteralPath 'HKCU:\Software\Classes\transformer\shell\open\command').'(default)' }
@@ -97,10 +109,10 @@ if ($Part -eq 'install') {
     Open-And-Look "$place\Transformer.exe" 'installed'
     Check 'a link reaches it' { Start-Process 'transformer:search'; Start-Sleep 3; [bool](Window) }
     Picture 'installed-search'
-    Check 'installs over itself while it is running' { Install 'second'; if (Running) { throw 'the old one still runs' }; Test-Path "$place\Transformer.exe" }
+    Check 'installs over itself while it is running' { $old = Running | ForEach-Object Id; Install 'second'; if (Running | Where-Object Id -in $old) { throw 'the old one still runs' }; Test-Path "$place\Transformer.exe" }
+    Check 'Java has new notes' { Notes $place }
     Open-And-Look "$place\Transformer.exe" 'updated'
     Close-It 'updated'
-    Check 'Java has its notes for a quick start' { $file = Get-Item "$place\app\app.jsa"; '{0:N0} MB' -f ($file.Length / 1MB) }
     Check 'goes away without leaving anything behind' {
         Start-Process "$place\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
         [void](Until 30 { -not (Test-Path $place) })

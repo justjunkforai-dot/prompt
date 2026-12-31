@@ -35,13 +35,15 @@ internal object Walk {
     private lateinit var folder: File
     private val robot by lazy { Robot().apply { autoDelay = 12 } }
     private val problems = ArrayList<String>()
+    /** What it has seen, for whoever reads about the walk. */
+    private val notes = ArrayList<String>()
     private var count = 0
 
     fun start(window: ComposeWindow, folder: String, end: (Int) -> Unit) {
         this.window = window; this.folder = File(folder).apply { mkdirs() }
         App.scope.launch {
             try { delay(1500); walk() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += e.toString(); e.printStackTrace(); shot("problem") }
-            File(this@Walk.folder, "walk.txt").writeText((if (problems.isEmpty()) "everything worked" else problems.joinToString("\n")) + "\n$count pictures\n")
+            File(this@Walk.folder, "walk.txt").writeText((if (problems.isEmpty()) "everything worked" else problems.joinToString("\n")) + "\n$count pictures\n" + notes.joinToString("") { it + "\n" })
             println("WALK " + if (problems.isEmpty()) "ok, $count pictures" else problems.joinToString(" | "))
             end(if (problems.isEmpty()) 0 else 1)
         }
@@ -112,6 +114,32 @@ internal object Walk {
         part("mix") { Library.music = listOf(MusicRoute.MixOf("daily1")); delay(1800); shot("mix") }
     }
 
+    /** What's really out there. Sites don't trust computers in data centres, so a song that doesn't play here is worth a note, but it's no mistake of the app. */
+    private suspend fun real() {
+        part("home") { find("front"); repeat(300) { if (see("Trending") != null) return@repeat; delay(100) }; delay(4000); rest(); shot("real home"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(3000); shot("real home below") }
+        part("YouTube") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); type("daft punk get lucky"); delay(5000); shot("real palette"); press(KeyEvent.VK_ENTER); delay(4000); if (Player.tune == null) click("Play"); plays("YouTube") }
+        part("player") { press(KeyEvent.VK_F); delay(3500); shot("real player"); press(KeyEvent.VK_Y); delay(6000); shot("real lyrics") }
+        part("SoundCloud") { look("SoundCloud", "lofi"); plays("SoundCloud") }
+        part("radio") { look("Radio stations", "jazz"); plays("radio") }
+    }
+    private suspend fun look(where: String, what: String) {
+        Player.pause(); click("side-search"); delay(900); click(where); click("music-search"); type(what); press(KeyEvent.VK_ENTER)
+        var first: Rect? = null
+        for (n in 0 until 300) { first = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minByOrNull { it.top }; if (first != null) break; delay(100) }
+        delay(3000); shot("real $where")
+        val at = first ?: return run { notes += "$where: found nothing for “$what”" }
+        point(at, 0.3f); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+    }
+    private suspend fun plays(where: String) {
+        val began = System.nanoTime(); val seconds = { (System.nanoTime() - began) / 100_000_000 / 10.0 }
+        var started: Double? = null
+        while (seconds() < 100) {
+            if (Player.isPlaying && !Player.isLoading && Player.now > 0.2) { val before = Player.now; if (started == null) started = seconds(); delay(5000); if (Player.now - before > 4) { notes += "$where: “${Player.tune?.title}” plays, ${Player.format}, after $started seconds"; shot("real $where plays"); return } }
+            delay(100)
+        }
+        notes += "$where: “${Player.tune?.title}” doesn't play. ${Player.notice.orEmpty()} ${Player.problem?.let { "$it" }.orEmpty()} loading=${Player.isLoading} at=${Player.now}"; shot("real $where silent")
+    }
+
     /** A site that doesn't exist, with everything that's on a real one. */
     private fun pretend() {
         com.transformer.anyformat.ui.Covers.stub = MusicSamples::cover
@@ -128,6 +156,7 @@ internal object Walk {
     private suspend fun walk() {
         // Nobody has touched anything yet. Without a click, not every desktop gives a new window the keyboard.
         window.toFront(); window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300)
+        if (com.transformer.anyformat.core.Wished.isReal) return real()
         if ("online" in com.transformer.anyformat.core.Wished.all) return online()
         val songs = LocalMusic.known.values.sortedBy { it.title }
         if (songs.isNotEmpty() && MusicStore.all.playlists.isEmpty()) {

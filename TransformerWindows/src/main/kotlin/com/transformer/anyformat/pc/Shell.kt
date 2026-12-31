@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 
@@ -34,11 +35,11 @@ object Shell {
      * Has to come before the first window, or the taskbar takes it for just another Java program.
      */
     fun first(arguments: Array<String>): Boolean {
-        words = arguments.toSet()
+        if (isNoting) {
+            System.setProperty("transformer.home", notebook.path); System.setProperty("compose.aot.training-run", "true")
+            later("enough", 180_000) { System.exit(0) }
+        } else if ("--prepare" in arguments) { runCatching { takeNotes(true)?.waitFor(20, TimeUnit.SECONDS) }; return false }
         val alone = !isPreparing && "--walk" !in arguments && "--alone" !in arguments
-        // Whatever happens: the installer waits for it.
-        if (isPreparing) Thread({ Thread.sleep(40_000); System.exit(0) }, "enough").apply { isDaemon = true }.start()
-        refreshNotes()
         ShellNative.ask(Unit) { identity(ID.raw) }
         val full = arguments.map { a -> if (a.startsWith("-") || ':' in a.drop(2).take(12)) a else File(a).let { if (it.exists()) it.absolutePath else a } }
         if (!ShellNative.ask(true) { first(full.raw, alone) }) return false
@@ -53,27 +54,31 @@ object Shell {
         }
         if (isThere) SwingUtilities.invokeLater { looks = readLooks(); power = readPower() }
         SwingUtilities.invokeLater { hear(full) }
+        if (alone && isThere) later("notes", 60_000) { takeNotes(false) }
         return true
     }
 
-    private var words = emptySet<String>()
-    /** The installer lets the app run once where nobody sees it. Java notes down what it loads, and from then on the app starts about twice as fast. It ends by itself. */
-    val isPreparing: Boolean get() = "--prepare" in words || System.getProperty("compose.aot.training-run") == "true"
-    /** For the window: whether it's there from the beginning. Windows starts the app without one, see [startsWithWindows]. */
-    val showsWindow: Boolean get() = "--hidden" !in words && "--prepare" !in words
+    /** The app runs once so that Java can note down what it loads, see [takeNotes]. Nobody sees that one, and it ends by itself. */
+    val isPreparing: Boolean get() = isNoting || System.getProperty("compose.aot.training-run") == "true"
+    private val isNoting = System.getenv("TRANSFORMER_NOTES") != null
+    private val notebook = File(System.getProperty("java.io.tmpdir"), "TransformerNotes")
     /**
-     * Java's notes (app.jsa) are only good for the folder they were made in and for exactly these parts of the app, and Java never replaces notes that don't fit.
-     * So old ones have to go when somebody has moved the app or put a newer one over it. When it ends, Java writes new ones.
+     * With notes about what the app loads (app.jsa) Java starts about twice as fast. But they are only good for the folder they were made in and for exactly these parts of the app,
+     * and Java never replaces ones that don't fit. So the app has them made where it is: the installer asks for it with "--prepare", and an app that was only unpacked or moved finds out by itself.
+     * Noting takes a lot of time, so a second app does it, without a window that anybody sees and with a data folder that is thrown away.
      */
-    private fun refreshNotes() = Thread({
-        runCatching {
-            val app = File(System.getProperty("compose.application.resources.dir") ?: return@runCatching).parentFile
-            val notes = File(app, "app.jsa"); val about = File(app, "app.jsa.txt"); val parts = System.getProperty("java.class.path")
-            val now = parts + "\n" + (parts.split(File.pathSeparator).maxOfOrNull { File(it).lastModified() } ?: 0)
-            if (about.isFile && about.readText() == now) return@runCatching
-            notes.delete(); if (!notes.exists()) about.writeText(now)
-        }
-    }, "notes").apply { isDaemon = true }.start()
+    private fun takeNotes(isSure: Boolean): Process? {
+        val program = System.getProperty("jpackage.app-path")?.let(::File)?.takeIf { isThere && it.isFile } ?: return null
+        val notes = File(program.parentFile, "app/app.jsa"); val about = File(notes.path + ".txt"); val parts = System.getProperty("java.class.path")
+        val now = parts + "\n" + (parts.split(File.pathSeparator).maxOfOrNull { File(it).lastModified() } ?: 0)
+        if (!isSure && about.isFile && about.readText() == now) { if (notes.isFile) notebook.deleteRecursively(); return null }
+        // Where nothing can be written, it ends here and everything stays as it is.
+        about.writeText(now); notes.delete(); notebook.deleteRecursively()
+        val asks = ProcessBuilder(program.path, "--hidden").redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+        asks.environment().let { it["TRANSFORMER_NOTES"] = "1"; it["_JAVA_OPTIONS"] = "${it["_JAVA_OPTIONS"].orEmpty()} -XX:+AutoCreateSharedArchive".trim() }
+        return asks.start().also { it.onExit().thenRun { notebook.deleteRecursively() } }
+    }
+    private fun later(name: String, millis: Long, work: () -> Unit) = Thread({ Thread.sleep(millis); runCatching(work) }, name).apply { isDaemon = true }.start()
 
     // Explorer starts a program for every single file, so files that come shortly after each other belong together.
     private val waiting = ArrayList<String>()
@@ -93,7 +98,7 @@ object Shell {
     internal fun read(words: List<String>): Wish {
         val rest = words.filterIndexed { i, w -> !w.startsWith("--") && words.getOrNull(i - 1) != "--walk" }
         val links = rest.filter { w -> listOf("transformer:", "https://", "http://").any { w.startsWith(it, ignoreCase = true) } }
-        return Wish((rest - links.toSet()).map(::File).filter { it.exists() }.distinct(), links, "--convert" in words, "--hidden" in words || "--prepare" in words)
+        return Wish((rest - links.toSet()).map(::File).filter { it.exists() }.distinct(), links, "--convert" in words, "--hidden" in words)
     }
 
     /** How Windows looks and behaves, as chosen in its settings. */

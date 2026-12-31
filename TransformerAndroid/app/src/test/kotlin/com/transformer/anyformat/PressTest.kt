@@ -137,7 +137,7 @@ class PressTest {
     /** Beside a button in the header lies the list, which used to take the touch. */
     @Test fun headersComeFirst() {
         val list = LazyListState()
-        show { Page("Music", back = false, end = { GlassIcon(Icons.Rounded.Search, "Search") { hit("search") }; GlassIcon(Icons.Rounded.Tune, "Settings") { hit("settings") } }) {
+        show { Page("Music", back = false, list = list, end = { GlassIcon(Icons.Rounded.Search, "Search") { hit("search") }; GlassIcon(Icons.Rounded.Tune, "Settings") { hit("settings") } }) {
             LazyColumn(Modifier.fillMaxSize(), list) { items(40) { Spacer(Modifier.tap { hit("row") }.fillMaxWidth().height(60.dp)) } }
         } }
         // 42 wide each, 10 between them, 14 from the edge.

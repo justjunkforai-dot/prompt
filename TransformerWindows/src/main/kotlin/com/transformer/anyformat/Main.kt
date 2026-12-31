@@ -35,6 +35,7 @@ fun main(args: Array<String>) {
     val learns = System.getProperty("compose.aot.training-run") == "true"
     val walks = args.indexOf("--walk").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
     App.isTested = learns || walks != null
+    if (walks != null) { if ("--real" in args) System.setProperty("transformer.real", "true") else if (System.getProperty("transformer.samples") == null) System.setProperty("transformer.samples", "samples") }
     System.setProperty("compose.interop.blending", "true")
     java.awt.EventQueue.invokeAndWait { App.start(); Start.everything() }
     val hides = "--hidden" in args

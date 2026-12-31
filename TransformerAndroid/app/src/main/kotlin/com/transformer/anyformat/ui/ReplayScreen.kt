@@ -99,8 +99,9 @@ private suspend fun replay(listens: List<Taste.Listen>, period: Period, back: In
     val replay = look.replay
     var sharing by remember { mutableStateOf<Pair<String, Replay>?>(null) }
     PageGlow(replay?.songs?.firstOrNull()?.tune)
-    Page("Replay", end = { if (replay != null && !replay.isEmpty) GlassIcon(Icons.Rounded.Share, "Share as a picture", Modifier.testTag("replay-share")) { sharing = title to replay } }) { pad ->
-        LazyColumn(Modifier.testTag("replay"), rememberLazyListState(), pad.withSides(4.dp)) {
+    val list = rememberLazyListState()
+    Page("Replay", list = list, end = { if (replay != null && !replay.isEmpty) GlassIcon(Icons.Rounded.Share, "Share as a picture", Modifier.testTag("replay-share")) { sharing = title to replay } }) { pad ->
+        LazyColumn(Modifier.testTag("replay"), list, pad.withSides(4.dp)) {
             item("time", "time") { Segments(Period.entries.map { it to it.title }, look.period, Modifier.padding(horizontal = 20.dp)) { if (it != look.period) { Feel.tick(); look.back = 0; look.open = emptySet(); look.period = it } } }
             item("steps", "steps") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

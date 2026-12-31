@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.Role
 // A mouse hits what it points at. What fingers need, see the same file for Android, is nothing here.
 
 @Composable fun Fingers(content: @Composable () -> Unit) = content()
-@Suppress("UNUSED_PARAMETER") fun Modifier.shield(through: Boolean = false): Modifier = this
+fun Modifier.shield(): Modifier = this
 @Suppress("UNUSED_PARAMETER") @Composable fun rememberGlide(list: LazyListState): FlingBehavior = ScrollableDefaults.flingBehavior()
 
 /** A click. What a long press does on a phone, the right button does here. */

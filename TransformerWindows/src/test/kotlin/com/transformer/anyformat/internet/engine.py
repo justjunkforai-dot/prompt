@@ -21,8 +21,11 @@ lock = threading.Lock()
 
 
 def say(**message):
+    # In UTF-8 as it is, like the real one: an app that reads it any other way has to notice.
+    line = json.dumps(message, ensure_ascii=False).encode() + b'\n'
     with lock:
-        os.write(1, json.dumps(message).encode() + b'\n')
+        while line:
+            line = line[os.write(1, line):]
 
 
 class Chromium:

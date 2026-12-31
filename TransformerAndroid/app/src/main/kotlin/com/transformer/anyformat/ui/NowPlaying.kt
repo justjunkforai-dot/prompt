@@ -1,5 +1,7 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -190,13 +192,16 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     }
     // The small player has no way back: there it fades away with the rest.
     val hasPrevious by remember(face) { derivedStateOf { face.part > 0.3f } }
-    Box(if (hides) Modifier.placedWhile(false).clearAndSetSemantics {} else Modifier) {
+    // On the small player they're less than half as big, and so is what answers: a third of the bar's height wouldn't.
+    val usual = LocalViewConfiguration.current
+    val tall = remember(usual) { object : androidx.compose.ui.platform.ViewConfiguration by usual { override val minimumTouchTargetSize get() = androidx.compose.ui.unit.DpSize(98.dp, 126.dp) } }
+    CompositionLocalProvider(LocalViewConfiguration provides if (isOpen) usual else tall) { Box(if (hides) Modifier.placedWhile(false).clearAndSetSemantics {} else Modifier) {
         SkipButton(Modifier.testTag("now-previous").flies(CardPlan.SKIP, 0.6f, { ramp(face.part, 0.35f, 0.9f) }, face::previous).placedWhile(hasPrevious), back = true, size = 31.dp, room = CardPlan.SKIP.dp)
         GlowButton(if (Player.isPlaying) "Pause" else "Play", { Feel.tap(); Player.toggle() }, Modifier.testTag(if (isOpen) "now-toggle" else "mini-toggle").flies(CardPlan.TOGGLE, 21 / 45f, { 1f }, face::toggle), CardPlan.TOGGLE.dp) {
             if (Player.isBuffering) CircularProgressIndicator(Modifier.size(40.dp), Color.White, 3.5.dp, Color.White.copy(0.15f)) else PlayGlyph(Player.isPlaying, size = 45.dp)
         }
         SkipButton(Modifier.testTag(if (isOpen) "now-next" else "mini-next").flies(CardPlan.SKIP, 17 / 31f, { 1f }, face::next), size = 31.dp, room = CardPlan.SKIP.dp)
-    }
+    } }
 }
 
 // MARK: The lower row

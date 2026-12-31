@@ -162,7 +162,7 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
         val rows = if (mix.isReleases) rememberRows(mix.tunes, roomOf(maxWidth)) else emptyList()
         val picking = rememberPicking()
         PageGlow(remember(mix.tunes) { mix.tunes.firstOrNull { it.art != null } })
-        Page(mix.title, solid = { ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, mix.tunes) }) else null, low = { PickingBar(picking, mix.tunes, mix.title) }, end = {
+        Page(mix.title, list = list, solid = { ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, mix.tunes) }) else null, low = { PickingBar(picking, mix.tunes, mix.title) }, end = {
             if (picking.isOn) return@Page PickDone(picking)
             if (id == "fresh" && !Offline.isOn) { if (Fresh.isChecking) Box(Modifier.size(42.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) } else GlassIcon(Icons.Rounded.Refresh, "Look for new songs") { Feel.tap(); App.scope.launch { Fresh.check(again = true) } } }
             if (!mix.isReleases && mix.tunes.isNotEmpty()) GlassMore { close ->
@@ -286,8 +286,9 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
     val artists = remember(taste, profile) { Mixes.artists(taste, profile, 10).map { it to (profile.artists[Taste.artists(it).firstOrNull()] ?: 0.0) } }
     val most = maxOf(0.1, artists.maxOfOrNull { it.second } ?: 1.0)
     val songs = remember(top) { top.map { it.tune } }
-    Page("Your taste") { pad ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad.withSides(6.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+    val list = rememberLazyListState()
+    Page("Your taste", list = list) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = pad.withSides(6.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item("numbers") {
                 Column(Modifier.comes(0), Arrangement.spacedBy(14.dp)) {
                     Segments(listOf(7 to "Week", 30 to "Month", 365 to "Year", 0 to "Always"), days, Modifier.padding(horizontal = 20.dp)) { Feel.tick(); days = it }

@@ -153,6 +153,9 @@ class FilmTest {
             Triple("red601.mp4", colour("red601.mp4", 81, 90, 240, "-c:v", "libx264", "-qp", "1"), listOf(255, 0, 0)),
             Triple("full.mp4", colour("full.mp4", 54, 99, 255, *x264, tags = hd + listOf("-color_range", "pc")), listOf(255, 0, 0)),
             Triple("deep.mkv", colour("deep.mkv", 63 * 4, 102 * 4, 240 * 4, "-c:v", "ffv1", bits = 10, tags = hd), listOf(255, 0, 0)),
+            // Blue has the one of the two colours high and the other one low, the other way round than red.
+            Triple("blue.mp4", colour("blue.mp4", 32, 240, 118, *x264, tags = hd), listOf(0, 0, 255)),
+            Triple("deepblue.mkv", colour("deepblue.mkv", 32 * 4 + 1, 240 * 4, 118 * 4 + 1, "-c:v", "ffv1", bits = 10, tags = hd), listOf(0, 0, 255)),
             Triple("grey.mp4", colour("grey.mp4", 126, 128, 128, *x264, tags = hd), listOf(128, 128, 128)),
         )
         for (card in listOf(false, true)) for ((name, file, right) in films) {
@@ -212,6 +215,7 @@ class FilmTest {
             until("there") { !movie.isWaiting }
             repeat(5) { shot(); Thread.sleep(40) }
             val picture = shot()
+            println("CHECKED films are unpacked by ${if (movie.show!!.isHard) "the graphics card" else "the processor"}, ${movie.show!!.late} pictures came late")
             File(System.getProperty("shots") ?: Bench.folder.path).mkdirs()
             File(System.getProperty("shots") ?: Bench.folder.path, "film.png").writeBytes(org.jetbrains.skia.Image.makeFromBitmap(picture).encodeToData()!!.bytes)
             // 384 × 216 in a square of 600: there's blue above and below.

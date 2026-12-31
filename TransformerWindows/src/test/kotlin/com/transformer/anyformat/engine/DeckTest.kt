@@ -98,6 +98,20 @@ class DeckTest {
         assertTrue(abs(all.indexOfLast { abs(it) > 0.002 } - frames) < 60)
     }
 
+    /** Windows ends paths after 260 letters, unless it's asked in the right way. */
+    @Test fun playsFromDeepFolders() {
+        val raw = wave("deep.wav", RATE * 2, value = noise(4))
+        val folder = (1..9).fold(Bench.folder) { at, n -> File(at, "$n ordentlich benannter Ordner 日本 😀") }.apply { mkdirs() }
+        val file = raw.copyTo(File(folder, "Lied ä 日本 😀.wav"))
+        assertTrue(file.path.length > 300)
+        val deck = made { put(disc(file)); play() }
+        until("ready") { deck.status == Deck.Status.playing }
+        val all = hear(RATE)
+        assertTrue(all.any { abs(it) > 0.1f })
+        assertEquals(1.0, main { deck.time }, 0.001)
+        assertEquals("PCM", com.transformer.anyformat.music.About.of(file.path)!!.sound()!!.codec)
+    }
+
     @Test fun findsPlacesToTheSample() {
         val frames = RATE * 6
         val raw = wave("seek.wav", frames, value = noise(9))

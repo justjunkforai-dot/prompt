@@ -110,7 +110,7 @@ import kotlinx.coroutines.launch
     val files = if (isOffline && !isLibrary) rememberFiles().orEmpty() else emptyList()
     val saved = rememberDownloads()
 
-    Page("Music", back = false, end = {
+    Page("Music", back = false, list = list, end = {
         if (isOffline) Row(Modifier.tap(scale = 0.94f) { Prefs.set("music-part", "discover"); scope.launch { list.animateScrollToItem(0) } }.testTag("offline-pill").glass(21.dp).heightIn(min = 42.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
             Icon(if (Offline.isConnected) Icons.Rounded.AirplanemodeActive else Icons.Rounded.CloudOff, null, Modifier.size(17.dp), Color.White)
             Text("Offline", style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1)

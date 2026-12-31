@@ -205,7 +205,8 @@ private class Part(private val rect: Rect, private val corner: Float) : Shape {
     if (!hasSpot && !isUp) return
     val plays by animateFloatAsState(if (Player.isPlaying) 1f else 0f, Springs.cover, label = "breath")
     // What's behind gets darker.
-    if (isUp) Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f * moves.open.value.coerceIn(0f, 1f) }.background(Color.Black))
+    // While it opens, a quick tap is meant for the big player: nothing behind it may take it.
+    if (isUp || Player.isOpen) Spacer(Modifier.fillMaxSize().then(if (Player.isOpen) Modifier.shield() else Modifier).graphicsLayer { alpha = 0.55f * moves.open.value.coerceIn(0f, 1f) }.background(Color.Black))
     val touch = rememberUpdatedState(face)
     val vinyl = remember { mutableStateOf(Prefs.bool("vinyl")) }
     val stage = remember { Stage() }
@@ -383,7 +384,7 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
         }
     }
     val source = remember { MutableInteractionSource() }
-    Box(Modifier.graphicsLayer { translationX = face.spot.left; translationY = face.spot.top }.requiredSizeOf(wide - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u).placedIf { face.moves.open.value == 0f }
+    Box(Modifier.graphicsLayer { translationX = face.spot.left; translationY = face.spot.top }.requiredSizeOf(wide - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u)
         .testTag("mini-player").semantics { contentDescription = "Now playing: ${tune.title}" }
         .press(source, label = "Open the player", onHold = { Feel.hold(); menu = true }) { face.moves.settle(1f) }) {
         GlassMenu(menu, { menu = false }) {

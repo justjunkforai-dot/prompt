@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.pc.Desk
+import com.transformer.anyformat.pc.Shell
+import com.transformer.anyformat.pc.WindowButtons
+import com.transformer.anyformat.pc.rememberShellBar
 import java.awt.MouseInfo
 
 /** The window's own edge: there's no bar with a title, the app goes up to the very top. */
@@ -61,8 +64,13 @@ fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
 private enum class CaptionCaption(val says: String) { small("Minimize"), big("Maximize"), away("Close") }
 
 /** Minimize, maximize, close: as thin and as quiet as Windows 11 draws them. */
-@Composable internal fun Captions(modifier: Modifier = Modifier) = Row(modifier.height(34.dp)) {
-    if (Desk.isFull) return@Row
+@Composable internal fun Captions(modifier: Modifier = Modifier) {
+    if (Desk.isFull) return
+    val window = Frame.window
+    // Windows itself knows where they are: it shows its layouts over the middle one.
+    if (Shell.isThere && window != null) WindowButtons(rememberShellBar(window), Frame.close, modifier.height(34.dp), width = 44.dp) else Drawn(modifier)
+}
+@Composable private fun Drawn(modifier: Modifier) = Row(modifier.height(34.dp)) {
     for (one in CaptionCaption.entries) {
         val source = remember { MutableInteractionSource() }
         val hovered by source.collectIsHoveredAsState()

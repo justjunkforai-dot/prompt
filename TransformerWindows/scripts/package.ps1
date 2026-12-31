@@ -10,13 +10,11 @@ $out = New-Item -ItemType Directory -Force "$here/build/out"
 $wanted = 'Transformer.exe', 'runtime/bin/server/jvm.dll', 'app/resources/transformer.dll', 'app/resources/shell.dll', 'app/resources/TransformerOpen.exe', 'app/resources/TransformerWeb.exe', 'app/resources/python/pythonw.exe'
 $missing = $wanted | Where-Object { -not (Test-Path "$Image/$_") }
 if ($missing) { throw "The app isn't complete, this is missing: $($missing -join ', ')" }
-# Java notes down which classes the app loads (app.jsa) and starts twice as fast with that. The notes only work in the folder where they were made,
-# and Java never replaces ones that don't fit. So none come along: the installer lets the app make its own (--prepare), and the folder that runs from anywhere does it the first time.
-$settings = "$Image/app/Transformer.cfg"
-Remove-Item -Force -ErrorAction Ignore "$Image/app/app.jsa"
-$lines = @(Get-Content $settings | Where-Object { $_ -notmatch 'AutoCreateSharedArchive|SharedArchiveFile' })
-Set-Content $settings ($lines + 'java-options=-XX:SharedArchiveFile=$APPDIR/app.jsa' + 'java-options=-XX:+AutoCreateSharedArchive')
-Get-Content $settings
+# Java's notes about what the app loads (app.jsa) come from this machine and only fit here. The app makes its own where it lives, see Shell.takeNotes. Until then Java starts faster with ones
+# that don't fit than with none at all, because it still finds its way to its own ones.
+$settings = Get-Content "$Image/app/Transformer.cfg"; $settings
+if (-not (Test-Path "$Image/app/app.jsa") -or -not ($settings -match 'SharedArchiveFile=\$APPDIR[/\\]app\.jsa')) { throw 'Java has no notes for a quick start.' }
+if ($settings -match 'Xshare:on') { throw 'Java would refuse to start anywhere else.' }
 
 $version = (Get-Item "$Image/Transformer.exe").VersionInfo.ProductVersion.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Strange version: '$version'" }

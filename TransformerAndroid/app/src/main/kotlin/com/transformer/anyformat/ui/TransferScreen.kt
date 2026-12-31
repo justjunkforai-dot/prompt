@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -112,8 +113,9 @@ private fun browse(address: String) = outside(Uri.parse(address))
     var isPasting by rememberSaveable { mutableStateOf(false) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val choose = { Pick.files { files -> if (files.isNotEmpty()) Transfer.read(files) } }
-    Page("Transfer", solid = { 0f }) { pad ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad.withSides()) {
+    val list = rememberLazyListState()
+    Page("Transfer", solid = { 0f }, list = list) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = pad.withSides()) {
             item("top") {
                 Column(Modifier.comes(0).fillMaxWidth().padding(horizontal = 32.dp).padding(bottom = 24.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                     Streams(Transfer.step != null || Transfer.isFinding)
@@ -359,14 +361,15 @@ private fun names(tunes: List<Tune>) = "%,d · ".format(tunes.size) + tunes.take
 @Composable internal fun DoubtsScreen() {
     val doubts = Transfer.doubts
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Page("Which one is it?") { pad ->
+    val list = rememberLazyListState()
+    Page("Which one is it?", list = list) { pad ->
         if (doubts.isEmpty()) return@Page Centered {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.CheckCircleOutline, null, Modifier.size(52.dp), Color.White)
                 Text("Nothing left to look at", style = Type.headline)
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad.withSides(4.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = pad.withSides(4.dp)) {
             item("all", "all") {
                 Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), Arrangement.spacedBy(14.dp)) {
                     Text("These could be several songs. Tap a cover to listen, and the tick to choose.", style = Type.subheadline, color = Theme.second)

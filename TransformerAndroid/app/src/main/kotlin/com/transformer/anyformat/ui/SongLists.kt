@@ -192,7 +192,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         SongsOf.downloads -> SongRemover("Delete", Icons.Rounded.Delete, { if (it == 1) "Delete this download?" else "Delete $it downloads?" }) { gone -> gone.forEach(::deleteDownload) }
         else -> null
     }
-    Page(title, solid = { listSolid(list) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, title, remover) }, end = {
+    Page(title, list = list, solid = { listSolid(list) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, title, remover) }, end = {
         if (picking.isOn) PickDone(picking) else if (hasMany || songs.isNotEmpty()) GlassMore { close ->
             var leaf by remember { mutableStateOf(ListLeaf.all) }
             when (leaf) {
@@ -296,7 +296,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     LaunchedEffect(fitting.round, playlist.tunes.isEmpty()) { fitting.look(playlist.tunes) }
     Box(Modifier.fillMaxSize()) {
         PageGlow(remember(playlist.picture, playlist.tunes) { playlist.picture?.let(::ownCover) ?: playlist.tunes.firstOrNull { it.art != null } })
-        Page(playlist.name, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, begin = if (picking.isOn) ({ PickAll(picking, shown) }) else null, low = { PickingBar(picking, shown, playlist.name, remover) }, end = {
+        Page(playlist.name, list = list, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, begin = if (picking.isOn) ({ PickAll(picking, shown) }) else null, low = { PickingBar(picking, shown, playlist.name, remover) }, end = {
             if (picking.isOn) PickDone(picking)
             else if (isEditing) PlainWord("Done") { isEditing = false }
             else GlassMore { close ->

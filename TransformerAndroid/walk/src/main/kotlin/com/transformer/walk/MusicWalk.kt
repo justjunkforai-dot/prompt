@@ -136,10 +136,13 @@ class MusicWalk : Walk() {
         sleep(7000)
         snap("75-lyrics-alone")
         frames("lyrics")
+        patient(false)
         phone.click(width / 2, (height * 0.4).toInt())
         sleep(600)
+        snap("75c-woken")
         if (!has(tag("now-queue"), 2)) tap(tag("now-wake"))
         tap(tag("now-queue"))
+        patient()
         sleep(1500)
         snap("76-queue")
         // Pulled down, it closes.

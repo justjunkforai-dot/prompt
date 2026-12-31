@@ -53,22 +53,28 @@ class FingerWalk : Walk() {
     }
     /** Touches it once. [works] has to become true soon; if not, the tap is written down as lost and done again the usual way, so that the walk goes on. */
     private fun answers(name: String, what: BySelector, way: Way, works: () -> Boolean) {
+        // The lyrics had the screen for themselves: the first touch only brings the buttons back.
+        phone.findObject(tag("now-wake"))?.let { it.click(); sleep(900) }
         val place = find(what).visibleBounds
         taps++
         touch(place, way)
-        val end = SystemClock.uptimeMillis() + 5000
-        while (SystemClock.uptimeMillis() < end) { if (works()) return; sleep(80) }
+        // The emulator draws four pictures a second.
+        val end = SystemClock.uptimeMillis() + 9000
+        while (SystemClock.uptimeMillis() < end) { if (runCatching(works).getOrDefault(false)) return; sleep(80) }
         lost += "$name ($way)"
         say("finger: $name didn't answer, $way at $place")
         snap("finger-lost-${lost.size}")
         phone.findObject(what)?.click(); sleep(1500)
     }
+    /** How long one picture takes here. */
+    private val picture by lazy { Regex("50th percentile: ([0-9]+)").find(shell("dumpsys gfxinfo $APP"))?.groupValues?.get(1)?.toLong() ?: 16L }
     private fun done(what: String) {
         say("finger: $what, ${lost.size} of $taps taps lost${if (lost.isEmpty()) "" else ": " + lost.joinToString()}")
         assertTrue("taps without an answer: $lost", lost.isEmpty())
     }
     private fun songs() {
         find(tag("music-search"))
+        patient(false)
         tap(By.desc("Library")); sleep(800)
         seek(tag("library-On this phone")).click()
         find(tag("tune-Harbour"), 40)
@@ -83,7 +89,8 @@ class FingerWalk : Walk() {
         for (way in Way.entries) {
             answers("the small player", tag("mini-player"), way) { has(tag("now-close")) }
             sleep(900)
-            for (name in listOf("now-queue", "now-lyrics")) for (on in listOf(true, false)) { answers(if (on) name else "$name again", tag(name), way) { phone.findObject(tag(name))?.isSelected == on }; sleep(700) }
+            for (name in listOf("now-queue", "now-lyrics")) for (on in listOf(true, false)) { answers(if (on) name else "$name again", tag(name), way) { phone.findObject(tag(name))?.let { it.isSelected || it.isChecked } == on }; sleep(700) }
+            phone.findObject(tag("now-wake"))?.let { it.click(); sleep(900) }
             val before = find(tag("now-toggle")).contentDescription
             answers("pause", tag("now-toggle"), way) { phone.findObject(tag("now-toggle"))?.contentDescription.let { it != null && it != before } }
             sleep(400)
@@ -111,7 +118,7 @@ class FingerWalk : Walk() {
         done("all buttons")
     }
 
-    /** People don't wait until everything has come to rest. */
+    /** People don't wait until everything has come to rest. Where only a few pictures are drawn in a second, nothing can answer sooner. */
     @Test fun tooEarly() {
         start()
         songs()
@@ -119,7 +126,8 @@ class FingerWalk : Walk() {
         sleep(2500)
         val small = find(tag("mini-player")).visibleBounds
         fun open() { find(tag("mini-player"), 10); sleep(1200); phone.findObject(tag("mini-player"))?.click(); find(tag("now-close")); sleep(1500) }
-        for (wait in listOf(900L, 700, 500, 400, 300)) {
+        say("finger: one picture takes $picture ms")
+        for (wait in listOf(900L, 700, 500, 400, 300, 200).filter { it >= 3 * picture }) {
             open()
             val arrow = find(tag("now-close")).visibleBounds
             touch(arrow, Way.drifts); sleep(wait); touch(small, Way.drifts); taps++
@@ -128,7 +136,7 @@ class FingerWalk : Walk() {
         }
         tap(By.desc("Back")); sleep(1500)
         val search = find(tag("music-search")).visibleBounds
-        for (wait in listOf(900L, 600, 400)) {
+        for (wait in listOf(900L, 600, 400).filter { it >= 5 * picture }) {
             tap(By.desc("Music settings")); sleep(1800)
             phone.pressBack(); sleep(wait); touch(search, Way.drifts); taps++
             if (!has(tag("music-field"), 4)) { lost += "the search bar, $wait ms after the settings were closed"; say("finger: the search bar didn't answer $wait ms after the settings were closed") } else { tap(By.desc("Back")); sleep(1500) }

@@ -78,7 +78,7 @@ private val dark = Color(0xFF141518)
 }
 
 /** A panel over the app. [close] is called when it's gone. */
-@Composable fun Sheet(close: () -> Unit, title: String? = null, tall: Boolean = true, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Floating(close, 600.dp) { leave ->
+@Composable fun Sheet(close: () -> Unit, title: String? = null, tall: Boolean = true, trailing: @Composable RowScope.() -> Unit = {}, wide: Dp = 600.dp, content: @Composable ColumnScope.() -> Unit) = Floating(close, wide) { leave ->
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 14.dp, bottom = 6.dp).heightIn(min = 40.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Text(title ?: "", Modifier.weight(1f).semantics { heading() }, style = Type.title2, maxLines = 1)
         trailing()

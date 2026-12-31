@@ -130,7 +130,7 @@ fun Modifier.pane(radius: Dp = 16.dp, pressed: Boolean = false): Modifier {
     Box(modifier.size(room).tap(enabled, scale = 0.86f, onTap = onTap).semantics { contentDescription = label }, Alignment.Center) { Icon(icon, null, Modifier.size(size), tint) }
 
 /** White on white can't be read: switches that are on get a grey track. */
-@Composable fun SilverSwitch(on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, change: (Boolean) -> Unit) = Switch(on, change, modifier, enabled = enabled, colors = SwitchDefaults.colors(
+@Composable fun SilverSwitch(on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, change: ((Boolean) -> Unit)?) = Switch(on, change, modifier, enabled = enabled, colors = SwitchDefaults.colors(
     checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF8A8D93), checkedBorderColor = Color.Transparent, uncheckedThumbColor = Color(0xFFB8BABF), uncheckedTrackColor = Color.White.copy(0.14f), uncheckedBorderColor = Color.Transparent))
 
 /** Two to four choices next to each other, with a pane that slides under the chosen one. */

@@ -5,6 +5,8 @@ import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.WebRenderer
 import com.transformer.anyformat.core.XNode
 import com.transformer.anyformat.core.json
+import com.transformer.anyformat.pc.Bundled
+import com.transformer.anyformat.pc.Places
 import com.transformer.anyformat.pc.Web
 import com.transformer.anyformat.pc.isOn
 import com.transformer.anyformat.pc.text
@@ -156,6 +158,8 @@ class WebTest {
         assertTrue(diary.until("finish").isOn("ok")); diary.until("shown")
         diary.until("page") { it.text("title") == "First 😀" && it.text("address") == "${site.home}/one" && !it.isOn("back") }
         diary.until("media") { it.text("address") == "${site.home}/film.mp4" }
+        // Letters from everywhere, there and back again.
+        assertEquals("Grüße 你好 😀!", (view.run("'Grüße 你好 😀' + '!'") as JsonPrimitive).content)
         val cookies = Browser.netscape(view.ask("cookies") as JsonArray)!!
         assertTrue(cookies.startsWith("# Netscape HTTP Cookie File\n")); assertTrue("127.0.0.1\tFALSE\t/\tFALSE\t\tsession\ta%20b=c\n" in cookies, cookies)
         assertTrue(Regex("127\\.0\\.0\\.1\tFALSE\t/one\tFALSE\t[0-9]{10}\tlong\tyes\n").containsMatchIn(cookies), cookies)
@@ -181,7 +185,10 @@ class WebTest {
             model.go("http://127.0.0.1:9/"); until("a problem") { model.problem != null }
             assertTrue(model.problem!!.length > 20); assertEquals("http://127.0.0.1:9/", model.page().first)
             model.go("${site.home}/page"); until("again") { model.title == "A page" && model.problem == null }
-            model.cover(); until("a picture") { model.isCovered && model.still != null }; model.uncover(); assertFalse(model.isCovered)
+            // On Windows there's no window of the app here to put the page into, so it's in one of its own, where a menu of the app isn't in its way. With a window: see WindowTest.
+            assertEquals(Places.isWindows, model.isApart)
+            model.cover(); if (model.isApart) { until("covered") { model.isCovered }; assertNull(model.still) } else until("a picture") { model.isCovered && model.still != null }
+            model.uncover(); assertFalse(model.isCovered)
         } finally { model.end(); Browser.web.end() }
     }
 
@@ -196,17 +203,30 @@ class WebTest {
         val next = Diary(); val again = web.window(next); again.tell("go") { put("address", "${site.home}/page") }
         assertTrue(next.until("finish").isOn("ok")); again.close()
     }
+}
 
+/** What works on every PC, with a web engine or without. */
+class WithoutWebTest {
     @Test fun withoutAWebEngine() = runBlocking {
-        val real = System.getProperty("transformer.web")
-        System.setProperty("transformer.web", File(folder, "nothing.exe").path)
+        val real = System.getProperty("transformer.web"); val folder = Paths.fresh()
+        // On a PC where there is none, the program itself says so. Elsewhere it's not there at all.
+        val isReal = Places.isWindows && Bundled.file("TransformerWeb.exe") != null && Web.version == null
+        if (!isReal) System.setProperty("transformer.web", File(folder, "nothing.exe").path)
+        Web.lookAgain()
         try {
-            val problem = runCatching { browser().window(Diary()) }.exceptionOrNull()
+            val web = Web("browse", 1000) { File(folder, "b") }
+            val problem = runCatching { web.open { put("w", 100); put("h", 100) } }.exceptionOrNull()
             assertTrue(problem is Web.Missing && "WebView2" in problem.message!!, "$problem")
-        } finally { if (real == null) System.clearProperty("transformer.web") else System.setProperty("transformer.web", real) }
+            if (Web.version == null) {
+                assertFalse(WebRenderer.isThere)
+                // Skia draws what it can.
+                val drawing = File(folder, "a.svg").apply { writeText("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='#c03'/><text>x</text></svg>") }
+                assertEquals(0xFFCC0033.toInt(), WebRenderer.svg(drawing).getPixel(100, 100))
+                assertTrue(runCatching { WebRenderer.pdf("<p>x</p>", File(folder, "a.pdf")) }.exceptionOrNull() is Web.Missing)
+            }
+            println("CHECKED without a web engine: ${if (isReal) "TransformerWeb.exe says so" else "no program"}")
+        } finally { if (real == null) System.clearProperty("transformer.web") else System.setProperty("transformer.web", real); Web.lookAgain() }
     }
-
-    // MARK: Small things
 
     @Test fun whereTypedWordsLead() {
         assertEquals("https://example.com/a?b", addressOf(" example.com/a?b ")); assertEquals("http://localhost:8080", addressOf("http://localhost:8080"))

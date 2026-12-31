@@ -144,7 +144,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
     // The keyboard makes room for whoever looks around.
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
     val ask = { word: String -> focused.clearFocus(); state.ask(word) }
-    Page("Search") { pad ->
+    Page("Search", list = list) { pad ->
         val under = with(LocalDensity.current) { bar.toDp() }
         val keyboard = WindowInsets.imeAnimationTarget.asPaddingValues().calculateBottomPadding()
         val room = pad.withSides(under + 4.dp, isUnderHeader = false)

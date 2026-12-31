@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -60,7 +61,11 @@ import kotlinx.coroutines.launch
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val part = if (transition.targetState == EnterExitState.Visible) drag.value else 0f
                     if (part > 0f) { scaleX = 1f - part * 0.08f; scaleY = scaleX; translationX = part * 40.dp.toPx(); shape = RoundedCornerShape((part * 40).dp); clip = true }
-                }) { holder.SaveableStateProvider(depth) { if (item == null) root() else page(item) } }
+                }) {
+                    holder.SaveableStateProvider(depth) { if (item == null) root() else page(item) }
+                    // Whoever is quick with the next tap means the page that's coming, not the one that's going.
+                    if (transition.targetState != EnterExitState.Visible) Spacer(Modifier.fillMaxSize().shield())
+                }
             }
         }
     }

@@ -116,4 +116,4 @@ class ShellWindow private constructor(private val window: Window) {
 }
 
 /** What the small buttons and badges show. */
-enum class Symbol { Previous, Play, Pause, Next, Like, Liked, Search, Paste, Done, Problem, Arrow, Music, Note }
+enum class Symbol { Previous, Play, Pause, Next, Like, Liked, Search, Paste, Done, Problem, Arrow, Music }

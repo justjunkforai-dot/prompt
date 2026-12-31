@@ -42,3 +42,5 @@ Download with mobile data => Download on metered connections
 Quality on mobile data => Quality on metered connections
 Same as on Wi-Fi => Same as everywhere
 "Music settings" => "Settings"
+if (folder == Paths.documents) "Transformer" => if (folder == Paths.documents) "Files"
+if (App.isTested) return null => if (App.isTested && !com.transformer.anyformat.core.Wished.isReal) return null

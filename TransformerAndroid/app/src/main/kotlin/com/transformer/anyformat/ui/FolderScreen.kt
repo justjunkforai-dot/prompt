@@ -202,7 +202,7 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
         }
         true
     }.receives(folder) { isOver = it }) {
-        Page(if (isPicking) if (chosen.isEmpty()) "Select" else "${chosen.size} selected" else Folders.title(folder), if (isPicking) Modifier.glassSource(source) else Modifier, back = !isTop && !isPicking, end = {
+        Page(if (isPicking) if (chosen.isEmpty()) "Select" else "${chosen.size} selected" else Folders.title(folder), if (isPicking) Modifier.glassSource(source) else Modifier, back = !isTop && !isPicking, list = grid, end = {
             if (isPicking) {
                 val whole = chosen.size == shown.size
                 GlassWord(if (whole) "Select none" else "Select all") { picked = if (whole) emptySet() else shown.mapTo(HashSet()) { it.file.path } }

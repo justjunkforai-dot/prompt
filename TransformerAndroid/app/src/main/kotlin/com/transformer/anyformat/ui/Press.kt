@@ -1,5 +1,11 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,9 +17,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.currentValueOf
@@ -39,21 +43,23 @@ private class ForFingers(usual: ViewConfiguration) : ViewConfiguration by usual 
 
 /**
  * For bars that float over a list. Without it the list takes every touch that isn't exactly on a button, because it lies right under the
- * finger and the button only next to it. With [through] the list can still be pushed from there, but nothing in it can be tapped.
+ * finger and the button only next to it.
  */
-fun Modifier.shield(through: Boolean = false): Modifier = this then Shield(through)
-private data class Shield(val through: Boolean) : ModifierNodeElement<Shield.Node>() {
-    class Node(var through: Boolean) : Modifier.Node(), PointerInputModifierNode {
-        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-            // The buttons in here had their turn, whatever lies behind hasn't yet.
-            if (through && pass == PointerEventPass.Main) pointerEvent.changes.forEach { if (it.changedToDown() || it.changedToUp()) it.consume() }
-        }
+fun Modifier.shield(): Modifier = this then Shield
+private data object Shield : ModifierNodeElement<Shield.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {}
         override fun onCancelPointerInput() {}
-        override fun sharePointerInputWithSiblings() = through
     }
-    override fun create() = Node(through)
-    override fun update(node: Node) { node.through = through }
+    override fun create() = Node()
+    override fun update(node: Node) {}
     override fun InspectorInfo.inspectableProperties() { name = "shield" }
+}
+/** A shield keeps taps away from [list], but it can still be pushed from there. */
+@Composable internal fun Modifier.pushes(list: ScrollableState?): Modifier {
+    if (list == null) return this
+    val glide = ScrollableDefaults.flingBehavior()
+    return draggable(rememberDraggableState { list.dispatchRawDelta(-it) }, Orientation.Vertical, onDragStarted = { list.stopScroll() }, onDragStopped = { speed -> list.scroll { with(glide) { performFling(-speed) } } })
 }
 
 /**

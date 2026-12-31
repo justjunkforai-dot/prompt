@@ -129,7 +129,7 @@ fun fitting(style: TextStyle) = TextAutoSize.StepBased(style.fontSize * 0.68f, s
 @Composable fun PaneSwitch(title: String, about: String, on: Boolean, modifier: Modifier = Modifier, tag: String = "", icon: ImageVector? = null, change: (Boolean) -> Unit) = Box(modifier.pane(16.dp)) { SwitchRow(title, about, on, tag, icon, change) }
 /** The whole line switches, not only the switch. */
 @Composable fun SwitchRow(title: String, about: String?, on: Boolean, tag: String = "", icon: ImageVector? = null, change: (Boolean) -> Unit) =
-    SettingRow(title, Modifier.testTag(tag).semantics(mergeDescendants = true) { stateDescription = if (on) "On" else "Off" }, about, icon, { Feel.tick(); change(!on) }) { SilverSwitch(on, change = { Feel.tick(); change(it) }) }
+    SettingRow(title, Modifier.testTag(tag).semantics(mergeDescendants = true) { stateDescription = if (on) "On" else "Off" }, about, icon, { Feel.tick(); change(!on) }) { SilverSwitch(on, change = null) }
 
 /** A part of the settings: its name, a pane, and maybe a word about it. */
 @Composable fun Section(title: String?, modifier: Modifier = Modifier, about: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {

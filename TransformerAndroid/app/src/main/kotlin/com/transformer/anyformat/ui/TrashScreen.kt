@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,9 @@ import kotlinx.coroutines.withContext
     var gone by remember { mutableStateOf<List<Trash.Item>>(emptyList()) }
     LaunchedEffect(Library.version) { items = withContext(Dispatchers.IO) { Trash.shared.items().map { it to FileItem.of(Trash.shared.file(it)) } } }
     val all = items ?: emptyList()
-    Page("Recently deleted", end = { if (all.isNotEmpty()) GlassWord("Empty") { gone = all.map { it.first } } }) { room ->
-        LazyVerticalGrid(GridCells.Adaptive(if (LocalConfiguration.current.fontScale > 1.25f) 480.dp else 340.dp), Modifier.fillMaxSize(), contentPadding = room.with(16.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val list = rememberLazyGridState()
+    Page("Recently deleted", list = list, end = { if (all.isNotEmpty()) GlassWord("Empty") { gone = all.map { it.first } } }) { room ->
+        LazyVerticalGrid(GridCells.Adaptive(if (LocalConfiguration.current.fontScale > 1.25f) 480.dp else 340.dp), Modifier.fillMaxSize(), list, contentPadding = room.with(16.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("about", { GridItemSpan(maxLineSpan) }) { Text("Everything here is deleted for good 30 days after you deleted it.", Modifier.padding(horizontal = 4.dp).padding(bottom = 6.dp), style = Type.footnote, color = Theme.second) }
             items(all, { it.first.id }, contentType = { "file" }) { (item, file) -> TrashRow(item, file, Modifier.animateItem()) { gone = listOf(item) } }
         }

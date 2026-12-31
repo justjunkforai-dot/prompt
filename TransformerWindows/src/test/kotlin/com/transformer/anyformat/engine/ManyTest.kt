@@ -46,7 +46,7 @@ class ManyTest {
         val deck = deck { put(disc(song)); play() }.also { decks += it }
         until("sound") { deck.time > 0.1 }
         val device = Speaker.device()
-        println("device: $device")
+        println("CHECKED the loudspeaker: $device")
         assertTrue(device.isOn && device.rate > 0)
         val begin = System.nanoTime(); val from = main { deck.time }
         var last = from; var most = 0.0; var asked = 0
@@ -58,7 +58,7 @@ class ManyTest {
             most = max(most, abs(time - from - (now - begin) / 1e9))
             asked++
         }
-        println("off by at most ${"%.1f".format(most * 1000)} ms in 4 s, asked $asked times")
+        println("CHECKED the time is off by at most ${"%.1f".format(most * 1000)} ms in 4 s, asked $asked times")
         assertTrue(most < 0.03)
         // It sleeps, and it wakes up again.
         main { deck.pause() }

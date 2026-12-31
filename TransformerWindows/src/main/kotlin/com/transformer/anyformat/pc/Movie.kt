@@ -121,7 +121,7 @@ private class Shot(private val frame: Long, info: DoubleArray) {
         if (abs(step - this.step) < 0.02f) return
         this.step = step
         val kind = a[10].toInt(); val deep = a[11] != 0.0
-        RuntimeShaderBuilder(effects.getOrPut(kind * 2 + (if (deep) 1 else 0)) { RuntimeEffect.makeForShader(code(kind, deep)) }).use { builder ->
+        RuntimeShaderBuilder(effect(kind, deep)).use { builder ->
             val made = ArrayList<Shader>()
             images.forEachIndexed { n, image ->
                 // Colours come in fewer dots than light, and between the first two on the left.
@@ -166,7 +166,10 @@ private class Shot(private val frame: Long, info: DoubleArray) {
 
     companion object {
         private val nobody = Data.makeEmpty()
-        private val effects = HashMap<Int, RuntimeEffect>()
+        private val effects = java.util.concurrent.ConcurrentHashMap<Int, RuntimeEffect>()
+        private fun effect(kind: Int, deep: Boolean) = effects.computeIfAbsent(kind * 2 + (if (deep) 1 else 0)) { RuntimeEffect.makeForShader(code(kind, deep)) }
+        /** What takes a tenth of a second the first time. Not for the main thread. */
+        fun warm() { for (kind in 1..2) for (deep in listOf(false, true)) effect(kind, deep); Dots.two }
         private fun code(kind: Int, deep: Boolean): String {
             val one = if (deep) Dots.deepPart else "r"
             val head = "uniform shader p0; uniform shader p1; uniform shader p2; uniform float tap;\n".let { if (kind == 0) it.replace(" uniform shader p1; uniform shader p2;", "") else if (kind == 1) it.replace(" uniform shader p2;", "") else it }
@@ -209,7 +212,7 @@ private class Shot(private val frame: Long, info: DoubleArray) {
 /** The picture of a film, always the one that goes with what's heard. [ShowView] shows it. Use it on the main thread. */
 @Stable class Show internal constructor(feed: Feed, private val clock: () -> Double) {
     private var pointer = Speaker.pictureNew(feed.pointer)
-    init { val mine = pointer; thread(name = "Picture", isDaemon = true) { Speaker.pictureRun(mine) } }
+    init { val mine = pointer; thread(name = "Picture", isDaemon = true) { runCatching { Shot.warm() }; Speaker.pictureRun(mine) } }
     /** Upright and with square pixels. Zero while nothing was seen yet. */
     var size by mutableStateOf(IntSize.Zero); private set
     var hasPicture by mutableStateOf(false); private set

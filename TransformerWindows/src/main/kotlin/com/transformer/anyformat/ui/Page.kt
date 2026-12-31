@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -54,7 +55,7 @@ val side: Dp @Composable get() = if (LocalWide.current) SIDE else SIDE - AIR
 @Composable fun rowEdges(): PaddingValues = LocalEdges.current.let { PaddingValues(start = it.left + SIDE, end = it.right + SIDE) }
 
 /** The frame of every page: what's in it scrolls away under a floating header. [wide] pages go on under the glass at the sides. */
-@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, begin: (@Composable () -> Unit)? = null, low: (@Composable () -> Unit)? = null, wide: Boolean = false, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
+@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, begin: (@Composable () -> Unit)? = null, low: (@Composable () -> Unit)? = null, wide: Boolean = false, @Suppress("UNUSED_PARAMETER") list: ScrollableState? = null, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
     val source = rememberGlassSource()
     val top = headerHeight()
     var lowest by remember { mutableIntStateOf(0) }

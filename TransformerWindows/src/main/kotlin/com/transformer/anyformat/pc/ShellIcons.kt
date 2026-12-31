@@ -66,7 +66,7 @@ internal object ShellIcons {
             Symbol.Done -> line(2.2, 3.0, 8.4, 6.6, 12.0, 13.2, 4.4)
             Symbol.Problem -> { fill(RoundRectangle2D.Double(6.9, 2.0, 2.2, 7.8, 2.0, 2.0)); fill(Ellipse2D.Double(6.7, 11.4, 2.6, 2.6)) }
             Symbol.Arrow -> { line(2.0, 8.0, 2.6, 8.0, 12.6); line(2.0, 3.8, 8.6, 8.0, 12.8, 12.2, 8.6) }
-            Symbol.Music, Symbol.Note -> { fill(Ellipse2D.Double(2.4, 10.2, 4.4, 3.6)); fill(Ellipse2D.Double(9.2, 8.8, 4.4, 3.6)); line(1.5, 6.1, 11.6, 6.1, 3.8, 12.9, 2.2, 12.9, 10.4) }
+            Symbol.Music -> { fill(Ellipse2D.Double(2.4, 10.2, 4.4, 3.6)); fill(Ellipse2D.Double(9.2, 8.8, 4.4, 3.6)); line(1.5, 6.1, 11.6, 6.1, 3.8, 12.9, 2.2, 12.9, 10.4) }
         }
     }
 

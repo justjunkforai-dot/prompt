@@ -43,7 +43,7 @@ internal object Bundled {
 }
 
 /**
- * A program that works for this one. They speak in lines of JSON. It ends when the app does, however that happens, because then its end of the line closes.
+ * A program that works for this one. They speak in lines of JSON, in UTF-8: Windows would have Java read something older. It ends when the app does, however that happens, because then its end of the line closes.
  * [hear] is called on a thread of its own, one line after the other. [gone] is told how it ended, once, after everything it had to say.
  */
 internal class Helper(private val name: String, command: List<String>, environment: Map<String, String> = emptyMap(), private val hear: (JsonObject) -> Unit, private val gone: (String) -> Unit) {
@@ -53,9 +53,9 @@ internal class Helper(private val name: String, command: List<String>, environme
 
     /** From here on it's listened to. */
     fun begin() {
-        thread(isDaemon = true, name = "$name-notes") { runCatching { process.errorReader().forEachLine(::note) } }
+        thread(isDaemon = true, name = "$name-notes") { runCatching { process.errorReader(Charsets.UTF_8).forEachLine(::note) } }
         thread(isDaemon = true, name = "$name-says") {
-            runCatching { process.inputReader().forEachLine { line -> runCatching { hear(json.parseToJsonElement(line) as JsonObject) }.onFailure { note("$it") } } }
+            runCatching { process.inputReader(Charsets.UTF_8).forEachLine { line -> runCatching { hear(json.parseToJsonElement(line) as JsonObject) }.onFailure { note("$it") } } }
             process.destroy(); runCatching { process.waitFor(5, TimeUnit.SECONDS) }
             gone("(${runCatching { process.exitValue() }.getOrNull() ?: "?"})" + synchronized(last) { last.trim().lines().lastOrNull()?.takeIf { it.isNotBlank() }?.let { " " + it.takeLast(200) } ?: "" })
         }
@@ -172,7 +172,7 @@ internal class Web(private val kind: String, private val patience: Long, private
         private fun look(): String? = runCatching {
             val process = ProcessBuilder(program!! + "version").redirectError(ProcessBuilder.Redirect.DISCARD).start()
             process.outputStream.close()
-            val line = process.inputReader().readLine(); process.waitFor(10, TimeUnit.SECONDS)
+            val line = process.inputReader(Charsets.UTF_8).readLine(); process.waitFor(10, TimeUnit.SECONDS)
             (json.parseToJsonElement(line) as JsonObject).text("version")
         }.getOrNull()
     }

@@ -92,7 +92,7 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueNam
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Transformer"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
-; Once where nobody sees it: from then on it starts twice as fast.
+; Java notes down what the app loads, and from then on it starts faster. After 20 seconds the rest happens in the background.
 Filename: "{app}\{#Name}.exe"; Parameters: "--prepare"; StatusMsg: "Getting ready for a quick start..."
 Filename: "{app}\app\resources\TransformerOpen.exe"; Parameters: "--explorer on"; Tasks: explorer; Flags: runhidden
 Filename: "{app}\{#Name}.exe"; Description: "Open Transformer"; Flags: postinstall nowait skipifsilent

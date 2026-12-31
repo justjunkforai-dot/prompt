@@ -136,7 +136,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     val picking = rememberPicking()
     if (!isBare) PageGlow(cover.takeIf { it.art != null })
     if (isArtist) HeroPicture(cover, hero, pull)
-    Page(name, solid = { if (isBare) 1f else ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, page?.let { folderOf(it, name) } ?: name) }, end = {
+    Page(name, list = list, solid = { if (isBare) 1f else ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, page?.let { folderOf(it, name) } ?: name) }, end = {
         if (picking.isOn) PickDone(picking) else if (page != null) PageButtons(name, art, cover, page, isBare, if (songs.isEmpty()) null else picking::start)
     }) { pad ->
         val moods = page?.shelves.orEmpty().map { if (it.title.isEmpty() && it.items.none(Tune::plays)) rememberRows(it.items, width) else null }

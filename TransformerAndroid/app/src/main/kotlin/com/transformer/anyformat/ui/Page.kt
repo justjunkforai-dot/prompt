@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +48,8 @@ import androidx.compose.ui.unit.dp
 val LocalBars = compositionLocalOf { 0.dp }
 
 /** The frame of every screen: what's in it scrolls away under a floating glass header. Give the padding to the list as contentPadding, so that it begins below the header and ends above the bars.
- *  [solid] is how much of the title and the dark behind it is there: 0 over a big picture, 1 once that has scrolled away. [begin] stands where the way back is, [low] over the lower end. */
-@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, begin: (@Composable () -> Unit)? = null, low: (@Composable () -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
+ *  [solid] is how much of the title and the dark behind it is there: 0 over a big picture, 1 once that has scrolled away. [begin] stands where the way back is, [low] over the lower end. [list] is what can be pushed from the header, too. */
+@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, begin: (@Composable () -> Unit)? = null, low: (@Composable () -> Unit)? = null, list: ScrollableState? = null, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
     val source = rememberGlassSource()
     val top = headerHeight()
     var lowest by remember { mutableIntStateOf(0) }
@@ -56,7 +57,7 @@ val LocalBars = compositionLocalOf { 0.dp }
     Box(Modifier.fillMaxSize().glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = maxOf(LocalBars.current, with(density) { lowest.toDp() }) + 16.dp)) }
     Spacer(Modifier.fillMaxWidth().height(top + 22.dp).graphicsLayer { alpha = solid() }.background(Brush.verticalGradient(listOf(Theme.ink.copy(0.92f), Theme.ink.copy(0.75f), Color.Transparent))))
     CompositionLocalProvider(LocalGlass provides source) {
-        Row(Modifier.fillMaxWidth().shield(through = true).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().shield().pushes(list).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (begin != null) begin() else if (back) GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onTap = Go::back)
             Text(title, Modifier.weight(1f).graphicsLayer { alpha = solid() }.semantics { heading() }, style = if (back) Type.headline else Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             end()

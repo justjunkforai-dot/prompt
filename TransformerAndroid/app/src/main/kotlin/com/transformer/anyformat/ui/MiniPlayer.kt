@@ -58,6 +58,8 @@ object CardState {
     var covers by mutableStateOf(false)
     /** Where the small player is, in the window. The shell keeps it up to date. */
     var spot by mutableStateOf<Rect?>(null)
+    /** Which of them it is that tells. */
+    internal var bar: Any? = null
     /** Counts likes, for the jump of the heart. */
     internal var hearts by mutableIntStateOf(0)
     internal var equalizer by mutableStateOf(false)
@@ -84,9 +86,11 @@ internal object MiniFace {
     val there = Player.tune != null
     val here = animateFloatAsState(if (there) 1f else 0f, Motion.card(), label = "mini")
     val isHere by remember { derivedStateOf { here.value > 0.001f } }
-    DisposableEffect(Unit) { onDispose { CardState.spot = null } }
+    // The window before this one can be taken down after this one has come up.
+    val me = remember { Any() }
+    DisposableEffect(Unit) { CardState.bar = me; onDispose { if (CardState.bar === me) CardState.spot = null } }
     if (!isHere && !there) return@Column
-    DisposableEffect(Unit) { onDispose { CardState.spot = null; CardState.here = 0f } }
+    DisposableEffect(Unit) { onDispose { if (CardState.bar === me) { CardState.spot = null; CardState.here = 0f } } }
     val shape = RoundedCornerShape(MiniFace.RADIUS.dp)
     Box(Modifier.fillMaxWidth().layout { pane, limits ->
         val part = here.value.coerceIn(0f, 1f)
