@@ -306,6 +306,7 @@ private fun expecting() { Vault.isExpectingFiles = Library.path.lastOrNull()?.le
         MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(file))) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(listOf(Tune.file(file))) }
     }
+    FileTools(file, item.kind, close)
     if (item.kind != FileKind.FOLDER) MenuItem("Extract contents", Icons.Rounded.Unarchive) { close(); doer.extract(item) }
     MenuItem("Share", Icons.Rounded.Share) { close(); Share.files(listOf(file)) }
     if (item.kind != FileKind.FOLDER) MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(file) }

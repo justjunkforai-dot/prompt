@@ -88,9 +88,10 @@ val LocalBars = compositionLocalOf { 0.dp }
     val way = Doors.way
     LaunchedEffect(way) { way?.let(Doors::enter) }
     Box(Modifier.fillMaxSize().background(Theme.ink).semantics { testTagsAsResourceId = true }) {
-        Tabs(Modifier.fillMaxSize().then(if (Player.isOpen) Modifier.clearAndSetSemantics {} else Modifier))
+        Tabs(Modifier.fillMaxSize().then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
         PlayerCard()
         SkyLayer()
+        ToolLayer()
     }
     PrivateWindow()
     PlayerSheets()

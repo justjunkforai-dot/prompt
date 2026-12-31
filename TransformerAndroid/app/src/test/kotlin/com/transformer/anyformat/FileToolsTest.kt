@@ -2,11 +2,18 @@ package com.transformer.anyformat
 
 import android.os.Looper
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.Cut
 import com.transformer.anyformat.core.FileFacts
+import com.transformer.anyformat.core.Images
+import com.transformer.anyformat.core.Media
+import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
+import com.transformer.anyformat.core.cut
+import com.transformer.anyformat.core.still
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.SongFormat
 import com.transformer.anyformat.music.Tune
@@ -192,5 +199,69 @@ class FileToolsTest {
         val heard = FileFacts.read(sound).associate { it.name to it.value }
         assertEquals("Uncompressed (PCM)", heard["Sound"])
         assertEquals("0:06.0", heard["Length"])
+    }
+
+    // MARK: Cutting
+
+    @Test fun cutTimes() {
+        var cut = Cut.of(12.34)
+        assertTrue(cut.isWhole)
+        assertTrue(cut.arguments.isEmpty())
+        cut = cut.startAt(1.26)
+        assertEquals(1.3, cut.start, 0.0001)
+        cut = cut.endAt(12.31)
+        assertEquals("the very end stays the very end", 12.34, cut.end, 0.0)
+        assertEquals(listOf("-ss", "1.30"), cut.arguments)
+        cut = cut.endAt(4.0)
+        assertEquals(listOf("-ss", "1.30", "-to", "4.00"), cut.arguments)
+        // Neither end can pass the other one, or leave the recording.
+        cut = cut.endAt(0.0)
+        assertEquals(1.8, cut.end, 0.0001)
+        cut = cut.startAt(100.0)
+        assertEquals(1.3, cut.start, 0.0001)
+        cut = cut.startAt(-5.0)
+        assertEquals(0.0, cut.start, 0.0)
+        cut = cut.endAt(100.0)
+        assertTrue(cut.isWhole)
+        assertEquals(3.0, cut.atMost(3.0).duration, 0.0001)
+        assertEquals(cut, cut.atMost(30.0))
+        assertEquals("1:02.5", Cut.text(62.5))
+        assertEquals("1:02:05.0", Cut.text(3725.04))
+        assertTrue(Cut.pace(0.0) > Cut.pace(-90.0))
+    }
+
+    @Test fun cuttingFiles() = runBlocking {
+        val video = File(work, "clip.mp4")
+        Media.ffmpeg(listOf("-filter_complex", "testsrc=s=321x241:d=6,scale=320:240[v];sine=d=6[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-g", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", video.path))
+        val part = Cut.of(6.0).startAt(1.7).endAt(4.2)
+        for (ext in listOf("mp4", "mkv", "mp3", "m4a", "wav", "flac")) {
+            val source = if (ext == "mp4") video else File(work, "source.$ext").also { Media.convert(video, it, ext, Quality.balanced) }
+            for (exact in listOf(false, true)) {
+                val made = Media.cut(source, part, exact, folder = Paths.fresh(work))
+                val info = Native.probe(made.path) ?: throw AssertionError("$ext can't be read")
+                assertEquals(Paths.stem(source.name) + " cut." + ext, made.name)
+                assertEquals("$ext, exact: $exact", 2.5, info.duration, if (exact) 0.15 else 1.0)
+                assertEquals(ext in setOf("mp4", "mkv"), info.hasVideo)
+                assertTrue(info.hasAudio)
+            }
+        }
+        // Only without its sound.
+        val silent = Media.cut(video, Cut.of(6.0), false, sound = false, folder = Paths.fresh(work))
+        val info = Native.probe(silent.path)!!
+        assertEquals("clip without sound.mp4", silent.name)
+        assertFalse(info.hasAudio)
+        assertTrue(info.hasVideo)
+        assertEquals(6.0, info.duration, 0.2)
+        // Encoded again it has to be silent, too.
+        assertFalse(Native.probe(Media.cut(video, part, true, sound = false, folder = Paths.fresh(work)).path)!!.hasAudio)
+
+        val ringtone = File(work, "tone.m4r")
+        Media.convert(video, ringtone, "m4r", Quality.best, part, true) {}
+        assertEquals(2.5, Native.probe(ringtone.path)!!.duration, 0.15)
+        for (time in listOf(0.0, 2.5, 6.0)) {
+            val still = File(work, "still $time.jpg")
+            Media.still(video, time, still)
+            assertEquals("at $time", 320, Images.load(still)[0].width)
+        }
     }
 }

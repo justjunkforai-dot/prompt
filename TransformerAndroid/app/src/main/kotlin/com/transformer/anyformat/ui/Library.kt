@@ -12,15 +12,20 @@ import com.transformer.anyformat.core.AppError
 import com.transformer.anyformat.core.Archive
 import com.transformer.anyformat.core.ConvertOptions
 import com.transformer.anyformat.core.Converter
+import com.transformer.anyformat.core.Cut
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.FileKind
+import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.NeedsPassword
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.core.WrongPassword
 import com.transformer.anyformat.core.json
+import com.transformer.anyformat.core.cut
+import com.transformer.anyformat.core.still
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.MusicStore
@@ -91,6 +96,9 @@ object Library {
     /** Bumped whenever files change, so open folders reload. */
     var version by mutableIntStateOf(0); private set
     fun changed() { version++ }
+
+    /** A screen of its own for something bigger. */
+    var tool by mutableStateOf<Tool?>(null)
 
     /** What stays at the top, as places seen from the first folder. */
     var pins: Set<String>
@@ -419,6 +427,31 @@ object Library {
         }
     }
 
+    // MARK: Cutting
+
+    fun cut(file: File, part: Cut, exact: Boolean, sound: Boolean) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Cutting ${file.name}", file.name) { progress -> Made(keep(listOf(Media.cut(file, part, exact, sound, Paths.temporary(), progress)), file.name, folder)) }
+    }
+    fun ringtone(file: File, part: Cut) {
+        val folder = file.parentFile ?: Paths.documents
+        val name = Paths.stem(file.name)
+        enqueue("Making a ringtone", file.name) { progress ->
+            val made = File(Paths.temporary(), "$name ringtone.m4a")
+            Media.convert(file, made, "m4a", Quality.best, part.atMost(30.0), true, progress)
+            if (!Vault.holds(file)) Ringtones.add(made, name)
+            Made(keep(listOf(made), name, folder))
+        }
+    }
+    fun still(file: File, time: Double) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Saving a picture", file.name) {
+            val made = File(Paths.temporary(), Paths.stem(file.name) + ".jpg")
+            Media.still(file, time, made)
+            Made(keep(listOf(made), file.name, folder))
+        }
+    }
+
     // MARK: Private
 
     /** The app is left, which closes it: nothing from it stays on screen. */
@@ -429,6 +462,7 @@ object Library {
         if (converting?.any(Vault::holds) == true) converting = null
         if (moving?.any(Vault::holds) == true) moving = null
         if (informing?.let(Vault::holds) == true) informing = null
+        if (tool?.file?.let(Vault::holds) == true) tool = null
         if (result?.let(Vault::holds) == true) result = null
         // The questions for passwords have names of files in them.
         waitingForPassword.removeAll { it.isPrivate }

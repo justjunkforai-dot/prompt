@@ -20,10 +20,13 @@ object Media {
     /** Keeps the cancellation apart from what may simply not have worked. */
     private suspend fun worked(body: suspend () -> Unit): Boolean = try { body(); true } catch (e: CancellationException) { throw e } catch (_: AppError) { false }
 
-    suspend fun convert(input: File, output: File, ext: String, quality: Quality, progress: (Double) -> Unit = {}) {
-        val info = Native.probe(input.path) ?: throw AppError("No playable audio or video was found in this file.")
+    suspend fun convert(input: File, output: File, ext: String, quality: Quality, progress: (Double) -> Unit = {}) = convert(input, output, ext, quality, null, true, progress)
+    /** With a [part], only that is converted. */
+    suspend fun convert(input: File, output: File, ext: String, quality: Quality, part: Cut?, sound: Boolean, progress: (Double) -> Unit) {
+        val found = Native.probe(input.path) ?: throw AppError("No playable audio or video was found in this file.")
+        val info = found.copy(hasAudio = found.hasAudio && sound, duration = part?.duration ?: found.duration)
         suspend fun run(arguments: List<String>) = ffmpeg(arguments + output.path, info.duration, progress)
-        val source = listOf("-i", input.path)
+        val source = part?.arguments.orEmpty() + listOf("-i", input.path)
 
         if (ext in audioTargets) {
             if (!info.hasAudio) throw AppError("This video has no sound, so it can't become an audio file.")
@@ -66,12 +69,12 @@ object Media {
             !info.hasVideo -> listOf("-filter_complex", "[0:a:0]showwaves=s=1280x720:mode=cline:rate=25:colors=0xE8E8EC,$size[v]", "-map", "[v]", "-map", "0:a:0")
             // Players for AMV insist on a sound track.
             ext == "amv" && !info.hasAudio -> listOf("-filter_complex", "[0:v:0]$size[v];anullsrc=r=22050:cl=mono[a]", "-map", "[v]", "-map", "[a]", "-shortest")
-            else -> listOf("-map", "0:v:0", "-map", "0:a:0?", "-vf", size)
+            else -> listOf("-map", "0:v:0") + (if (sound) listOf("-map", "0:a:0?") else emptyList()) + listOf("-vf", size)
         }
         val inputs = source + filter
 
         // Same codecs, different container: a new wrapper without losing quality. Instant.
-        if (info.hasVideo && ext in setOf("mp4", "mov", "m4v", "mkv") && quality != Quality.small && info.videoCodec in setOf("h264", "hevc")) {
+        if (info.hasVideo && ext in setOf("mp4", "mov", "m4v", "mkv") && quality != Quality.small && part == null && info.videoCodec in setOf("h264", "hevc")) {
             val keepAudio = info.audioCodec in setOf("aac", "alac", "mp3") && !(ext == "mov" && info.audioCodec == "mp3")
             val copied = worked {
                 run(source + listOf("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy") + (if (info.videoCodec == "hevc" && ext != "mkv") listOf("-tag:v", "hvc1") else emptyList()) +

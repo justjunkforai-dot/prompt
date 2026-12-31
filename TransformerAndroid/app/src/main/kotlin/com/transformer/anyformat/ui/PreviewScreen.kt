@@ -206,6 +206,7 @@ sealed interface FileLook {
             MenuLine()
             if (shown is FileLook.Text) MenuItem("Wrap long lines", Icons.AutoMirrored.Rounded.WrapText, chosen = wraps) { close(); wraps = !wraps }
             if (kind == FileKind.AUDIO && peek == null && !Vault.holds(current)) MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(current))) }
+            if (peek == null) FileTools(current, kind, close)
             MenuItem("Share", Icons.Rounded.Share) { close(); Share.files(listOf(current)) }
             MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(current) }
             if (peek == null) { MenuLine(); FileKeeping(current, close); MenuLine(); MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true } }

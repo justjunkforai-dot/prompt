@@ -2,14 +2,24 @@ package com.transformer.anyformat
 
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.transformer.anyformat.core.Media
+import com.transformer.anyformat.core.Native
 import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.Owner
+import com.transformer.anyformat.ui.Tool
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -83,4 +93,41 @@ class FileToolsScreensTest : FilesWalk() {
     }
     @Test @Config(fontScale = 1.5f) fun closedInLargeLetters() { Owner.stub = { "" }; show(); Library.path = listOf(Vault.home); settle(60); shoot("private-big") }
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun closedLyingDown() { Owner.stub = { "" }; show(); Library.path = listOf(Vault.home); settle(60); shoot("private-land") }
+
+    // MARK: Cutting
+
+    private fun film(name: String, sound: Boolean = true) = File(home, name).also { film -> runBlocking {
+        Media.ffmpeg(listOf("-filter_complex", "testsrc=s=640x360:d=12,format=yuv420p[v];sine=d=12[a]", "-map", "[v]") + (if (sound) listOf("-map", "[a]", "-c:a", "aac") else emptyList()) + listOf("-c:v", "libx264", "-g", "24", film.path))
+    } }
+    private fun text(tag: String) = find(tag).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+
+    @Test fun cutting() {
+        film("Birthday.mp4"); show()
+        hold("Birthday.mp4"); reachInMenu("Cut…"); shoot("cut-menu"); tap("Cut…"); find("cut-play"); settle(80); shoot("cut-film")
+        find("cut-save").assertIsNotEnabled()
+        // The handles, where a finger finds them.
+        find("cut-handle-Start").performTouchInput { down(center); moveBy(Offset(150f, 0f)); moveBy(Offset(60f, 0f)); up() }; settle()
+        find("cut-handle-End").performTouchInput { down(center); moveBy(Offset(-240f, 0f)); up() }; settle()
+        assertTrue(text("cut-Start"), text("cut-Start") > "0:01.0")
+        assertTrue(text("cut-End"), text("cut-End") < "0:11.0")
+        val end = text("cut-End")
+        tap("End a little later"); assertFalse(end == text("cut-End")); shoot("cut-film-part")
+        reach("cut-save"); find("cut-save").performClick(); wait("it's cut") { File(home, "Birthday cut.mp4").isFile && Library.jobs.isEmpty() }
+        settle(); shoot("cut-done")
+        val long = Native.probe(File(home, "Birthday cut.mp4").path)!!.duration
+        assertTrue("$long", long in 3.0..10.5)
+        assertNull(Library.tool)
+    }
+    @Test fun cuttingASong() {
+        val song = put("Voice.wav", Samples.song(20, 262.0)); show()
+        settle(); rule.runOnUiThread { Library.tool = Tool.Cutting(song) }; find("cut-play"); settle(80); shoot("cut-sound")
+        tap("cut-play"); settle(20); tap("Pause")
+        tap("Make a ringtone"); find("Make it"); shoot("cut-ringtone"); tap("Make it"); wait("it's made") { File(home, "Voice ringtone.m4a").isFile && Library.jobs.isEmpty() }
+        assertEquals(30.0, Native.probe(File(home, "Voice ringtone.m4a").path)!!.duration, 0.2)
+    }
+    private fun cutting(name: String, file: File) { show(); settle(); rule.runOnUiThread { Library.tool = Tool.Cutting(file) }; find("cut-play"); settle(80); shoot(name) }
+    @Test @Config(fontScale = 1.5f) fun cuttingInLargeLetters() = cutting("cut-big", film("Birthday party.mp4"))
+    @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun cuttingLyingDown() = cutting("cut-land", film("Birthday.mp4"))
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun cuttingOnATablet() = cutting("cut-tablet", film("Birthday.mp4"))
+    @Test fun nothingToCut() { val file = put("Broken.mp3", ByteArray(300)); show(); rule.runOnUiThread { Library.tool = Tool.Cutting(file) }; find("There's no sound or picture in this file."); settle(); shoot("cut-broken"); tap("Cancel"); settle(); assertNull(Library.tool) }
 }

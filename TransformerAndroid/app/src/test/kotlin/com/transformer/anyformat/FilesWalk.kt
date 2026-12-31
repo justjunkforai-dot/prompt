@@ -51,7 +51,7 @@ abstract class FilesWalk : ScreenTest() {
         home.listFiles()?.forEach { it.deleteRecursively() }  // the trash, too
         Library.path = emptyList(); Library.tab = Library.Tab.files; Library.isSelecting = false
         Library.linking = null; Library.converting = null; Library.moving = null; Library.result = null; Library.failure = null; Library.note = null
-        Library.informing = null
+        Library.informing = null; Library.tool = null
         Vault.close(); Vault.home.deleteRecursively(); Owner.stub = null
         Prefs.set("sort", "name"); Prefs.set("files-grid", null); Prefs.set("pinned-files", null)
         Covers.stub = { url -> picture(url.hashCode(), 400, 400) }
@@ -140,7 +140,7 @@ abstract class FilesWalk : ScreenTest() {
         var last = -1f
         repeat(14) {
             val high = rule.onAllNodes(isRoot())[0].fetchSemanticsNode().size.height
-            val at = rule.onAllNodes(hasContentDescription(name) or hasText(name)).fetchSemanticsNodes().lastOrNull()?.boundsInRoot?.center?.y
+            val at = rule.onAllNodes(hasContentDescription(name) or hasText(name) or hasTestTag(name)).fetchSemanticsNodes().lastOrNull()?.boundsInRoot?.center?.y
             if (at != null && at > high * 0.085f && at < high * 0.74f) return
             // The end of the list.
             if (at != null && at == last && at < high * 0.9f) return
