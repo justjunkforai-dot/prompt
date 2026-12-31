@@ -85,7 +85,7 @@ import com.transformer.anyformat.core.Browser
     LaunchedEffect(model) { model.go(start) }
     BackHandler { if (model.film != null) model.leaveFilm() else if (model.canGoBack) model.web.goBack() else done() }
 
-    Column(Modifier.fillMaxSize().background(Theme.ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Column(Modifier.named().fillMaxSize().background(Theme.ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
         AddressRow(model, done)
         Box(Modifier.fillMaxWidth().height(2.dp).drawBehind { if (model.isLoading) drawRect(Color.White.copy(0.85f), size = Size(size.width * model.part, size.height)) })
         Box(Modifier.weight(1f).fillMaxWidth()) {

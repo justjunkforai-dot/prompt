@@ -259,7 +259,7 @@ fun Modifier.recedes(list: LazyListState, place: Int): Modifier = graphicsLayer 
     if (isSigningIn) SignIn { isSigningIn = false; retry() }
 }
 /** Over everything. */
-@Composable fun SignIn(done: () -> Unit) = Dialog(done, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { BrowserScreen(SIGN_IN, done, { _, _, _ -> done() }) }
+@Composable fun SignIn(done: () -> Unit) = Dialog(done, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { BrowserScreen(SIGN_IN, done) }
 
 /** Something quiet in the middle of an empty page. */
 @Composable fun EmptyText(text: String, modifier: Modifier = Modifier) = Text(text, modifier.fillMaxWidth().padding(40.dp), style = Type.body, color = Theme.second, textAlign = TextAlign.Center)
