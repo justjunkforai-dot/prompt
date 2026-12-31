@@ -195,7 +195,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         }
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), list, pad.withSides(4.dp)) {
-            if (hasMany) item("find", "find") { Field(filter, { filter = it }, "Find in this list", Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), Icons.Rounded.Search, end = { if (filter.isNotEmpty()) ClearField { filter = "" } }) }
+            if (hasMany) item("find", "find") { Field(filter, { filter = it }, "Find in this list", Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), Icons.Rounded.Search, end = { ClearField(filter.isNotEmpty()) { filter = "" } }) }
             if (songs.size > 1) item("play", "play") { PlayButtons(songs, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
             if (kind == SongsOf.liked && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
             tuneRows(shown, keys, songs, after = 1)
@@ -419,4 +419,5 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 }
 
 /** The small cross at the end of a field. There's more to tap than one sees. */
-@Composable fun ClearField(onTap: () -> Unit) = Box(Modifier.size(24.dp), Alignment.Center) { IconTap(Icons.Rounded.Cancel, "Clear", Modifier.requiredSize(44.dp), size = 18.dp, tint = Theme.second, onTap = onTap) }
+/** Keeps its place while there is nothing to clear, so that the field stays as tall as it is. */
+@Composable fun ClearField(isThere: Boolean = true, onTap: () -> Unit) = Box(Modifier.size(24.dp), Alignment.Center) { if (isThere) IconTap(Icons.Rounded.Cancel, "Clear", Modifier.requiredSize(44.dp), size = 18.dp, tint = Theme.second, onTap = onTap) }

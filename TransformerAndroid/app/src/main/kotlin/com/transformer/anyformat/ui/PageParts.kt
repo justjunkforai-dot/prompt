@@ -1,6 +1,7 @@
 package com.transformer.anyformat.ui
 
 import android.util.LruCache
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -43,6 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -53,13 +59,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.transformer.anyformat.music.Tune
+import kotlin.math.abs
 
 /** What pages know outlives them for a while: coming back from a song's album, everything is there at once and in its place. */
 private val memories = LruCache<String, Any>(40)
@@ -108,8 +117,10 @@ private val quiet = androidx.compose.ui.graphics.SolidColor(Color.White.copy(0.0
 @Composable fun SmallButton(text: String, icon: ImageVector?, modifier: Modifier = Modifier, onTap: () -> Unit) =
     Row(modifier.tap(scale = 0.96f, onTap = onTap).pane(14.dp).heightIn(min = 46.dp).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         icon?.let { Icon(it, null, Modifier.size(18.dp), Color.White) }
-        Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, autoSize = fitting(Type.subheadline))
     }
+/** Letters that get a little smaller before a word would have to be cut off. */
+fun fitting(style: TextStyle) = TextAutoSize.StepBased(style.fontSize * 0.68f, style.fontSize, 0.5.sp)
 
 /** A switch on a pane of its own. */
 @Composable fun PaneSwitch(title: String, about: String, on: Boolean, modifier: Modifier = Modifier, tag: String = "", icon: ImageVector? = null, change: (Boolean) -> Unit) = Box(modifier.pane(16.dp)) { SwitchRow(title, about, on, tag, icon, change) }
@@ -118,7 +129,7 @@ private val quiet = androidx.compose.ui.graphics.SolidColor(Color.White.copy(0.0
     SettingRow(title, Modifier.testTag(tag).semantics(mergeDescendants = true) { stateDescription = if (on) "On" else "Off" }, about, icon, { Feel.tick(); change(!on) }) { SilverSwitch(on, change = { Feel.tick(); change(it) }) }
 
 /** A part of the settings: its name, a pane, and maybe a word about it. */
-@Composable fun Section(title: String?, modifier: Modifier = Modifier, about: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+@Composable fun Section(title: String?, modifier: Modifier = Modifier, about: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
     title?.let { Text(it, Modifier.padding(horizontal = 14.dp).semantics { heading() }, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = Theme.second) }
     Column(Modifier.fillMaxWidth().pane(20.dp), content = content)
     about?.let { Text(it, Modifier.padding(horizontal = 14.dp), style = Type.footnote, color = Theme.third) }
@@ -164,11 +175,11 @@ private val quiet = androidx.compose.ui.graphics.SolidColor(Color.White.copy(0.0
             val part = (value - range.start) / (range.endInclusive - range.start)
             // Something that has a middle fills up from there.
             val middle = if (range.start < 0f) 0.5f else 0f
-            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().heightIn(min = 6.dp)) {
-                val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+            Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                val round = CornerRadius(size.height / 2)
                 drawRoundRect(Color.White.copy(0.14f), cornerRadius = round)
                 val from = minOf(part, middle) * size.width
-                drawRoundRect(Color.White.copy(0.75f), androidx.compose.ui.geometry.Offset(from, 0f), androidx.compose.ui.geometry.Size(kotlin.math.abs(part - middle) * size.width, size.height), round)
+                drawRoundRect(Color.White.copy(0.75f), Offset(from, 0f), Size(abs(part - middle) * size.width, size.height), round)
             }
         })
     about?.let { Text(it, style = Type.footnote, color = Theme.second) }

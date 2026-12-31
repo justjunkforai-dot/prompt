@@ -133,7 +133,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
     Page("Search") { pad ->
         val under = with(LocalDensity.current) { bar.toDp() }
         val keyboard = WindowInsets.imeAnimationTarget.asPaddingValues().calculateBottomPadding()
-        val room = pad.withSides(under + 8.dp)
+        val room = pad.withSides(under + 4.dp, isUnderHeader = false)
         val past = state.text.isEmpty()
         val page = state.page
         val keys = remember(page) { page?.shelves.orEmpty().map { keysOf(it.items) } }
@@ -176,7 +176,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
             Column(Modifier.fillMaxWidth().background(Theme.ink.copy(0.96f)).padding(top = pad.calculateTopPadding())) {
                 val sides = PaddingValues(0.dp).withSides(isUnderHeader = false)
                 Field(state.text, { state.text = it }, "Songs, artists, albums or a link", Modifier.padding(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()).focusRequester(focus).onFocusChanged { isTyping = it.isFocused }.testTag("music-field"), Icons.Rounded.Search,
-                    KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search), KeyboardActions(onSearch = { ask(state.text) }), end = { if (state.text.isNotEmpty()) ClearField { state.text = ""; focus.requestFocus() } })
+                    KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search), KeyboardActions(onSearch = { ask(state.text) }), end = { ClearField(state.text.isNotEmpty()) { state.text = ""; focus.requestFocus() } })
                 LazyRow(contentPadding = PaddingValues(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                     items(filters, { it.first }) { (key, name) -> Pill(name, state.filter == key, Modifier.testTag("filter-$key")) { state.filter = key; if (state.text.isNotBlank()) ask(state.text) } }
                 }

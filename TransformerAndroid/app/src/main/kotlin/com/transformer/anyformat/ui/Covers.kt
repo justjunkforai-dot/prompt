@@ -1,5 +1,7 @@
 package com.transformer.anyformat.ui
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
@@ -40,7 +42,7 @@ object Covers {
     /** The largest picture there is of every cover, whatever size it was loaded for. */
     private val largest = Album(48 shl 20)
     private val lines = Semaphore(6)
-    private val folder by lazy { File(Paths.caches, "covers").apply { mkdirs() } }
+    private val folder get() = File(Paths.caches, "covers")
     /** Tests answer in place of the internet. */
     var stub: ((String) -> ByteArray?)? = null
 
@@ -54,6 +56,17 @@ object Covers {
         return if ("googleusercontent.com/" in art || "ggpht.com/" in art) art.substringBeforeLast("=w", art) else art
     }
     private fun side(image: ImageBitmap) = minOf(image.width, image.height)
+
+    init {
+        // Out of sight, the app has no use for pictures, and Android closes the largest apps first.
+        if (App.hasPhone) App.context.registerComponentCallbacks(object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) { if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) forget() }
+            override fun onConfigurationChanged(new: Configuration) {}
+            @Deprecated("Deprecated in Java") override fun onLowMemory() = forget()
+        })
+    }
+    /** What's in memory. The phone still has them. */
+    fun forget() { memory.evictAll(); largest.evictAll() }
 
     /** Only if it's in memory at this size or bigger. */
     fun ready(tune: Tune, size: Int): ImageBitmap? {

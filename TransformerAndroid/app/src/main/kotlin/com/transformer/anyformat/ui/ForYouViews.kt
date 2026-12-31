@@ -237,7 +237,7 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
         item("find", { GridItemSpan(maxLineSpan) }, "find") {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Field(state.text, { state.text = it }, "Search for an artist", Modifier.testTag("artist-search"), Icons.Rounded.Search, KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Search), KeyboardActions(onSearch = { focus.clearFocus(); scope.launch { state.find() } })) {
-                    if (state.isSearching) CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) else if (state.text.isNotEmpty()) ClearField { state.text = "" }
+                    if (state.isSearching) CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) else ClearField(state.text.isNotEmpty()) { state.text = "" }
                 }
                 state.missed?.let { Text(it, Modifier.fillMaxWidth(), style = Type.footnote, color = Theme.second, textAlign = TextAlign.Center) }
             }
@@ -291,10 +291,10 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
                 Column(Modifier.comes(1)) {
                     ShelfTitle("Your songs", Modifier.padding(bottom = 6.dp), Type.title3)
                     top.forEachIndexed { n, one ->
-                        Row(Modifier.asRow(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${n + 1}", Modifier.widthIn(min = 28.dp), style = Type.subheadline.even, color = Theme.second)
                             TuneRow(one.tune, Modifier.weight(1f), songs, swipes = false)
-                            Text("${one.times}×", Modifier.widthIn(min = 34.dp), style = Type.footnote.even, color = Theme.second, textAlign = TextAlign.End)
+                            Text("${one.times}×", Modifier.widthIn(min = 28.dp), style = Type.footnote.even, color = Theme.second, textAlign = TextAlign.End)
                         }
                     }
                 }

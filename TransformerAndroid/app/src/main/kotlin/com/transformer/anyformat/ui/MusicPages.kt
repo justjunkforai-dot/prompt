@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,23 +58,25 @@ import com.transformer.anyformat.music.Transfer
 import com.transformer.anyformat.music.Tune
 import kotlinx.coroutines.CancellationException
 
-/** Everything that opens on top of the front page. */
-@Composable fun MusicRouteScreen(route: MusicRoute) = when (route) {
-    is MusicRoute.Page -> MusicPageScreen(route.tune.title, route.tune) { Music.open(route.tune) }
-    is MusicRoute.Link -> MusicPageScreen("Link", null) { Music.link(route.url) }
-    is MusicRoute.ShelfOf -> SongListScreen(SongsOf.fixed, route.title, route.tunes)
-    MusicRoute.Search -> SearchScreen()
-    is MusicRoute.Playlist -> PlaylistScreen(route.id)
-    MusicRoute.Liked -> SongListScreen(SongsOf.liked)
-    MusicRoute.Downloads -> SongListScreen(SongsOf.downloads)
-    MusicRoute.Files -> SongListScreen(SongsOf.files)
-    MusicRoute.Recent -> SongListScreen(SongsOf.recent)
-    MusicRoute.Most -> SongListScreen(SongsOf.most)
-    MusicRoute.Saved -> SongListScreen(SongsOf.saved)
-    is MusicRoute.MixOf -> MixScreen(route.id)
-    MusicRoute.Taste -> TasteScreen()
-    MusicRoute.Transfer -> TransferScreen()
-    MusicRoute.Doubts -> DoubtsScreen()
+/** Everything that opens on top of the front page. Another page in the same place begins anew. */
+@Composable fun MusicRouteScreen(route: MusicRoute) = key(route) {
+    when (route) {
+        is MusicRoute.Page -> MusicPageScreen(route.tune.title, route.tune) { Music.open(route.tune) }
+        is MusicRoute.Link -> MusicPageScreen("Link", null) { Music.link(route.url) }
+        is MusicRoute.ShelfOf -> SongListScreen(SongsOf.fixed, route.title, route.tunes)
+        MusicRoute.Search -> SearchScreen()
+        is MusicRoute.Playlist -> PlaylistScreen(route.id)
+        MusicRoute.Liked -> SongListScreen(SongsOf.liked)
+        MusicRoute.Downloads -> SongListScreen(SongsOf.downloads)
+        MusicRoute.Files -> SongListScreen(SongsOf.files)
+        MusicRoute.Recent -> SongListScreen(SongsOf.recent)
+        MusicRoute.Most -> SongListScreen(SongsOf.most)
+        MusicRoute.Saved -> SongListScreen(SongsOf.saved)
+        is MusicRoute.MixOf -> MixScreen(route.id)
+        MusicRoute.Taste -> TasteScreen()
+        MusicRoute.Transfer -> TransferScreen()
+        MusicRoute.Doubts -> DoubtsScreen()
+    }
 }
 
 /** What a page has got so far. */
@@ -192,7 +195,7 @@ private fun folderOf(page: MusicPage, name: String) = listOfNotNull(page.artist,
 }
 @Composable private fun Quiet(text: String, icon: ImageVector, onTap: () -> Unit) = Row(Modifier.fillMaxWidth().tap(onTap = onTap).heightIn(min = 44.dp), Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
     Icon(icon, null, Modifier.size(18.dp), Color.White.copy(0.85f))
-    Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.85f), maxLines = 1, autoSize = fitting(Type.subheadline))
 }
 
 @Composable private fun About(text: String) = Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp), Arrangement.spacedBy(8.dp)) {

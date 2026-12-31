@@ -140,7 +140,7 @@ import kotlinx.coroutines.withContext
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var isSigningIn by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxWidth(), list, PaddingValues(top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+    LazyColumn(Modifier.fillMaxWidth().testTag("settings"), list, PaddingValues(top = 4.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
         item("sound") { SoundSettings() }
         item("offline") { OfflineSettings() }
         item("playing") { PlayingSettings(close) { open(SettingsPage.equalizer) } }

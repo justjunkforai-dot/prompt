@@ -128,7 +128,12 @@ private class CoverNode(private var now: CoverElement) : Modifier.Node(), DrawMo
         job?.cancel()
         Covers.ready(tune, wanted)?.let { show(it, new != null); return }
         (Covers.rough(tune) ?: now.before?.let(Covers::rough))?.let { show(it, new != null) }
-        job = coroutineScope.launch { val found = Covers.load(tune, wanted); if (found != null) show(found, true) else if (new == null) say(true) }
+        job = coroutineScope.launch {
+            val found = Covers.load(tune, wanted)
+            // The row may have gone while its cover was on the way.
+            if (!isAttached) return@launch
+            if (found != null) show(found, true) else if (new == null) say(true)
+        }
     }
     private fun show(image: ImageBitmap, softly: Boolean) {
         old = if (softly) new else null

@@ -57,10 +57,10 @@ import com.transformer.anyformat.music.Tune
 @Composable fun PageGlow(tune: Tune?, modifier: Modifier = Modifier) {
     val shades by rememberShades(tune)
     val light = animateFloatAsState(if (shades != null) 1f else 0f, Motion.fade(), label = "glow")
-    Box(modifier.fillMaxSize().background(Theme.ink).drawWithCache {
+    Box(modifier.fillMaxSize().drawWithCache {
         val colours = shades?.let { glow(it) }
         val dark = Brush.verticalGradient(0f to Color.Black.copy(0.10f), 0.5f to Color.Black.copy(0.56f), 1f to Color.Black.copy(0.78f))
-        onDrawBehind { colours?.let { it(light.value); drawRect(dark, alpha = light.value) } }
+        onDrawBehind { drawRect(Theme.ink, alpha = light.value); colours?.let { it(light.value); drawRect(dark, alpha = light.value) } }
     })
 }
 

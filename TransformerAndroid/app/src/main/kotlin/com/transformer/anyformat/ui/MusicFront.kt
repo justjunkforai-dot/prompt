@@ -233,11 +233,11 @@ private fun LazyListScope.libraryParts(downloads: Int, name: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for ((n, row) in tiles.chunked(count).withIndex()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for ((m, tile) in row.withIndex()) Column(Modifier.weight(1f).comes(n * count + m).tap { Go.to(tile.route) }.testTag("library-" + tile.name).semantics { contentDescription = tile.name + if (tile.count > 0) ", ${tile.count}" else "" }.pane(16.dp).padding(14.dp), Arrangement.spacedBy(12.dp)) {
-                Icon(tile.icon, null, Modifier.size(22.dp), Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tile.name, Modifier.weight(1f), style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (tile.count > 0) Text("${tile.count}", style = Type.footnote.even, color = Theme.second, maxLines = 1)
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Icon(tile.icon, null, Modifier.size(22.dp), Color.White)
+                    if (tile.count > 0) Text("${tile.count}", style = Type.subheadline.even, color = Theme.second, maxLines = 1)
                 }
+                Text(tile.name, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, autoSize = fitting(Type.subheadline))
             }
             repeat(count - row.size) { Box(Modifier.weight(1f)) }
         }
