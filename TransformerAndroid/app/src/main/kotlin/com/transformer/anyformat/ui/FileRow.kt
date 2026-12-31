@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -112,11 +114,12 @@ import kotlinx.coroutines.launch
     fun convert(item: FileItem)
     fun extract(item: FileItem)
     fun delete(item: FileItem)
+    fun pin(item: FileItem)
     /** What goes along when this one is dragged: all chosen ones, if it's one of them. */
     fun dragged(item: FileItem): List<File>
 }
 
-@Composable fun FileRow(item: FileItem, doer: FileDoer, slides: Slides, isPicking: Boolean, isPicked: Boolean, modifier: Modifier = Modifier, menu: @Composable ColumnScope.(() -> Unit) -> Unit) {
+@Composable fun FileRow(item: FileItem, doer: FileDoer, slides: Slides, isPinned: Boolean, isPicking: Boolean, isPicked: Boolean, modifier: Modifier = Modifier, menu: @Composable ColumnScope.(() -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
     val slide = remember { Aside(scope) }
     val held = remember { Held() }
@@ -125,11 +128,13 @@ import kotlinx.coroutines.launch
     val focused by source.collectIsFocusedAsState()
     val down = animateFloatAsState(if (pressed) 1f else 0f, if (pressed) tween(120) else Motion.bouncy(), label = "press")
     val density = LocalDensity.current
-    val leads = item.kind == FileKind.ARCHIVE
+    val isArchive = item.kind == FileKind.ARCHIVE
+    val pins = Library.canPin(item.file)
+    val leads = isArchive || pins
     var wide by remember { mutableIntStateOf(1) }
     var isOver by remember { mutableStateOf(false) }
     val away = with(density) { 160.dp.toPx() }
-    val near = with(density) { 84.dp.toPx() }
+    val near = with(density) { (if (isArchive && pins) 160 else 84).dp.toPx() }
     LaunchedEffect(isPicking) { if (isPicking) slide.close() }
     val drag = rememberDraggableState { by ->
         val end = if (slide.x + by > 0) if (leads) Float.MAX_VALUE else 0f else away
@@ -139,14 +144,14 @@ import kotlinx.coroutines.launch
     fun let(speed: Float) {
         val x = slide.x + speed * 0.12f
         when {
-            leads && slide.x > wide * 0.5f -> { slide.close(); slides.open = null; Feel.land(); doer.extract(item) }
-            leads && x > near * 0.6f -> { slide.go(near, speed); slides.open = slide }
+            leads && slide.x > wide * 0.5f -> { slide.close(); slides.open = null; Feel.land(); if (isArchive) doer.extract(item) else doer.pin(item) }
+            leads && x > near * 0.45f -> { slide.go(near, speed); slides.open = slide }
             x < -away * 0.45f -> { slide.go(-away, speed); slides.open = slide }
             else -> { slide.go(0f, speed); if (slides.open == slide) slides.open = null }
         }
     }
     Box(modifier.onSizeChanged { wide = it.width }.draggable(drag, Orientation.Horizontal, !isPicking, onDragStarted = { slide.grab(); if (slides.open != slide) slides.close() }, onDragStopped = { let(it) })) {
-        if (slide.isAside) Box(Modifier.matchParentSize()) { Behind(slide, leads, { slides.close(); doer.extract(item) }, { slides.close(); doer.convert(item) }) { slides.close(); doer.delete(item) } }
+        if (slide.isAside) Box(Modifier.matchParentSize()) { Behind(slide, isArchive, if (pins) isPinned else null) { action -> slides.close(); doer.action(item) } }
         Box(Modifier.fillMaxWidth().graphicsLayer { translationX = slide.x; val size = 1f - 0.018f * down.value; scaleX = size; scaleY = size }
             .drags(item, held, doer)
             .then(if (item.kind == FileKind.FOLDER) Modifier.takes({ isOver = it }) { files -> Library.move(files, item.file); Feel.success() } else Modifier)
@@ -154,9 +159,9 @@ import kotlinx.coroutines.launch
             .combinedClickable(source, null, onLongClickLabel = "More", onLongClick = { if (!isPicking) { Feel.hold(); held.open() } }) { if (slides.open != null) slides.close() else doer.open(item) }
             .semantics {
                 contentDescription = item.name
-                stateDescription = item.detail
+                stateDescription = if (isPinned) "Pinned, ${item.detail}" else item.detail
                 if (isPicking) selected = isPicked
-                else customActions = listOfNotNull(CustomAccessibilityAction("Convert") { doer.convert(item); true }, if (leads) CustomAccessibilityAction("Extract") { doer.extract(item); true } else null, CustomAccessibilityAction("Delete") { doer.delete(item); true })
+                else customActions = listOfNotNull(CustomAccessibilityAction("Convert") { doer.convert(item); true }, if (isArchive) CustomAccessibilityAction("Extract") { doer.extract(item); true } else null, if (pins) CustomAccessibilityAction(if (isPinned) "Unpin" else "Pin") { doer.pin(item); true } else null, CustomAccessibilityAction("Delete") { doer.delete(item); true })
             }
             // Opaque while it's pushed aside, so that the buttons don't shine through.
             .drawBehind { if (slide.isAside) drawRoundRect(Color(0xFF17181B), cornerRadius = CornerRadius(18.dp.toPx())) }
@@ -171,6 +176,7 @@ import kotlinx.coroutines.launch
                     Text(item.name, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(item.detail, style = Type.footnote, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (isPinned) Icon(Icons.Rounded.Star, null, Modifier.padding(start = 8.dp).size(16.dp), Color.White.copy(0.8f))
                 if (!isPicking && item.kind == FileKind.FOLDER) Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(start = 6.dp).size(20.dp), Theme.third)
             }
             HeldMenu(held, menu)
@@ -179,22 +185,26 @@ import kotlinx.coroutines.launch
 }
 
 /** The buttons under a row that was pushed aside. They grow with it. */
-@Composable private fun BoxScope.Behind(slide: Aside, leads: Boolean, extract: () -> Unit, convert: () -> Unit, delete: () -> Unit) {
+@Composable private fun BoxScope.Behind(slide: Aside, isArchive: Boolean, isPinned: Boolean?, act: (FileDoer.(FileItem) -> Unit) -> Unit) {
     @Composable fun Action(icon: ImageVector, name: String, color: Color, part: () -> Float, modifier: Modifier, onTap: () -> Unit) =
         Column(modifier.graphicsLayer { val p = part().coerceIn(0f, 1f); alpha = p; scaleX = 0.7f + 0.3f * p; scaleY = scaleX }.fillMaxHeight().tap(scale = 0.92f, onTap = onTap).semantics { contentDescription = name }.background(color, RoundedCornerShape(18.dp)).padding(horizontal = 4.dp), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(21.dp), Color.White)
             Text(name, style = Type.caption.copy(fontWeight = FontWeight.Medium), maxLines = 1, autoSize = fitting(Type.caption))
         }
-    if (leads) Action(Icons.Rounded.Unarchive, "Extract", Color(0xFF4A4D54), { slide.x / 84.dp.value / 2.6f }, Modifier.align(Alignment.CenterStart).matchedWidth(76), extract)
+    val both = isArchive && isPinned != null
+    Row(Modifier.align(Alignment.CenterStart).matchedWidth(if (both) 152 else 76), Arrangement.spacedBy(8.dp)) {
+        if (isArchive) Action(Icons.Rounded.Unarchive, "Extract", Color(0xFF4A4D54), { slide.x / 84.dp.value / 2.6f }, Modifier.weight(1f)) { act { extract(it) } }
+        if (isPinned != null) Action(if (isPinned) Icons.Rounded.StarOutline else Icons.Rounded.Star, if (isPinned) "Unpin" else "Pin", Color(0xFF34363C), { slide.x / (if (both) 160.dp else 84.dp).value / 2.6f }, Modifier.weight(1f)) { act { pin(it) } }
+    }
     Row(Modifier.align(Alignment.CenterEnd).matchedWidth(152), Arrangement.spacedBy(8.dp)) {
-        Action(Icons.Rounded.Autorenew, "Convert", Color(0xFF4A4D54), { -slide.x / 160.dp.value / 2.2f }, Modifier.weight(1f), convert)
-        Action(Icons.Rounded.Delete, "Delete", Color(0xFFD93A3A), { -slide.x / 160.dp.value / 1.6f }, Modifier.weight(1f), delete)
+        Action(Icons.Rounded.Autorenew, "Convert", Color(0xFF4A4D54), { -slide.x / 160.dp.value / 2.2f }, Modifier.weight(1f)) { act { convert(it) } }
+        Action(Icons.Rounded.Delete, "Delete", Color(0xFFD93A3A), { -slide.x / 160.dp.value / 1.6f }, Modifier.weight(1f)) { act { delete(it) } }
     }
 }
 private fun Modifier.matchedWidth(width: Int) = width(width.dp)
 
 /** Where a menu comes out, right clicks, and pulling a file out of the app: with a mouse at once, with a finger after holding it for a moment. */
-@Composable private fun Modifier.drags(item: FileItem, held: Held, doer: FileDoer): Modifier {
+@Composable internal fun Modifier.drags(item: FileItem, held: Held, doer: FileDoer): Modifier {
     val view = LocalView.current
     val now by rememberUpdatedState(item)
     return pointerInput(held, view) {

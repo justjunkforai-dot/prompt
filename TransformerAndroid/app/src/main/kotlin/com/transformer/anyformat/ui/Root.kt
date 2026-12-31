@@ -94,6 +94,7 @@ val LocalBars = compositionLocalOf { 0.dp }
     PlayerSheets()
     Library.converting?.let { Sheet({ Library.converting = null }) { ConvertSheet(it) { Library.converting = null } } }
     Library.moving?.let { Sheet({ Library.moving = null }) { MoveSheet(it) { Library.moving = null } } }
+    Library.informing?.let { Sheet({ Library.informing = null }, "Info") { InfoSheet(it) } }
     Library.linking?.let { Sheet({ Library.linking = null }) { LinkSheet(it) { Library.linking = null } } }
     Library.filing?.let { Sheet({ Library.filing = null }, "Add to playlist") { FilingSheet(it) { Library.filing = null } } }
     Library.failure?.let { Alert("Something went wrong", it, { Library.failure = null }) }

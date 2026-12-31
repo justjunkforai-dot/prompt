@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -185,7 +186,14 @@ sealed interface FileLook {
     // It may be drawing at this moment, which nobody should wait for.
     DisposableEffect(shown) { val now = shown; onDispose { if (now is FileLook.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
     DisposableEffect(isBare || isFull) { val hides = isBare || isFull; if (hides) Library.isSelecting = true; onDispose { if (hides) Library.isSelecting = false } }
-    LaunchedEffect(Library.version) { if (peek == null && shown !is FileLook.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
+    var stamp by remember(path) { mutableLongStateOf(0) }
+    LaunchedEffect(Library.version) {
+        val now = withContext(Dispatchers.IO) { current.lastModified() }
+        if (peek == null && shown !is FileLook.Photos && now == 0L) leave()
+        // Saved over by one of the tools.
+        if (stamp != 0L && now != 0L && now != stamp) tries++
+        stamp = now
+    }
 
     val screen = LocalConfiguration.current
     val room = screen.screenWidthDp / screen.fontScale
@@ -199,7 +207,7 @@ sealed interface FileLook {
             if (kind == FileKind.AUDIO && peek == null) MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(current))) }
             MenuItem("Share", Icons.Rounded.Share) { close(); Share.files(listOf(current)) }
             MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(current) }
-            if (peek == null) { MenuLine(); MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true } }
+            if (peek == null) { MenuLine(); FileKeeping(current, close); MenuLine(); MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true } }
         }
         if (peek == null) GlassPill("Convert", Icons.Rounded.Autorenew, room < if (searches) 460 else 360) { Library.converting = listOf(current) }
         else peek.save?.let { GlassPill("Save", Icons.Rounded.Download, room < 460, it) }

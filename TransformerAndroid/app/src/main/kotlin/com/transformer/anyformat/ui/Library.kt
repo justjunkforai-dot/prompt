@@ -16,6 +16,7 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.NeedsPassword
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.WrongPassword
 import com.transformer.anyformat.core.json
@@ -82,9 +83,16 @@ object Library {
     /** The link screen, with what to look up straight away (empty: ask). */
     var linking by mutableStateOf<String?>(null)
     var converting by mutableStateOf<List<File>?>(null)
+    /** The file whose details are on screen. */
+    var informing by mutableStateOf<File?>(null)
     /** Bumped whenever files change, so open folders reload. */
     var version by mutableIntStateOf(0); private set
     fun changed() { version++ }
+
+    /** What stays at the top, as places seen from the first folder. */
+    var pins: Set<String>
+        get() = Prefs.texts("pinned-files").toSet()
+        private set(value) { Prefs.set("pinned-files", value.sorted()) }
 
     private val running = HashMap<String, Running>()
 
@@ -286,7 +294,7 @@ object Library {
     fun move(files: List<File>, folder: File) {
         for (file in files) if (file.parentFile != folder) {
             val target = Paths.unique(file.name, folder)
-            try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
+            try { Paths.move(file, target); MusicStore.moved(file, target); pinned(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
         }
         result = null
         version++
@@ -349,6 +357,7 @@ object Library {
             if (Trash.shared.takes(file)) Trash.shared.put(file, MusicStore.downloads(file).takeIf { it.isNotEmpty() }?.let { json.encodeToString(it).encodeToByteArray() })
             else if (!file.deleteRecursively()) throw AppError("This couldn't be deleted.")
             MusicStore.deleted(file)
+            pinned(file, null)
             tell(listOf(file))
         } catch (e: Exception) { fail(e.told, file.name) }
         if (result in files) result = null
@@ -369,11 +378,36 @@ object Library {
     /** For good. */
     fun empty(items: List<Trash.Item>) { App.scope.launch { withContext(Dispatchers.IO) { Trash.shared.remove(items) }; version++ } }
 
+    fun duplicate(files: List<File>) {
+        enqueue(if (files.size == 1) "Duplicating ${files[0].name}" else "Duplicating ${files.size} items") {
+            Made(files.map { file ->
+                currentCoroutineContext().ensureActive()
+                val target = Paths.unique(file.name, file.parentFile ?: Paths.documents)
+                try { Paths.copy(file, target) } catch (e: Exception) { target.deleteRecursively(); throw e }
+                target
+            })
+        }
+    }
+
+    // MARK: At the top
+
+    fun canPin(file: File) = !Paths.inside(file, Paths.documents).isNullOrEmpty()
+    fun isPinned(file: File) = Paths.inside(file, Paths.documents) in pins
+    fun togglePin(file: File) { val place = Paths.inside(file, Paths.documents); if (!place.isNullOrEmpty()) pins = if (place in pins) pins - place else pins + place }
+    /** A file or a folder is somewhere else now, or gone. */
+    fun pinned(old: File, new: File?) {
+        val from = Paths.inside(old, Paths.documents)
+        val now = pins
+        if (from.isNullOrEmpty() || now.none { it == from || it.startsWith("$from/") }) return
+        val to = new?.let { Paths.inside(it, Paths.documents) }
+        pins = now.mapNotNullTo(HashSet()) { pin -> if (pin == from || pin.startsWith("$from/")) to?.plus(pin.drop(from.length)) else pin }
+    }
+
     fun rename(file: File, name: String) {
         val clean = name.trim().replace('/', '-')
         if (clean.isEmpty() || clean == file.name || clean.startsWith(".")) return
         val target = Paths.unique(clean, file.parentFile ?: return)
-        try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(file, target)) } catch (e: Exception) { fail(e.told, file.name) }
+        try { Paths.move(file, target); MusicStore.moved(file, target); pinned(file, target); tell(listOf(file, target)) } catch (e: Exception) { fail(e.told, file.name) }
         version++
     }
 

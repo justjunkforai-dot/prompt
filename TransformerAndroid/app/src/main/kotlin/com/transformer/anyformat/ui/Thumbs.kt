@@ -71,6 +71,8 @@ import kotlinx.coroutines.withContext
 /** Small pictures of files, for lists. They stay in memory and on disk until the file changes. */
 object Thumbs {
     private const val SIDE = 192
+    /** For the grid. */
+    private const val LARGE = 384
     private const val MOST = 60L shl 20
     private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     /** Asked for once, and there was nothing to show. */
@@ -86,13 +88,14 @@ object Thumbs {
     }
 
     fun has(kind: FileKind) = kind in setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.PDF, FileKind.DOCUMENT, FileKind.TABLE, FileKind.FONT, FileKind.ARCHIVE)
-    fun ready(item: FileItem): ImageBitmap? = memory[item.picture]
+    private fun name(item: FileItem, isLarge: Boolean) = if (isLarge) item.picture + "|large" else item.picture
+    fun ready(item: FileItem, isLarge: Boolean = false): ImageBitmap? = memory[name(item, isLarge)]
 
-    suspend fun load(item: FileItem): ImageBitmap? {
-        val name = item.picture
-        ready(item)?.let { return it }
+    suspend fun load(item: FileItem, isLarge: Boolean = false): ImageBitmap? {
+        val name = name(item, isLarge)
+        ready(item, isLarge)?.let { return it }
         if (name in without || !has(item.kind)) return null
-        val made = withContext(Dispatchers.IO) { runCatching { kept(item.file, item.kind, name, SIDE) }.onFailure { if (it is CancellationException) throw it }.getOrNull() }
+        val made = withContext(Dispatchers.IO) { runCatching { kept(item.file, item.kind, name, if (isLarge) LARGE else SIDE) }.onFailure { if (it is CancellationException) throw it }.getOrNull() }
         if (made == null) { without += name; return null }
         return made.asImageBitmap().also { it.prepareToDraw(); memory.put(name, it) }
     }
@@ -187,17 +190,17 @@ object Thumbs {
 /** An icon in silver instead of plain white. */
 @Composable fun SilverIcon(icon: ImageVector, size: Dp, modifier: Modifier = Modifier) = Icon(icon, null, modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Theme.silver, blendMode = BlendMode.SrcAtop) }, Color.White)
 
-@Composable fun Thumbnail(item: FileItem, modifier: Modifier = Modifier) {
-    var picture by remember(item.picture) { mutableStateOf(Thumbs.ready(item)) }
+@Composable fun Thumbnail(item: FileItem, modifier: Modifier = Modifier, isLarge: Boolean = false) {
+    var picture by remember(item.picture) { mutableStateOf(Thumbs.ready(item, isLarge)) }
     val light = remember(item.picture) { Animatable(if (picture == null) 0f else 1f) }
     val isThere by remember(item.picture) { derivedStateOf { light.value >= 1f } }
     if (Thumbs.has(item.kind)) LaunchedEffect(item.picture) {
-        if (picture == null) picture = Thumbs.load(item)
+        if (picture == null) picture = Thumbs.load(item, isLarge)
         if (picture != null) light.animateTo(1f, Motion.fade())
     }
     Box(modifier.clip(RoundedCornerShape(11.dp)).background(Color.White.copy(0.08f)), Alignment.Center) {
         val found = picture
-        if (!isThere) SilverIcon(Thumbs.symbol(item.kind), 24.dp, Modifier.graphicsLayer { alpha = 1f - light.value })
+        if (!isThere) SilverIcon(Thumbs.symbol(item.kind), if (isLarge) 38.dp else 24.dp, Modifier.graphicsLayer { alpha = 1f - light.value })
         if (found != null) {
             // Pages are shown whole, everything else fills the square.
             val whole = item.kind == FileKind.PDF || item.kind == FileKind.DOCUMENT || item.kind == FileKind.TABLE

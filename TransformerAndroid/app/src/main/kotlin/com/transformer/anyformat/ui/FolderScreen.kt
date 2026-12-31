@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CheckCircleOutline
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
@@ -122,6 +124,8 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
 /** What a place in the Files tab shows. */
 @Composable fun PlaceScreen(place: File) { if (place == Trash.shared.home) TrashScreen() else if (place.isDirectory) FolderScreen(place) else PreviewScreen(place) }
 
+private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, false), Triple("Grid", Icons.Rounded.GridView, true))
+
 @Composable fun FolderScreen(folder: File) {
     val sort = Prefs.text("sort") ?: "date"
     val isTop = folder == Paths.documents
@@ -148,7 +152,12 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
         delay(220)
         value = withContext(Dispatchers.IO) { Folders.below(folder, words) }
     }
-    val shown = remember(all, words, deep) { if (words.isEmpty()) all.orEmpty() else all.orEmpty().filter { it.name.contains(words, true) } + deep }
+    val pins = Library.pins
+    val isGrid = Prefs.bool("files-grid")
+    val shown = remember(all, words, deep, pins) {
+        val hits = if (words.isEmpty()) all.orEmpty() else all.orEmpty().filter { it.name.contains(words, true) }
+        (if (pins.isEmpty()) hits else hits.partition { Library.isPinned(it.file) }.let { it.first + it.second }) + deep
+    }
 
     var isPicking by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -169,6 +178,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
             override fun convert(item: FileItem) { Library.converting = listOf(item.file) }
             override fun extract(item: FileItem) = Library.extract(item.file)
             override fun delete(item: FileItem) { deleting = listOf(item.file) }
+            override fun pin(item: FileItem) { Feel.tick(); Library.togglePin(item.file) }
             override fun dragged(item: FileItem) = if (isPicking && item.file.path in picked) picked.map(::File) else listOf(item.file)
         }
     }
@@ -202,6 +212,8 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
                     MenuItem("Select", Icons.Rounded.CheckCircleOutline, enabled = shown.isNotEmpty()) { close(); isPicking = true }
                     MenuItem("New folder", Icons.Rounded.CreateNewFolder) { close(); Library.newFolder()?.let { renaming = it } }
                     MenuLine()
+                    for ((title, icon, grid) in looks) MenuItem(title, icon, chosen = isGrid == grid) { close(); Prefs.set("files-grid", grid) }
+                    MenuLine()
                     for ((name, title) in sorts) MenuItem(title, chosen = sort == name) { close(); Prefs.set("sort", name) }
                     MenuLine()
                     MenuItem("Update the downloader", Icons.Rounded.SystemUpdateAlt) { close(); DownloaderCare.update() }
@@ -221,15 +233,17 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
                     val pull = rememberPullToRefreshState()
                     PullToRefreshBox(isPulled, { isPulled = true }, Modifier.fillMaxSize(), pull, indicator = { PullToRefreshDefaults.Indicator(pull, isPulled, Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding()), containerColor = Color(0xFF26282C), color = Color.White) }) {
                         val bar by animateFloatAsState(if (isPicking) 76f else 0f, Motion.snappy(), label = "bar")
-                        LazyVerticalGrid(GridCells.Adaptive(if (big) 480.dp else 340.dp), Modifier.fillMaxSize(), grid, room.with(16.dp, top = 6.dp, bottom = bar.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyVerticalGrid(GridCells.Adaptive(if (isGrid) (if (big) 130.dp else 104.dp) else if (big) 480.dp else 340.dp), Modifier.fillMaxSize(), grid, room.with(16.dp, top = 6.dp, bottom = bar.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
                             item("search", whole, "search") {
                                 Field(search, { search = it }, "Search", Modifier.padding(bottom = 4.dp).focusRequester(searchFocus), Icons.Rounded.Search, KeyboardOptions(KeyboardCapitalization.None, false, imeAction = ImeAction.Search)) {
                                     if (search.isNotEmpty()) IconTap(Icons.Rounded.Close, "Clear", Modifier.height(24.dp), size = 20.dp, room = 34.dp, tint = Theme.second) { search = "" }
                                 }
                             }
-                            items(shown, { it.file.path }, contentType = { "file" }) { item ->
-                                FileRow(item, doer, slides, isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
+                            if (isGrid) items(shown, { it.file.path }, contentType = { "tile" }) { item ->
+                                FileTile(item, doer, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
+                            } else items(shown, { it.file.path }, contentType = { "file" }) { item ->
+                                FileRow(item, doer, slides, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
                             }
                             if (shown.isEmpty()) item("none", whole) { Text("Nothing matches “$words”", Modifier.fillMaxWidth().padding(top = 60.dp), style = Type.body, color = Theme.second, textAlign = TextAlign.Center) }
                             val showsDoors = isTop && words.isEmpty() && !isPicking
@@ -289,6 +303,7 @@ private fun addPhotos() = Pick.photos { Library.add(it) }
     if (item.kind != FileKind.FOLDER) MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(file) }
     MenuItem("Rename", Icons.Rounded.Edit) { close(); rename(file) }
     MenuItem("Move…", Icons.Rounded.FolderOpen) { close(); Library.moving = listOf(file) }
+    FileKeeping(file, close)
     MenuLine()
     MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); doer.delete(item) }
 }

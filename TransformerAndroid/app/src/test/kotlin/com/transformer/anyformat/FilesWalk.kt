@@ -49,7 +49,8 @@ abstract class FilesWalk : ScreenTest() {
         home.listFiles()?.forEach { it.deleteRecursively() }  // the trash, too
         Library.path = emptyList(); Library.tab = Library.Tab.files; Library.isSelecting = false
         Library.linking = null; Library.converting = null; Library.moving = null; Library.result = null; Library.failure = null; Library.note = null
-        Prefs.set("sort", "name")
+        Library.informing = null
+        Prefs.set("sort", "name"); Prefs.set("files-grid", null); Prefs.set("pinned-files", null)
         Covers.stub = { url -> picture(url.hashCode(), 400, 400) }
     }
     @After fun end() { Covers.stub = null; Downloader.stub = null; Prefs.set("sort", null) }

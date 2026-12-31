@@ -1,6 +1,8 @@
 package com.transformer.anyformat
 
+import com.transformer.anyformat.core.FileFacts
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.SongFormat
@@ -9,6 +11,7 @@ import com.transformer.anyformat.ui.Folders
 import com.transformer.anyformat.ui.Library
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,9 +92,12 @@ class FileToolsTest {
         val folder = File(Paths.documents, "Trash test")
         val file = write("sound", File(folder, "Paper Boats.m4a"))
         MusicStore.downloaded(tune, file, "m4a", SongFormat.m4a)
+        Library.togglePin(folder)
+        assertTrue(Library.isPinned(folder))
         Library.delete(listOf(folder))
         assertNull(MusicStore.file(tune))
         assertTrue(tune.id in MusicStore.removed)
+        assertFalse(Library.isPinned(folder))
         val item = Trash.shared.items().first { it.name == "Trash test" }
         write("in the way", folder)
         Library.restore(listOf(item))
@@ -99,5 +105,36 @@ class FileToolsTest {
         assertEquals("Trash test 2/Paper Boats.m4a", MusicStore.file(tune)?.path)
         assertFalse(tune.id in MusicStore.removed)
         for (name in listOf("Trash test", "Trash test 2")) File(Paths.documents, name).let { MusicStore.deleted(it); MusicStore.wantAgain(listOf(tune)); it.deleteRecursively() }
+    }
+
+    // MARK: Pins and facts
+
+    @Test fun pinsFollowTheirFiles() {
+        val folder = File(Paths.documents, "Pin test")
+        val file = write("a", File(folder, "a.txt"))
+        Library.togglePin(file)
+        Library.rename(folder, "Pin test, renamed")
+        val new = File(Paths.documents, "Pin test, renamed")
+        assertTrue(Library.isPinned(File(new, "a.txt")))
+        assertFalse(Library.isPinned(file))
+        Library.togglePin(File(new, "a.txt"))
+        assertFalse(Library.pins.any { it.startsWith("Pin test") })
+        assertFalse(Library.canPin(Paths.documents))
+        new.deleteRecursively()
+    }
+
+    @Test fun facts() = runBlocking {
+        val file = write("abc", File(work, "abc.txt"))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", FileFacts.sha256(file))
+        val facts = FileFacts.read(file).associate { it.name to it.value }
+        assertEquals("abc.txt", facts["Name"])
+        assertEquals("Text (TXT)", facts["Kind"])
+        assertTrue(facts.containsKey("Changed"))
+        assertEquals("4032 × 3024 (12 megapixels)", FileFacts.dimensions(4032, 3024))
+        assertEquals("2 files", FileFacts.read(write("d", File(work, "In/d.txt")).also { write("e", File(it.parentFile, "Deep/e.txt")) }.parentFile!!).first { it.name == "Contents" }.value)
+        val sound = File(work, "a.wav").apply { writeBytes(Samples.song(3, 330.0)) }
+        val heard = FileFacts.read(sound).associate { it.name to it.value }
+        assertEquals("Uncompressed (PCM)", heard["Sound"])
+        assertEquals("0:06.0", heard["Length"])
     }
 }
