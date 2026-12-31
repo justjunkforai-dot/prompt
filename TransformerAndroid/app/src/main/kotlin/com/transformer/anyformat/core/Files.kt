@@ -150,9 +150,11 @@ object Paths {
     fun fresh(home: File = caches): File = File(home, "work-" + UUID.randomUUID()).apply { mkdirs() }
     fun cleanTemporary() { caches.listFiles { f -> f.name.startsWith("work-") }?.forEach { it.deleteRecursively() } }
 
+    /** Where a file is, seen from [folder]: "" for the folder itself, nothing when it's somewhere else. */
+    fun inside(file: File, folder: File): String? = if (file.path == folder.path) "" else file.path.takeIf { it.startsWith(folder.path + "/") }?.drop(folder.path.length + 1)
     fun isOurs(file: File) = file.canonicalPath.startsWith(documents.canonicalPath + "/")
     /** The folder where something was started, or the first one when that's gone by now. */
-    fun remaining(folder: File): File = if (folder.isDirectory && folder.canWrite()) folder else documents.apply { mkdirs() }
+    fun remaining(folder: File): File = if (folder.isDirectory && folder.canWrite()) folder else (if (Vault.holds(folder)) Vault.home else documents).apply { mkdirs() }
 
     /** A name the phone's shared storage accepts: some characters are forbidden there, and a name has 255 bytes at most. */
     fun clean(name: String): String {

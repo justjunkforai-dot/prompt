@@ -40,7 +40,7 @@ class WorkService : Service() {
     private fun picture(): Notification {
         val jobs = Library.active
         val job = jobs.firstOrNull()
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(job?.title ?: "Working").setContentText(job?.detail?.ifEmpty { null } ?: if (Library.jobs.size > 1) "${Library.jobs.size - 1} more waiting" else null)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(if (job?.isPrivate == true) "Working on a private file" else job?.title ?: "Working").setContentText(job?.detail?.ifEmpty { null } ?: if (Library.jobs.size > 1) "${Library.jobs.size - 1} more waiting" else null)
             .setProgress(1000, ((job?.progress ?: 0.0) * 1000).toInt(), (job?.progress ?: 0.0) <= 0).setOngoing(true).setSilent(true).setOnlyAlertOnce(true).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(0, "Stop", PendingIntent.getService(this, 1, Intent(this, WorkService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build()

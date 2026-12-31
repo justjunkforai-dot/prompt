@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Vault
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -87,7 +88,7 @@ object Folders {
         return found
     }
 
-    fun title(folder: File): String = if (folder == Paths.documents) "Transformer" else Everywhere.places.firstOrNull { it.folder == folder }?.name ?: folder.name
+    fun title(folder: File): String = if (folder == Paths.documents) "Transformer" else if (folder == Vault.home) "Private" else Everywhere.places.firstOrNull { it.folder == folder }?.name ?: folder.name
 }
 
 /** The rest of the phone, for those who want this app to be a file manager: memory, cards and sticks. Android asks for that separately. */

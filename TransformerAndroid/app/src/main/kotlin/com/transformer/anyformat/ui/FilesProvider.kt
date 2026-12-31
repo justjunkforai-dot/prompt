@@ -109,7 +109,7 @@ class FilesProvider : DocumentsProvider() {
         val file = file(id)
         if (file == home || !file.deleteRecursively()) throw FileNotFoundException(id)
         revokeDocumentPermission(id)
-        told { MusicStore.deleted(file) }
+        told { MusicStore.deleted(file); Library.pinned(file, null) }
     }
     override fun renameDocument(id: String, name: String): String = put(id, Paths.clean(name), file(id).parentFile!!)
     override fun moveDocument(id: String, from: String?, to: String): String = put(id, file(id).name, file(to))
@@ -119,7 +119,7 @@ class FilesProvider : DocumentsProvider() {
         val target = Paths.unique(name, folder)
         Paths.move(file, target)
         revokeDocumentPermission(id)
-        told { MusicStore.moved(file, target) }
+        told { MusicStore.moved(file, target); Library.pinned(file, target) }
         return id(target)
     }
     /** The app itself may be open, and likes to know. */

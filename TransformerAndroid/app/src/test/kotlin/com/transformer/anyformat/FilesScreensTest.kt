@@ -1,150 +1,28 @@
 package com.transformer.anyformat
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import android.view.KeyEvent
-import android.view.View
-import android.view.WindowManager
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.Archive
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
-import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Samples
-import com.transformer.anyformat.ui.Covers
 import com.transformer.anyformat.ui.Everywhere
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MediaPreview
-import com.transformer.anyformat.ui.Root
 import com.transformer.anyformat.ui.TransformerTheme
 import androidx.compose.ui.unit.dp
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-/** Goes through the Files tab of the whole app the way fingers do, and takes pictures. */
-class FilesScreensTest : ScreenTest() {
-    private val home get() = Paths.documents
-    /** Goes to the front window, as the system does it. */
-    private fun back() = rule.runOnUiThread {
-        val front = windows().lastOrNull { it.isShown }
-        if (front == null) rule.activity.onBackPressedDispatcher.onBackPressed() else for (way in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) front.dispatchKeyEvent(KeyEvent(way, KeyEvent.KEYCODE_BACK))
-    }
-
-    @Before fun clean() {
-        home.listFiles()?.forEach { it.deleteRecursively() }
-        Library.path = emptyList(); Library.tab = Library.Tab.files; Library.isSelecting = false
-        Library.linking = null; Library.converting = null; Library.moving = null; Library.result = null; Library.failure = null; Library.note = null
-        Prefs.set("sort", "name")
-        Covers.stub = { url -> picture(url.hashCode(), 400, 400) }
-    }
-    @After fun end() { Covers.stub = null; Downloader.stub = null; Prefs.set("sort", null) }
-
-    // MARK: Files that don't exist anywhere else
-
-    /** A landscape in other colours for every number. */
-    private fun picture(seed: Int, width: Int = 1500, height: Int = 1000): ByteArray {
-        val hue = Math.floorMod(seed * 47, 360).toFloat()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        Canvas(bitmap).apply {
-            paint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.35f)), Color.HSVToColor(floatArrayOf((hue + 50) % 360, 0.55f, 0.95f)), Shader.TileMode.CLAMP)
-            drawPaint(paint); paint.shader = null
-            paint.color = 0xFFFFE6BF.toInt(); drawCircle(width * 0.7f, height * 0.5f, height * 0.11f, paint)
-            for (n in 0..2) { paint.color = Color.HSVToColor(floatArrayOf(hue, 0.5f, 0.3f - n * 0.08f)); val y = height * (0.62f + n * 0.12f)
-                val path = android.graphics.Path().apply { moveTo(0f, height.toFloat()); lineTo(0f, y); for (x in 0..20) lineTo(width * x / 20f, y + height * 0.05f * kotlin.math.sin(x * 0.9 + n * 2).toFloat()); lineTo(width.toFloat(), height.toFloat()) }
-                drawPath(path, paint) }
-        }
-        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
-    }
-    private fun put(name: String, data: ByteArray) = File(home, name).apply { parentFile!!.mkdirs(); writeBytes(data) }
-    private fun fixture(name: String, called: String) = put(called, File(System.getProperty("fixtures"), name).readBytes())
-    private fun zip(vararg entries: Pair<String, ByteArray>) = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { zip -> for ((name, data) in entries) { zip.putNextEntry(ZipEntry(name)); zip.write(data); zip.closeEntry() } } }.toByteArray()
-    private fun fill() {
-        put("Projects/Ideas.md", "# Ideas\n\n- One\n- Two\n".encodeToByteArray())
-        put("Projects/Old/Plan.txt", "The plan".encodeToByteArray())
-        put("Beach.jpg", picture(1)); put("Forest.jpg", picture(4, 1000, 1500)); put("Lake at night.jpg", picture(5))
-        fixture("sample.docx", "Report.docx"); fixture("sample.pdf", "Contract.pdf"); fixture("sample.xlsx", "Budget.xlsx"); fixture("sample.swift", "Code.swift")
-        put("Notes.txt", ("Shopping\n\nMilk, bread, lemons\n" + (1..60).joinToString("\n") { "Line $it of a longer text that goes on for a while, so that it has to wrap at the end of the screen." }).encodeToByteArray())
-        put("Holiday.zip", zip(*(1..6).map { "Holiday/Day $it/IMG_${1000 + it * 7}.jpg" to picture(it, 600, 400) }.toTypedArray(), "Holiday/itinerary.txt" to "Day 1: the sea".encodeToByteArray()))
-        put("Harbour.wav", Samples.song(8, 330.0))
-        File(System.getProperty("fixtures"), "../../../TransformerAndroid/app/src/main/res/font/inter.ttf").copyTo(File(home, "Inter.ttf"))
-        put("Unknown.xyz", ByteArray(3000) { (it * 7).toByte() })
-    }
-
-    // MARK: Fingers and eyes
-
-    private fun show() {
-        rule.mainClock.autoAdvance = false
-        rule.setContent { Root() }
-        settle()
-    }
-    private fun settle(times: Int = 40) = repeat(times) { rule.mainClock.advanceTimeBy(48); idle(16); Thread.sleep(6) }
-    /** What lies over the app. */
-    @Suppress("UNCHECKED_CAST") private fun windows(): List<View> = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null).let { (it.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(it) as List<View>).drop(1) }
-    /** Everything that's on the screen: menus, sheets and questions are windows of their own over the app. */
-    private fun shoot(name: String) {
-        val whole = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
-        rule.runOnUiThread {
-            for (view in windows()) if (view.isShown) {
-                val at = IntArray(2).also(view::getLocationOnScreen)
-                val canvas = Canvas(whole)
-                val about = view.layoutParams as? WindowManager.LayoutParams
-                if (about != null && about.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) canvas.drawColor(Color.argb((about.dimAmount * 255).toInt(), 0, 0, 0))
-                val x = if (view.width < whole.width && about?.gravity == android.view.Gravity.CENTER) (whole.width - view.width) / 2f else at[0].toFloat()
-                val y = if (view.height < whole.height && about?.gravity == android.view.Gravity.CENTER) (whole.height - view.height) / 2f else at[1].toFloat()
-                canvas.translate(x, y)
-                view.draw(canvas)
-            }
-        }
-        File(System.getProperty("shots"), "files/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-    private fun has(name: String) = rule.onAllNodes(hasContentDescription(name) or hasText(name) or hasTestTag(name)).fetchSemanticsNodes().isNotEmpty()
-    private fun find(name: String, seconds: Int = 40): SemanticsNodeInteraction {
-        val end = System.currentTimeMillis() + seconds * 1000
-        while (!has(name)) { if (System.currentTimeMillis() > end) { shoot("missing-$name"); throw AssertionError("“$name” doesn't come") }; settle(3) }
-        val all = rule.onAllNodes(hasContentDescription(name) or hasText(name) or hasTestTag(name))
-        return all[all.fetchSemanticsNodes().size - 1]
-    }
-    private fun tap(name: String) { find(name).performClick(); settle() }
-    private fun hold(name: String) { find(name).performTouchInput { down(center); advanceEventTime(700); up() }; settle() }
-    /** Scrolls until something is well on the screen. */
-    private fun reach(name: String, up: Boolean = false) {
-        repeat(14) {
-            val high = rule.onAllNodes(isRoot())[0].fetchSemanticsNode().size.height
-            val at = rule.onAllNodes(hasContentDescription(name) or hasText(name)).fetchSemanticsNodes().lastOrNull()?.boundsInRoot?.center?.y
-            if (at != null && at > high * 0.085f && at < high * 0.74f) return
-            rule.onAllNodes(isRoot())[0].performTouchInput { down(Offset(width / 2f, height * (if (up) 0.3f else 0.65f))); repeat(8) { moveBy(Offset(0f, height * (if (up) 0.04f else -0.04f))) }; advanceEventTime(400); up() }
-            settle(12)
-        }
-        throw AssertionError("“$name” isn't anywhere in the list")
-    }
-    private fun wait(what: String, until: () -> Boolean) { val end = System.currentTimeMillis() + 60_000; while (!until()) { if (System.currentTimeMillis() > end) { shoot("missing"); throw AssertionError("waited too long: $what") }; settle(3) } }
-
+class FilesScreensTest : FilesWalk() {
     @Test fun anEmptyFolder() {
         show()
         for (name in listOf("Choose files", "Choose photos", "empty-link", "Add files", "More")) find(name)
@@ -183,7 +61,7 @@ class FilesScreensTest : ScreenTest() {
         fill()
         show()
         find("Holiday.zip").performTouchInput { down(center); repeat(12) { moveBy(Offset(-30f, 0f)) }; advanceEventTime(300); up() }
-        settle(); shoot("swipe"); tap("Delete"); find("This can't be undone."); shoot("delete"); tap("Cancel")
+        settle(); shoot("swipe"); tap("Delete"); find("It stays in Recently deleted for 30 days."); shoot("delete"); tap("Cancel")
         assertTrue(File(home, "Holiday.zip").exists())
         find("Holiday.zip").performTouchInput { down(centerLeft + Offset(20f, 0f)); repeat(14) { moveBy(Offset(60f, 0f)) }; advanceEventTime(300); up() }
         wait("it's unpacked") { home.walk().any { it.name == "itinerary.txt" } }

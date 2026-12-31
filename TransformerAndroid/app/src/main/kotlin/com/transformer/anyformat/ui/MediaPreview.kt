@@ -150,7 +150,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Plays one file. Everything the screens need to know about it can be watched here. */
-@OptIn(UnstableApi::class) @Stable class Reel(context: Context, val file: File, subtitles: List<File>) : Player.Listener {
+@OptIn(UnstableApi::class) @Stable class Reel(context: Context, val file: File, subtitles: List<File>, begins: Boolean = true) : Player.Listener {
     val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
@@ -180,7 +180,7 @@ import kotlinx.coroutines.withContext
         }
         player.setMediaItem(MediaItem.Builder().setUri(Uri.fromFile(file)).setSubtitleConfigurations(texts).build())
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = begins
     }
     override fun onIsPlayingChanged(isPlaying: Boolean) { this.isPlaying = isPlaying; look() }
     override fun onPlaybackStateChanged(state: Int) { isWaiting = state == Player.STATE_BUFFERING; hasEnded = state == Player.STATE_ENDED; long = player.duration.coerceAtLeast(0); look() }

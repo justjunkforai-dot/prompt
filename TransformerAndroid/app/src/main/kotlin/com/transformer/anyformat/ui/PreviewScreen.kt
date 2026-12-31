@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Writers
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.core.WrongPassword
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Player
@@ -185,7 +187,14 @@ sealed interface FileLook {
     // It may be drawing at this moment, which nobody should wait for.
     DisposableEffect(shown) { val now = shown; onDispose { if (now is FileLook.Sheets) App.scope.launch(Dispatchers.IO) { now.paper.close() } } }
     DisposableEffect(isBare || isFull) { val hides = isBare || isFull; if (hides) Library.isSelecting = true; onDispose { if (hides) Library.isSelecting = false } }
-    LaunchedEffect(Library.version) { if (peek == null && shown !is FileLook.Photos && !withContext(Dispatchers.IO) { current.exists() }) leave() }
+    var stamp by remember(path) { mutableLongStateOf(0) }
+    LaunchedEffect(Library.version) {
+        val now = withContext(Dispatchers.IO) { current.lastModified() }
+        if (peek == null && shown !is FileLook.Photos && now == 0L) leave()
+        // Saved over by one of the tools.
+        if (stamp != 0L && now != 0L && now != stamp) tries++
+        stamp = now
+    }
 
     val screen = LocalConfiguration.current
     val room = screen.screenWidthDp / screen.fontScale
@@ -196,10 +205,11 @@ sealed interface FileLook {
             for ((name, title) in listOf("auto" to "Best view", "text" to "Plain text", "hex" to "Bytes", "archive" to "Archive contents")) MenuItem(title, chosen = choice == name) { close(); choice = name }
             MenuLine()
             if (shown is FileLook.Text) MenuItem("Wrap long lines", Icons.AutoMirrored.Rounded.WrapText, chosen = wraps) { close(); wraps = !wraps }
-            if (kind == FileKind.AUDIO && peek == null) MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(current))) }
+            if (kind == FileKind.AUDIO && peek == null && !Vault.holds(current)) MenuItem("Play in the background", Icons.Rounded.PlayArrow) { close(); Player.play(listOf(Tune.file(current))) }
+            if (peek == null) FileTools(current, kind, close)
             MenuItem("Share", Icons.Rounded.Share) { close(); Share.files(listOf(current)) }
             MenuItem("Open with another app", Icons.AutoMirrored.Rounded.OpenInNew) { close(); Share.open(current) }
-            if (peek == null) { MenuLine(); MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true } }
+            if (peek == null) { MenuLine(); FileKeeping(current, close); MenuLine(); MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true } }
         }
         if (peek == null) GlassPill("Convert", Icons.Rounded.Autorenew, room < if (searches) 460 else 360) { Library.converting = listOf(current) }
         else peek.save?.let { GlassPill("Save", Icons.Rounded.Download, room < 460, it) }
@@ -214,7 +224,7 @@ sealed interface FileLook {
             FileLook.Loading, is FileLook.Contents -> Busy("Opening…")
             is FileLook.Photos -> PicturePager(now.files, current, peek != null, { isBare = !isBare }, leave) { path = it.path }
             is FileLook.Sheets -> SheetsView(now.paper, current.name, if (now.paper.isWhite) inner else PaddingValues(0.dp), if (now.paper.isWhite) null else { -> isBare = !isBare })
-            is FileLook.Playing -> MediaPreview(current, now.isVideo, scratch, isFull, { isFull = it }, { isBare = it }, inner, if (peek == null) { -> Player.play(listOf(Tune.file(current))) } else null, {
+            is FileLook.Playing -> MediaPreview(current, now.isVideo, scratch, isFull, { isFull = it }, { isBare = it }, inner, if (peek == null && !Vault.holds(current)) { -> Player.play(listOf(Tune.file(current))) } else null, {
                 val copy = File(scratch, "preview." + if (now.isVideo) "mp4" else "m4a")
                 // Leaving the screen stops the work, so it can't hold up the next conversion.
                 try { Paths.cleaningUp { Media.convert(current, copy, copy.extension, Quality.small) }; copy.takeIf { it.length() > 0 } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -229,7 +239,7 @@ sealed interface FileLook {
             is FileLook.Failed -> Notice(Icons.Rounded.WarningAmber, now.text, Modifier.padding(inner)) { GlassButton("Show bytes") { choice = "hex" } }
         }
     }
-    if (isDeleting) Alert("Delete “${current.name}”?", "This can't be undone.", { isDeleting = false }, buttons = listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(listOf(current)) }, AlertButton("Cancel")))
+    if (isDeleting) Alert("Delete “${current.name}”?", Library.fate(listOf(current)), { isDeleting = false }, buttons = listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(listOf(current)) }, AlertButton("Cancel")))
 }
 
 @Composable private fun PicturePager(first: List<File>, start: File, isAlone: Boolean, tapped: () -> Unit, leave: () -> Unit, changed: (File) -> Unit) {

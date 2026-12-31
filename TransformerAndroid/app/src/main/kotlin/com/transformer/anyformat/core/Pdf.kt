@@ -16,7 +16,7 @@ import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
 
 /** An open PDF: its pages as pictures and as text. */
-class Pdf private constructor(private val doc: PDDocument, private val file: File, private val copy: File?) : AutoCloseable {
+class Pdf private constructor(internal val doc: PDDocument, private val file: File, private val copy: File?) : AutoCloseable {
     val pageCount: Int = doc.numberOfPages
     /** The phone's own renderer is faster and better, but doesn't open everything. */
     private val opened = lazy { try { PdfRenderer(ParcelFileDescriptor.open(copy ?: file, ParcelFileDescriptor.MODE_READ_ONLY)).let { if (it.pageCount == pageCount) it else { it.close(); null } } } catch (_: Exception) { null } catch (_: LinkageError) { null } }

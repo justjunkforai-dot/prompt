@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.music.Player
 import java.io.File
 
@@ -87,13 +88,16 @@ val LocalBars = compositionLocalOf { 0.dp }
     val way = Doors.way
     LaunchedEffect(way) { way?.let(Doors::enter) }
     Box(Modifier.fillMaxSize().background(Theme.ink).semantics { testTagsAsResourceId = true }) {
-        Tabs(Modifier.fillMaxSize().then(if (Player.isOpen) Modifier.clearAndSetSemantics {} else Modifier))
+        Tabs(Modifier.fillMaxSize().then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
         PlayerCard()
         SkyLayer()
+        ToolLayer()
     }
+    PrivateWindow()
     PlayerSheets()
     Library.converting?.let { Sheet({ Library.converting = null }) { ConvertSheet(it) { Library.converting = null } } }
     Library.moving?.let { Sheet({ Library.moving = null }) { MoveSheet(it) { Library.moving = null } } }
+    Library.informing?.let { Sheet({ Library.informing = null }, "Info") { InfoSheet(it) } }
     Library.linking?.let { Sheet({ Library.linking = null }) { LinkSheet(it) { Library.linking = null } } }
     Library.filing?.let { Sheet({ Library.filing = null }, "Add to playlist") { FilingSheet(it) { Library.filing = null } } }
     Library.failure?.let { Alert("Something went wrong", it, { Library.failure = null }) }
@@ -132,7 +136,7 @@ val LocalBars = compositionLocalOf { 0.dp }
             CompositionLocalProvider(LocalBars provides with(density) { bars.toDp() }) {
                 holder.SaveableStateProvider(Library.tab) {
                     if (Library.tab == Library.Tab.music) Stack(Library.music, pop = { Library.music = Library.music.dropLast(1) }, root = { MusicFrontScreen() }) { MusicRouteScreen(it) }
-                    else Stack(Library.path, pop = { Library.path = Library.path.dropLast(1) }, root = { FolderScreen(Paths.documents) }) { if (it.isDirectory) FolderScreen(it) else PreviewScreen(it) }
+                    else Stack(Library.path, pop = { Library.path = Library.path.dropLast(1) }, root = { FolderScreen(Paths.documents) }) { PlaceScreen(it) }
                 }
             }
         }
@@ -169,7 +173,7 @@ val LocalBars = compositionLocalOf { 0.dp }
     val active = Library.active
     for (job in active) Row(Modifier.fillMaxWidth().glass(24.dp, smoked = true).padding(horizontal = 16.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-            Text(job.title, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(if (job.isPrivate && !Vault.isOpen) "Working on a private file" else job.title, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val part by animateFloatAsState(job.progress.toFloat(), label = "progress")
             if (job.progress > 0) LinearProgressIndicator({ part }, Modifier.fillMaxWidth().height(4.dp), Color.White, Color.White.copy(0.18f), gapSize = 0.dp, drawStopIndicator = {}) else LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), Color.White, Color.White.copy(0.18f), gapSize = 0.dp)
             if (job.detail.isNotEmpty()) Text(job.detail, style = Type.caption, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -12,11 +12,23 @@ import com.transformer.anyformat.core.AppError
 import com.transformer.anyformat.core.Archive
 import com.transformer.anyformat.core.ConvertOptions
 import com.transformer.anyformat.core.Converter
+import com.transformer.anyformat.core.Cut
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.FileKind
+import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.NeedsPassword
+import com.transformer.anyformat.core.PageSource
+import com.transformer.anyformat.core.PageStack
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.PictureEdit
+import com.transformer.anyformat.core.Quality
+import com.transformer.anyformat.core.Trash
+import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.core.WrongPassword
+import com.transformer.anyformat.core.json
+import com.transformer.anyformat.core.cut
+import com.transformer.anyformat.core.still
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.MusicStore
@@ -31,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as Running
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,8 +70,10 @@ object Library {
         val detail: String = "",
         /** For several songs in one job: which one, and how many. */
         val part: Int = 0, val parts: Int = 1,
+        /** Its name is nobody's business once Private is closed. */
+        val isPrivate: Boolean = false,
     )
-    class PasswordRequest(val name: String, val wasWrong: Boolean, val retry: (String) -> Unit)
+    class PasswordRequest(val name: String, val wasWrong: Boolean, val isPrivate: Boolean, val retry: (String) -> Unit)
 
     /** The app begins with music. */
     var tab by mutableStateOf(Tab.music)
@@ -84,15 +99,27 @@ object Library {
     /** The link screen, with what to look up straight away (empty: ask). */
     var linking by mutableStateOf<String?>(null)
     var converting by mutableStateOf<List<File>?>(null)
+    /** The file whose details are on screen. */
+    var informing by mutableStateOf<File?>(null)
     /** Bumped whenever files change, so open folders reload. */
     var version by mutableIntStateOf(0); private set
     fun changed() { version++ }
+
+    /** A screen of its own for something bigger. */
+    var tool by mutableStateOf<Tool?>(null)
+
+    /** What stays at the top, as places seen from the first folder. */
+    var pins: Set<String>
+        get() = Prefs.texts("pinned-files").toSet()
+        private set(value) { Prefs.set("pinned-files", value.sorted()) }
 
     private val running = HashMap<String, Running>()
 
     /** Where new files go: the folder on screen. */
     val currentFolder: File get() {
         val last = path.lastOrNull() ?: return Paths.documents
+        // Nothing new belongs into what was deleted.
+        if (last.startsWith(Trash.shared.home)) return Paths.documents
         return if (last.isDirectory) last else last.parentFile ?: Paths.documents
     }
 
@@ -104,8 +131,8 @@ object Library {
 
     // MARK: Queue
 
-    fun enqueue(title: String, name: String = "", lane: Lane = Lane.files, id: String = UUID.randomUUID().toString(), retry: ((String) -> Unit)? = null, work: suspend ((Double) -> Unit) -> Made) {
-        jobs = jobs + Job(id, lane, title, name, retry, work)
+    fun enqueue(title: String, name: String = "", lane: Lane = Lane.files, id: String = UUID.randomUUID().toString(), retry: ((String) -> Unit)? = null, isPrivate: Boolean = lane == Lane.files && Vault.holds(currentFolder), work: suspend ((Double) -> Unit) -> Made) {
+        jobs = jobs + Job(id, lane, title, name, retry, work, isPrivate = isPrivate)
         startWaiting()
     }
 
@@ -132,11 +159,12 @@ object Library {
                 if (made.note == null) Feel.success() else Feel.failure()
                 made.note?.let { text -> note = note?.let { "$it\n\n$text" } ?: text }
                 tell(made.files)
-                if (made.opens && made.files.isNotEmpty()) open(made.files[0]) else result = made.files.firstOrNull()
+                val isHidden = job.isPrivate && !Vault.isOpen
+                if (made.opens && !isHidden && made.files.isNotEmpty()) open(made.files[0]) else result = if (isHidden) null else made.files.firstOrNull()
             } catch (_: CancellationException) {
             } catch (_: NeedsPassword) { askPassword(job, false)
             } catch (_: WrongPassword) { askPassword(job, true)
-            } catch (e: Throwable) { Feel.failure(); fail(e.told, job.name) }
+            } catch (e: Throwable) { Feel.failure(); if (job.isPrivate && !Vault.isOpen) fail("Something with a private file didn't work.") else fail(e.told, job.name) }
             jobs = jobs.filter { it.id != job.id }
             running.remove(job.id)
             version++
@@ -146,8 +174,9 @@ object Library {
 
     /** Other apps, like the gallery and music players, hear about new files. */
     fun tell(files: List<File>) {
-        if (!App.hasPhone || files.isEmpty()) return
-        val all = files.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).take(500).toList() else listOf(it) }
+        val open = files.filterNot(Vault::holds)
+        if (!App.hasPhone || open.isEmpty()) return
+        val all = open.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).take(500).toList() else listOf(it) }
         MediaScannerConnection.scanFile(App.context, all.map { it.path }.toTypedArray(), null, null)
     }
 
@@ -164,8 +193,9 @@ object Library {
     }
 
     private fun askPassword(job: Job, wasWrong: Boolean) {
+        if (job.isPrivate && !Vault.isOpen) return fail("A private file is locked with a password. Open Private and try again.")
         val retry = job.retry ?: return fail(NeedsPassword().told, job.name)
-        val request = PasswordRequest(job.name, wasWrong, retry)
+        val request = PasswordRequest(job.name, wasWrong, job.isPrivate, retry)
         if (passwordRequest == null) passwordRequest = request else waitingForPassword += request
     }
     fun passwordAnswered() { passwordRequest = waitingForPassword.removeFirstOrNull() }
@@ -187,6 +217,8 @@ object Library {
             }, opens = thenOpen && uris.size == 1)
         }
     }
+    /** Somebody else has put it there already. */
+    fun arrived(file: File) { tell(listOf(file)); version++ }
     /** What a file from another app is called. */
     fun nameOf(uri: Uri): String {
         if (uri.scheme == "content") runCatching {
@@ -204,7 +236,7 @@ object Library {
 
     /** Fetches picked things from a link. An [extent] means a whole part of a profile, which gets its own folder. */
     fun download(found: Downloader.Found, ids: List<String>, name: String, extent: Downloader.Extent? = null) {
-        val here = currentFolder
+        val here = currentFolder.takeUnless(Vault::holds) ?: Paths.documents
         enqueue("Downloading $name", lane = Lane.links) {
             val clean = Paths.clean(folderName(name, "Download"))
             if (extent != null) {
@@ -284,12 +316,36 @@ object Library {
     }
 
     fun move(files: List<File>, folder: File) {
-        for (file in files) if (file.parentFile != folder) {
+        val (far, near) = files.filter { it.parentFile != folder }.partition { Vault.holds(it) != Vault.holds(folder) }
+        if (far.isNotEmpty()) cross(far, folder)
+        for (file in near) {
             val target = Paths.unique(file.name, folder)
-            try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
+            try { Paths.move(file, target); MusicStore.moved(file, target); pinned(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
         }
         result = null
         version++
+    }
+
+    /** Into Private or out of it. That's another storage, so they're copied, and only then the old ones go. */
+    private fun cross(files: List<File>, folder: File) {
+        val hides = Vault.holds(folder)
+        enqueue(if (files.size == 1) "Moving ${files[0].name}" else "Moving ${files.size} items", if (files.size == 1) files[0].name else "", isPrivate = true) { progress ->
+            for ((n, file) in files.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                folder.mkdirs()
+                val target = Paths.unique(file.name, folder)
+                try { Paths.copy(file, target) } catch (e: Throwable) { target.deleteRecursively(); throw e }
+                for (old in file.walk()) File(target, old.toRelativeString(file)).setLastModified(old.lastModified())
+                if (!file.deleteRecursively()) throw AppError("The original of “${file.name}” couldn't be deleted. It's in both places now.")
+                withContext(Dispatchers.Main) {
+                    if (hides) { MusicStore.forget(file); MusicStore.deleted(file) }
+                    pinned(file, null)
+                    tell(listOf(if (hides) file else target))
+                }
+                progress((n + 1.0) / files.size)
+            }
+            Made(emptyList())
+        }
     }
 
     fun convert(files: List<File>, format: String, group: String, options: ConvertOptions) {
@@ -343,17 +399,149 @@ object Library {
         }
     }
 
+    /** Into the trash, for 30 days. What's on a memory card or a stick goes at once. */
     fun delete(files: List<File>) {
-        for (file in files) if (file.deleteRecursively()) { MusicStore.deleted(file); tell(listOf(file)) } else fail("This couldn't be deleted.", file.name)
+        for (file in files) try {
+            if (Trash.shared.takes(file)) Trash.shared.put(file, MusicStore.downloads(file).takeIf { it.isNotEmpty() }?.let { json.encodeToString(it).encodeToByteArray() })
+            else if (!file.deleteRecursively()) throw AppError("This couldn't be deleted.")
+            MusicStore.deleted(file)
+            pinned(file, null)
+            tell(listOf(file))
+        } catch (e: Exception) { fail(e.told, file.name) }
         if (result in files) result = null
         version++
+    }
+    /** What deleting these means, for the question before it. */
+    fun fate(files: List<File>) = if (files.all(Trash.shared::takes)) "It stays in Recently deleted for 30 days." else "This can't be undone."
+
+    fun restore(items: List<Trash.Item>) {
+        for (item in items) try {
+            val file = Trash.shared.restore(item)
+            Trash.songs(item)?.let { songs -> runCatching { json.decodeFromString<Map<String, MusicStore.Download>>(songs.decodeToString()) }.getOrNull() }?.let { MusicStore.restored(it, item.path, file) }
+            tell(listOf(file))
+        } catch (e: Exception) { fail(e.told, item.name) }
+        version++
+    }
+
+    /** For good. */
+    fun empty(items: List<Trash.Item>) { App.scope.launch { withContext(Dispatchers.IO) { Trash.shared.remove(items) }; version++ } }
+
+    fun duplicate(files: List<File>) {
+        enqueue(if (files.size == 1) "Duplicating ${files[0].name}" else "Duplicating ${files.size} items") {
+            Made(files.map { file ->
+                currentCoroutineContext().ensureActive()
+                val target = Paths.unique(file.name, file.parentFile ?: Paths.documents)
+                try { Paths.copy(file, target) } catch (e: Exception) { target.deleteRecursively(); throw e }
+                target
+            })
+        }
+    }
+
+    // MARK: Cutting
+
+    fun cut(file: File, part: Cut, exact: Boolean, sound: Boolean) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Cutting ${file.name}", file.name) { progress -> Made(keep(listOf(Media.cut(file, part, exact, sound, Paths.temporary(), progress)), file.name, folder)) }
+    }
+    fun ringtone(file: File, part: Cut) {
+        val folder = file.parentFile ?: Paths.documents
+        val name = Paths.stem(file.name)
+        enqueue("Making a ringtone", file.name) { progress ->
+            val made = File(Paths.temporary(), "$name ringtone.m4a")
+            Media.convert(file, made, "m4a", Quality.best, part.atMost(30.0), true, progress)
+            if (!Vault.holds(file)) Ringtones.add(made, name)
+            Made(keep(listOf(made), name, folder))
+        }
+    }
+    fun still(file: File, time: Double) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Saving a picture", file.name) {
+            val made = File(Paths.temporary(), Paths.stem(file.name) + ".jpg")
+            Media.still(file, time, made)
+            Made(keep(listOf(made), file.name, folder))
+        }
+    }
+
+    // MARK: Pictures
+
+    fun edit(file: File, edit: PictureEdit, over: Boolean) {
+        val folder = file.parentFile ?: Paths.documents
+        enqueue("Saving ${file.name}", file.name) {
+            val made = edit.save(file, Paths.temporary())
+            Made(if (over) listOf(replace(file, made)) else keep(listOf(made), file.name, folder))
+        }
+    }
+
+    fun savePages(file: File, source: PageSource, pages: List<PageStack.Page>, password: String?, over: Boolean, name: String) {
+        if (pages.isEmpty()) return
+        val folder = file.parentFile ?: Paths.documents
+        source.keep()
+        enqueue("Saving $name", name) {
+            try {
+                val made = File(Paths.temporary(), name)
+                source.write(pages, made, password)
+                Made(if (over) listOf(replace(file, made)) else keep(listOf(made), name, folder))
+            } finally { withContext(NonCancellable) { source.leave() } }
+        }
+    }
+
+    /** Whether the old one is still there after something was saved over it. */
+    fun staysAfter(file: File) = !Vault.holds(file) && Trash.shared.takes(file)
+    /** Puts [made] in the place of a file. Not on the main thread. */
+    fun replace(file: File, made: File): File {
+        val folder = file.parentFile ?: Paths.documents
+        if (staysAfter(file)) {
+            val old = Trash.shared.put(file)
+            val target = Paths.unique(made.name, folder)
+            try { Paths.move(made, target) } catch (e: Exception) { target.delete(); runCatching { Trash.shared.restore(old) }; throw e }
+            App.scope.launch { pinned(file, target); tell(listOf(target)) }
+            return target
+        }
+        // First the new one, so that there's never none.
+        val target = Paths.unique(made.name, folder)
+        try { Paths.move(made, target) } catch (e: Exception) { target.delete(); throw e }
+        if (!file.delete()) { target.delete(); throw AppError("“${file.name}” couldn't be replaced.") }
+        val own = File(folder, made.name)
+        return if (target != own && !own.exists() && target.renameTo(own)) own else target
+    }
+
+    // MARK: Private
+
+    /** The app is left, which closes it: nothing from it stays on screen. */
+    fun leavePrivate() {
+        if (!Vault.isOpen) return
+        Vault.close()
+        if (!Vault.isExpectingFiles) path.indexOfFirst(Vault::holds).let { if (it >= 0) { path = path.take(it); isSelecting = false } }
+        if (converting?.any(Vault::holds) == true) converting = null
+        if (moving?.any(Vault::holds) == true) moving = null
+        if (informing?.let(Vault::holds) == true) informing = null
+        // Whoever is choosing pages for a private PDF comes back to it, behind the same door.
+        if (tool?.file?.let(Vault::holds) == true && !(Vault.isExpectingFiles && tool is Tool.Sorting)) tool = null
+        if (result?.let(Vault::holds) == true) result = null
+        // The questions for passwords have names of files in them.
+        waitingForPassword.removeAll { it.isPrivate }
+        if (passwordRequest?.isPrivate == true) passwordAnswered()
+    }
+
+    // MARK: At the top
+
+    fun canPin(file: File) = !Paths.inside(file, Paths.documents).isNullOrEmpty()
+    fun isPinned(file: File) = Paths.inside(file, Paths.documents) in pins
+    fun togglePin(file: File) { val place = Paths.inside(file, Paths.documents); if (!place.isNullOrEmpty()) pins = if (place in pins) pins - place else pins + place }
+    /** A file or a folder is somewhere else now, or gone. */
+    fun pinned(old: File, new: File?) {
+        val from = Paths.inside(old, Paths.documents)
+        val now = pins
+        if (from.isNullOrEmpty() || now.none { it == from || it.startsWith("$from/") }) return
+        val to = new?.let { Paths.inside(it, Paths.documents) }
+        pins = now.mapNotNullTo(HashSet()) { pin -> if (pin == from || pin.startsWith("$from/")) to?.plus(pin.drop(from.length)) else pin }
     }
 
     fun rename(file: File, name: String) {
         val clean = name.trim().replace('/', '-')
         if (clean.isEmpty() || clean == file.name || clean.startsWith(".")) return
         val target = Paths.unique(clean, file.parentFile ?: return)
-        try { Paths.move(file, target); MusicStore.moved(file, target); tell(listOf(file, target)) } catch (e: Exception) { fail(e.told, file.name) }
+        try { Paths.move(file, target); MusicStore.moved(file, target); pinned(file, target); tell(listOf(file, target)) } catch (e: Exception) { fail(e.told, file.name) }
         version++
     }
 
