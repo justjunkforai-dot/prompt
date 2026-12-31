@@ -301,10 +301,18 @@ object Paper {
                 if (shape.fill != null && !shape.form.startsWith("line")) { paint.color = shape.fill; canvas.drawPath(path, paint) }
                 if (shape.edge != null) { paint.style = Paint.Style.STROKE; paint.color = shape.edge; paint.strokeWidth = maxOf(0.5, shape.edgeWidth).toFloat(); canvas.drawPath(path, paint) }
             }
-            if (shape.lines.any { it.runs.isNotEmpty() }) lines(shape.lines, shape.inset, box.w, box.h, shape.anchor)
+            if (shape.lines.any { it.runs.isNotEmpty() }) {
+                // Round and pointed shapes have less room for words.
+                val area = areas[shape.form].takeIf { shape.path == null }
+                if (area == null) lines(shape.lines, shape.inset, box.w, box.h, shape.anchor)
+                else { canvas.translate((area[0] * box.w).toFloat(), (area[1] * box.h).toFloat()); lines(shape.lines, shape.inset, box.w * (1 - area[0] - area[2]), box.h * (1 - area[1] - area[3]), shape.anchor) }
+            }
             shape.table?.let { table(it, box) }
             canvas.restore()
         }
+
+        private val areas = mapOf("ellipse" to listOf(0.146, 0.146, 0.146, 0.146), "triangle" to listOf(0.25, 0.5, 0.25, 0.0), "rtTriangle" to listOf(0.08, 0.58, 0.42, 0.08), "diamond" to listOf(0.25, 0.25, 0.25, 0.25), "parallelogram" to listOf(0.2, 0.05, 0.2, 0.05),
+            "hexagon" to listOf(0.1, 0.1, 0.1, 0.1), "homePlate" to listOf(0.0, 0.0, 0.1, 0.0), "chevron" to listOf(0.2, 0.0, 0.2, 0.0), "rightArrow" to listOf(0.0, 0.25, 0.17, 0.25), "leftArrow" to listOf(0.17, 0.25, 0.0, 0.25), "downArrow" to listOf(0.25, 0.0, 0.25, 0.17), "upArrow" to listOf(0.25, 0.17, 0.25, 0.0))
 
         private fun path(shape: SlideShow.Shape, w: Float, h: Float) = Path().apply {
             fun points(vararg p: Float) { moveTo(p[0] * w, p[1] * h); for (i in 2 until p.size step 2) lineTo(p[i] * w, p[i + 1] * h); close() }
@@ -331,13 +339,13 @@ object Paper {
             }
         }
 
-        private class Set(val layout: StaticLayout, val mark: StaticLayout?, val x: Double)
-        private fun set(lines: List<SlideShow.Line>, width: Double, by: Double) = lines.map { line ->
+        private class Set(val layout: StaticLayout, val mark: StaticLayout?, val x: Double, val before: Double)
+        private fun set(lines: List<SlideShow.Line>, width: Double, by: Double) = lines.mapIndexed { i, line ->
             val size = (line.looks.maxOfOrNull { it.size }?.takeIf { it > 0 } ?: 18.0) * by
             val color = line.looks.firstOrNull()?.color ?: Color.BLACK
             val x = if (line.isItem) size * 1.1 + line.level * 20 * by else line.level * 20 * by
             val align = when (line.align) { 0 -> Layout.Alignment.ALIGN_CENTER; 1 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-            Set(layout(spanned(line.runs, line.looks, by), paint(size, color), maxOf(10.0, width - x), align), if (line.isItem) layout(line.mark, paint(size, color), size * 1.6) else null, x)
+            Set(layout(spanned(line.runs, line.looks, by), paint(size, color), maxOf(10.0, width - x), align), if (line.isItem) layout(line.mark, paint(size, color), size * 1.6) else null, x, if (i == 0) 0.0 else line.before * by)
         }
         /** The fonts are others than the ones it was made with, so the text shrinks until it fits. */
         private fun lines(lines: List<SlideShow.Line>, inset: List<Double>, w: Double, h: Double, anchor: Int) {
@@ -345,10 +353,11 @@ object Paper {
             val room = h - inset[1] - inset[3]
             var by = 1.0
             var sets = set(lines, width, by)
-            while (sets.sumOf { it.layout.points } > room * 1.05 && by > 0.45 && room > 20) { by *= 0.92; sets = set(lines, width, by) }
-            val total = sets.sumOf { it.layout.points }
+            while (sets.sumOf { it.layout.points + it.before } > room * 1.05 && by > 0.45 && room > 20) { by *= 0.92; sets = set(lines, width, by) }
+            val total = sets.sumOf { it.layout.points + it.before }
             var y = inset[1] + when (anchor) { 0 -> (room - total) / 2; 1 -> room - total; else -> 0.0 }
             for (s in sets) {
+                y += s.before
                 s.mark?.let { canvas.draw(it, inset[0] + s.x - it.width.toDouble() / FINE / 1.6 * 1.05, y) }
                 canvas.draw(s.layout, inset[0] + s.x, y)
                 y += s.layout.points

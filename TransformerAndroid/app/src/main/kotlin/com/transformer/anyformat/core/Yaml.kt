@@ -16,7 +16,16 @@ internal class Yaml private constructor(text: String) {
             val reader = Yaml(text)
             val all = ArrayList<Any?>()
             do { reader.document()?.let { all += it } } while (reader.p < reader.s.length)
+            // A few lines that repeat each other can stand for more than any memory holds.
+            if (size(all, java.util.IdentityHashMap()) > 5_000_000) throw AppError("This file is too large to convert.")
             return if (all.size == 1) all[0] else if (all.isEmpty()) null else all
+        }
+        private fun size(value: Any?, known: java.util.IdentityHashMap<Any, Long>): Long {
+            val inside = when (value) { is Map<*, *> -> value.values; is List<*> -> value; else -> return 1 }
+            known[value]?.let { return it }
+            var sum = 1L
+            for (v in inside) sum = minOf(1L shl 40, sum + size(v, known))
+            return sum.also { known[value] = it }
         }
         private val whole = Regex("[-+]?(0|[1-9][0-9]*)")
         private val broken = Regex("""[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?""")

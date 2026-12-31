@@ -82,6 +82,12 @@ class TablesTest : EngineTest() {
         assertEquals(setOf("x", "y"), (value["more"] as Map<*, *>).keys.toSet())
     }
 
+    /** Ten lines that stand for a billion. */
+    @Test fun yamlThatRepeatsItself() = test {
+        val bomb = file("a.yaml", "a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n" + (1..9).joinToString("\n") { "a$it: &a$it [" + List(10) { _ -> "*a${it - 1}" }.joinToString(", ") + "]" })
+        try { convert(bomb, "json", "Data"); fail("wrote a billion") } catch (e: AppError) { assertTrue(e.told, "too large" in e.told) }
+    }
+
     @Test fun structuredDataRoundTrips() = test {
         val value = linkedMapOf<String, Any?>("text" to "a: b #c\n- d", "empty" to "", "number" to 12.5, "whole" to 123456789012, "yes" to true, "list" to listOf(1, "two", listOf<Any?>(), linkedMapOf<String, Any?>()), "looks like" to listOf("true", "12", "null", "~", " x"), "inner" to linkedMapOf("ü" to "日本"))
         for (ext in listOf("json", "yaml", "plist")) {

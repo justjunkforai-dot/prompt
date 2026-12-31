@@ -2,6 +2,7 @@ package com.transformer.anyformat.core
 
 import java.io.File
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -11,7 +12,7 @@ class SlideShow(val width: Double, val height: Double) {
     data class Box(val x: Double, val y: Double, val w: Double, val h: Double, val turn: Double = 0.0)
     /** What a run looks like beyond bold and italic. [size] 0: whatever fits. */
     class Look(val size: Double = 0.0, val color: Int? = null)
-    class Line(val runs: List<RichDoc.Run>, val level: Int = 0, val isItem: Boolean = false, val looks: List<Look> = emptyList(), /** -1 left, 0 middle, 1 right */ val align: Int = -1, val mark: String = "•")
+    class Line(val runs: List<RichDoc.Run>, val level: Int = 0, val isItem: Boolean = false, val looks: List<Look> = emptyList(), /** -1 left, 0 middle, 1 right */ val align: Int = -1, val mark: String = "•", /** Space above it */ val before: Double = 0.0)
     class Table(val columns: List<Double>, val rows: List<Double>, val cells: List<List<Shape?>>)
     /** The outline of a shape, in parts of its box: M, L, C and Z with their numbers. */
     class Step(val kind: Char, vararg val n: Double)
@@ -121,7 +122,8 @@ private class Pptx(val zip: Package) {
                 base = when (change.name) {
                     "lumMod", "shade" -> mixed(base) { (it * part).toInt() }
                     "lumOff" -> mixed(base) { (it + 255 * part).toInt() }
-                    "tint" -> mixed(base) { (255 - (255 - it) * part).toInt() }
+                    // Mixed with white as light mixes, not as numbers do.
+                    "tint" -> mixed(base) { (((1 - (1 - (it / 255.0).pow(2.2)) * part).pow(1 / 2.2)) * 255).toInt() }
                     "alpha" -> (base and 0xFFFFFF) or ((255 * part).toInt() shl 24)
                     else -> base
                 }
@@ -223,7 +225,9 @@ private class Pptx(val zip: Package) {
                 looks += SlideShow.Look((mine.firstNotNullOfOrNull { it["sz"]?.toDoubleOrNull() } ?: 1800.0) / 100 * shrunk, r.first("rPr")?.let(::fill) ?: plain ?: letters.firstNotNullOfOrNull(::fill) ?: colors["tx1"])
             }
             val align = when (levels.firstNotNullOfOrNull { it["algn"] }) { "ctr" -> 0; "r" -> 1; else -> -1 }
-            SlideShow.Line(runs, level, isItem, looks, align, if (bullet?.name == "buAutoNum") "$number." else bullet?.get("char")?.takeIf { it[0].code !in 0xF000..0xF0FF } ?: "•")
+            val gap = levels.firstNotNullOfOrNull { it.first("spcBef") }
+            val before = gap?.first("spcPts")?.get("val")?.toDoubleOrNull()?.div(100) ?: ((gap?.first("spcPct")?.get("val")?.toDoubleOrNull() ?: 0.0) / 100000 * 1.2 * (looks.maxOfOrNull { it.size } ?: 0.0))
+            SlideShow.Line(runs, level, isItem, looks, align, if (bullet?.name == "buAutoNum") "$number." else bullet?.get("char")?.takeIf { it[0].code !in 0xF000..0xF0FF } ?: "•", before)
         }
         val color = if (look?.first("noFill") != null) null else look?.let(::fill) ?: style?.first("fillRef")?.takeIf { it["idx"] != "0" }?.let(::color) ?: parents.firstNotNullOfOrNull { p -> p.first("spPr")?.let(::fill) }
         val ln = look?.first("ln")
@@ -336,24 +340,33 @@ private class Odp(val zip: Package) {
             val mx = x + box.w / 2 * cos(turn) + box.h / 2 * sin(turn); val my = y - box.w / 2 * sin(turn) + box.h / 2 * cos(turn)
             box = SlideShow.Box(mx - box.w / 2, my - box.h / 2, box.w, box.h, -Math.toDegrees(turn))
         }
-        node.first("image")?.get("href")?.let(zip::data)?.let(RichDoc::picture)?.let { out += SlideShow.Shape(box, picture = it); return }
+        node.first("image")?.get("href")?.let(zip::data)?.let(RichDoc::picture)?.let { picture ->
+            // Top, right, bottom and left, measured on the whole picture.
+            val cut = ask(family, style, "graphic-properties", "clip")?.substringAfter("rect(", "")?.substringBefore(')')?.split(',', ' ')?.filter { it.isNotBlank() }?.map { length(it.trim()) ?: 0.0 }
+            out += SlideShow.Shape(box, picture = picture, crop = if (cut?.size == 4 && picture is RichDoc.Block.Picture) listOf(cut[3] / picture.width / 0.75, cut[0] / picture.height / 0.75, cut[1] / picture.width / 0.75, cut[2] / picture.height / 0.75).takeIf { it.all { c -> c in 0.0..0.9 } && it[0] + it[2] < 0.95 && it[1] + it[3] < 0.95 } else null)
+            return
+        }
         node.first("table")?.let { table ->
             val columns = table.all("table-column").flatMap { c -> List((c["number-columns-repeated"]?.toIntOrNull() ?: 1).coerceIn(1, 200)) { length(ask("table-column", c["style-name"], "table-column-properties", "column-width")) ?: 1.0 } }
             val rows = table.findAll("table-row")
-            out += SlideShow.Shape(box, table = SlideShow.Table(columns, rows.map { 0.0 }, rows.map { row -> row.elements.map { cell -> if (cell.name == "table-cell") SlideShow.Shape(null, lines = lines(cell, "table-cell", cell["style-name"]), fill = hex(ask("table-cell", cell["style-name"], "graphic-properties", "fill-color"))) else null } }))
+            fun style(row: XNode, cell: XNode) = cell["style-name"] ?: row["default-cell-style-name"]
+            out += SlideShow.Shape(box, table = SlideShow.Table(columns, rows.map { 0.0 }, rows.map { row -> row.elements.map { cell -> if (cell.name == "table-cell") SlideShow.Shape(null, lines = lines(cell, "table-cell", style(row, cell)), fill = hex(ask("table-cell", style(row, cell), "graphic-properties", "fill-color"))) else null } }))
             return
         }
         val lines = lines(node.first("text-box") ?: node, family, style)
         fun look(what: String) = ask(family, style, "graphic-properties", what)
         val isLine = node.name == "line" || node.name == "connector"
         val isDrawn = node.name != "frame"
-        val fill = if (!isLine && look("fill").let { it == "solid" || it == null && isDrawn }) hex(look("fill-color")) ?: if (isDrawn) 0xFF729FCF.toInt() else null else null
+        val gradient = if (look("fill") == "gradient") look("fill-gradient-name")?.let { name -> styles?.findAll("gradient")?.firstOrNull { it["name"] == name } }?.let { hex(it["end-color"]) ?: hex(it["start-color"]) } else null
+        val fill = gradient ?: if (!isLine && look("fill").let { it == "solid" || it == null && isDrawn }) hex(look("fill-color")) ?: if (isDrawn) 0xFF729FCF.toInt() else null else null
         val edge = if (look("stroke").let { it != "none" && (it != null || isDrawn) }) hex(look("stroke-color")) ?: 0xFF3465A4.toInt() else null
         if (lines.all { it.runs.isEmpty() } && fill == null && edge == null) return
-        val form = if (isLine) "line" else if (node.name == "ellipse" || node.name == "circle") "ellipse" else when (node.first("enhanced-geometry")?.get("type")) { "ellipse" -> "ellipse"; "round-rectangle" -> "roundRect"; "isosceles-triangle" -> "triangle"; "diamond" -> "diamond"; "right-arrow" -> "rightArrow"; "left-arrow" -> "leftArrow"; else -> "rect" }
+        val form = if (isLine) "line" else if (node.name == "ellipse" || node.name == "circle") "ellipse" else node.first("enhanced-geometry")?.get("type").orEmpty().removePrefix("ooxml-").let { forms[it] ?: it }
         val anchor = when (look("textarea-vertical-align")) { "middle" -> 0; "bottom" -> 1; else -> -1 }
         out += SlideShow.Shape(box, node["class"] == "title", lines, fill = fill, edge = edge, edgeWidth = maxOf(0.75, length(look("stroke-width")) ?: 0.0), form = form, anchor = anchor)
     }
+
+    private val forms = mapOf("round-rectangle" to "roundRect", "isosceles-triangle" to "triangle", "right-triangle" to "rtTriangle", "right-arrow" to "rightArrow", "left-arrow" to "leftArrow", "up-arrow" to "upArrow", "down-arrow" to "downArrow", "pentagon-right" to "homePlate")
 
     private fun lines(node: XNode, family: String, style: String?, level: Int = 0, isItem: Boolean = false): List<SlideShow.Line> = node.elements.flatMap { c ->
         when (c.name) {

@@ -35,13 +35,13 @@ class DamageTest : EngineTest() {
         assertTrue(bad.entries.joinToString("\n") { "${it.key} (${it.value})" }, bad.isEmpty())
     }
 
-    @Test fun documents() = test {
+    @Test(timeout = 100_000) fun documents() = test {
         batter(listOf("sample.docx", "sample.doc", "sample.rtf", "sample.odt", "sample.html", "sample.md", "sample.epub", "sample.mobi", "sample.ipynb", "sample.pptx", "sample.ppt", "sample.odp", "sample.txt", "sample.pdf")) { file ->
             Converter.richDoc(file, FileKind.byName(file.name)).let { doc -> for (ext in listOf("docx", "rtf", "html", "md")) doc.write(File(file.path + ".$ext"), ext) }
         }
     }
-    @Test fun tables() = test { batter(listOf("sample.xlsx", "sample.xls", "sample.ods", "sample.csv", "sample.sqlite")) { Converter.sheets(it, FileKind.TABLE) } }
-    @Test fun data() = test { batter(listOf("sample.json", "sample.yaml", "sample.xml")) { Converter.sheets(it, FileKind.DATA) } }
-    @Test fun archives() = test { batter(listOf("rar4.rar", "rar5.rar", "locked.rar", "sample.cab", "sample.lzh", "sample.epub")) { val zip = if (it.name == "sample.epub") File(it.path + ".zip").also { z -> it.renameTo(z) } else it; Archive.list(zip); Archive.extract(zip, Paths.temporary()) } }
-    @Test fun models() = test { batter(listOf("cube.obj")) { file -> val m = Models.read(file); for (ext in Models.targets) { val f = File(file.path + ".$ext"); Models.write(m, f, ext); val broken = File(file.path + ".x.$ext"); broken.writeBytes(damaged(f.readBytes(), Random(ext.hashCode() + file.length().toInt()))); try { Models.draw(Models.read(broken), 60) } catch (_: AppError) {} catch (_: IOException) {} } } }
+    @Test(timeout = 100_000) fun tables() = test { batter(listOf("sample.xlsx", "sample.xls", "sample.ods", "sample.csv", "sample.sqlite")) { Converter.sheets(it, FileKind.TABLE) } }
+    @Test(timeout = 100_000) fun data() = test { batter(listOf("sample.json", "sample.yaml", "sample.xml")) { Converter.sheets(it, FileKind.DATA) } }
+    @Test(timeout = 100_000) fun archives() = test { batter(listOf("rar4.rar", "rar5.rar", "locked.rar", "sample.cab", "sample.lzh", "sample.epub")) { val zip = if (it.name == "sample.epub") File(it.path + ".zip").also { z -> it.renameTo(z) } else it; Archive.list(zip); Archive.extract(zip, Paths.temporary()) } }
+    @Test(timeout = 100_000) fun models() = test { batter(listOf("cube.obj")) { file -> val m = Models.read(file); for (ext in Models.targets) { val f = File(file.path + ".$ext"); Models.write(m, f, ext); val broken = File(file.path + ".x.$ext"); broken.writeBytes(damaged(f.readBytes(), Random(ext.hashCode() + file.length().toInt()))); try { Models.draw(Models.read(broken), 60) } catch (_: AppError) {} catch (_: IOException) {} } } }
 }

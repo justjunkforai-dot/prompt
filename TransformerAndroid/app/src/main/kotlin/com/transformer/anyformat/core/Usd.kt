@@ -323,10 +323,12 @@ private class Crate(d: ByteArray) {
         val paths = arrayOfNulls<Triple<Int, String, Boolean>>(long())  // parent, name, whether it's an attribute
         val count = long()
         val places = ints(count); val labels = ints(count); val jumps = ints(count)
+        val seen = BooleanArray(count)
         fun walk(from: Int, above: Int) {
             var n = from
             var parent = above
-            while (n < count) {
+            while (n < count && !seen[n]) {
+                seen[n] = true
                 val here = places[n]
                 paths[here] = if (parent < 0) Triple(-1, "", false) else Triple(parent, words[Math.abs(labels[n])], labels[n] < 0)
                 val hasChild = jumps[n] > 0 || jumps[n] == -1

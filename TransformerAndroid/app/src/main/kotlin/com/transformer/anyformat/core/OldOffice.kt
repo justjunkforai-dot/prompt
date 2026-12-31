@@ -42,8 +42,9 @@ internal class Compound(file: File) {
         val list = Bytes(chain(b.i32(48)))
         // Things that were put into the document have streams of the same names, so only what's right at the top counts.
         val root = 0
+        val seen = HashSet<Int>()  // in a broken file the branches of the tree can lead back
         fun walk(entry: Int, depth: Int) {
-            if (entry < 0 || (entry + 1) * 128 > list.size || depth > 2000) return
+            if (entry < 0 || (entry + 1) * 128L > list.size || depth > 2000 || !seen.add(entry)) return
             val at = entry * 128
             val name = list.wide(at, (list.u16(at + 64) / 2 - 1).coerceIn(0, 31))
             if (list.u8(at + 66) == 2) streams[name.lowercase()] = list.i32(at + 116) to list.i32(at + 120)
@@ -371,7 +372,47 @@ internal object OldPowerPoint {
         while (at + 8 <= minOf(from + size, this.size)) { val long = i32(at + 4); if (long < 0 || at + 8 + long > this.size) break; out += Record(u16(at + 2), at + 8, long, u16(at) shr 4); at += 8 + long }
         return out
     }
-    private class Text(val kind: Int, val text: String)
+    /** Words, and from where to where they look how. */
+    private class Text(val kind: Int, val text: String) {
+        class Paragraph(val end: Int, val level: Int, val hasBullet: Boolean?, val align: Int?)
+        class Letters(val end: Int, val style: Int, val size: Int?, val color: Int?)
+        val paragraphs = ArrayList<Paragraph>()
+        val letters = ArrayList<Letters>()
+
+        fun read(b: Bytes, from: Int, size: Int) {
+            var at = from
+            fun u16() = b.u16(at).also { at += 2 }
+            fun u32() = b.i32(at).also { at += 4 }
+            var done = 0
+            while (done <= text.length && at + 10 <= from + size) {
+                done += u32()
+                val level = u16()
+                val has = u32()
+                fun bit(n: Int) = has shr n and 1 == 1
+                val flags = if (has and 15 != 0) u16() else null
+                if (bit(7)) u16(); if (bit(4)) u16(); if (bit(6)) u16(); if (bit(5)) u32()
+                val align = if (bit(11)) u16() else null
+                for (n in intArrayOf(12, 13, 14, 8, 10, 15)) if (bit(n)) u16()
+                if (bit(20)) { val stops = u16(); at += stops * 4 }
+                if (bit(16)) u16(); if (has shr 17 and 7 != 0) u16(); if (bit(21)) u16()
+                paragraphs += Paragraph(done, level.coerceIn(0, 4), if (bit(0)) flags!! and 1 == 1 else null, align)
+            }
+            done = 0
+            while (done <= text.length && at + 8 <= from + size) {
+                done += u32()
+                val has = u32()
+                fun bit(n: Int) = has shr n and 1 == 1
+                val style = if (has and 0xFFFF != 0) u16() else 0
+                for (n in intArrayOf(16, 21, 22, 23)) if (bit(n)) u16()
+                val height = if (bit(17)) u16() else null
+                val color = if (bit(18)) u32() else null
+                if (bit(19)) u16()
+                letters += Letters(done, style and has, height, color)
+            }
+        }
+    }
+    /** Shapes have numbers instead of names. */
+    private val forms = mapOf(2 to "roundRect", 3 to "ellipse", 4 to "diamond", 5 to "triangle", 6 to "rtTriangle", 7 to "parallelogram", 9 to "hexagon", 13 to "rightArrow", 15 to "homePlate", 20 to "line", 32 to "line", 55 to "chevron", 66 to "leftArrow", 67 to "downArrow", 68 to "upArrow")
 
     fun read(file: File): SlideShow = Compound.reading("presentation") {
         val files = Compound(file)
@@ -405,66 +446,117 @@ internal object OldPowerPoint {
         }.orEmpty()
         fun picture(n: Int): ByteArray? { val at = pictures.getOrNull(n - 1) ?: return null; if (stream == null || at < 0 || at + 8 > stream.size) return null; return Compound.picture(stream, at + 8, at + 8 + stream.i32(at + 4)) }
 
-        /** What the outline says, slide by slide: the shapes only point at it. */
-        val slides = ArrayList<Pair<Int, ArrayList<Text>>>()
-        for (list in parts.filter { it.type == 0x0FF0 && it.instance == 0 }) {
+        fun words(records: List<Record>, found: (Text) -> Unit, other: (Record) -> Unit = {}) {
             var kind = 4
-            for (r in b.records(list.at, list.size)) when (r.type) {
-                0x03F3 -> slides += b.i32(r.at) to ArrayList()
+            var last: Text? = null
+            fun add(text: String) { last = Text(kind, text).also(found) }
+            for (r in records) when (r.type) {
                 0x0F9F -> kind = b.i32(r.at)
-                0x0FA0 -> slides.lastOrNull()?.second?.add(Text(kind, b.wide(r.at, r.size / 2)))
-                0x0FA8 -> slides.lastOrNull()?.second?.add(Text(kind, b.narrow(r.at, r.size, Charsets.ISO_8859_1)))
+                0x0FA0 -> add(b.wide(r.at, r.size / 2))
+                0x0FA8 -> add(b.narrow(r.at, r.size, Charsets.ISO_8859_1))
+                0x0FA1 -> last?.let { try { it.read(b, r.at, r.size) } catch (_: IndexOutOfBoundsException) {} }
+                else -> other(r)
             }
         }
+        /** What the outline says, slide by slide: the shapes only point at it. */
+        val slides = ArrayList<Pair<Int, ArrayList<Text>>>()
+        for (list in parts.filter { it.type == 0x0FF0 && it.instance == 0 }) words(b.records(list.at, list.size), { slides.lastOrNull()?.second?.add(it) }) { if (it.type == 0x03F3) slides += b.i32(it.at) to ArrayList() }
+        /** The masters, by their numbers. */
+        val masters = parts.filter { it.type == 0x0FF0 && it.instance == 1 }.flatMap { b.records(it.at, it.size) }.filter { it.type == 0x03F3 && it.size >= 16 }.associate { b.i32(it.at + 12) to b.i32(it.at) }
         val show = SlideShow(width / 8.0, height / 8.0)
         for ((id, outline) in slides) {
             val slide = SlideShow.Slide()
             show.slides += slide
             val used = HashSet<Int>()
-            fun shapes(records: List<Record>) {
-                for (r in records) when (r.type) {
-                    0x040C, 0xF002, 0xF003 -> shapes(b.records(r.at, r.size))
-                    0xF004 -> {
-                        val inside = b.records(r.at, r.size)
-                        val texts = ArrayList<Text>()
-                        var image: ByteArray? = null
-                        var box: SlideShow.Box? = null
-                        for (part in inside) when (part.type) {
-                            0xF00D -> {
-                                var kind = 4
-                                for (t in b.records(part.at, part.size)) when (t.type) {
-                                    0x0F9F -> kind = b.i32(t.at)
-                                    0x0FA0 -> texts += Text(kind, b.wide(t.at, t.size / 2))
-                                    0x0FA8 -> texts += Text(kind, b.narrow(t.at, t.size, Charsets.ISO_8859_1))
-                                    0x0F9E -> { val n = b.i32(t.at); outline.getOrNull(n)?.let { used += n; texts += it } }
-                                }
-                            }
-                            0xF00B -> for (i in 0 until part.instance) { if (i * 6 + 6 > part.size) break; if (b.u16(part.at + i * 6) and 0x3FFF == 0x104) image = picture(b.i32(part.at + i * 6 + 2)) }
-                            0xF010 -> {
-                                val v = if (part.size >= 16) List(4) { b.i32(part.at + it * 4) } else if (part.size >= 8) List(4) { b.i16(part.at + it * 2) } else continue
-                                box = SlideShow.Box(v[1] / 8.0, v[0] / 8.0, (v[2] - v[1]) / 8.0, (v[3] - v[0]) / 8.0)
-                            }
-                        }
-                        val picture = image?.let(RichDoc::picture) as? RichDoc.Block.Picture
-                        if (picture != null) slide.shapes += SlideShow.Shape(box, picture = picture)
-                        for (text in texts) if (text.text.isNotBlank()) slide.shapes += shape(text, box)
+            val inside = open(id)?.let { b.records(it.at, it.size) }.orEmpty()
+            val head = inside.firstOrNull { it.type == 0x03EF && it.size >= 22 }
+            val master = head?.let { masters[b.i32(it.at + 12)] }?.let(::open)?.let { b.records(it.at, it.size) }.orEmpty()
+            val flags = head?.let { b.u16(it.at + 20) } ?: 0
+            // Background, words, shadows, titles, areas and three more.
+            val scheme = (if (flags and 2 != 0) master else inside).ifEmpty { inside }.firstOrNull { it.type == 0x07F0 && it.instance == 1 && it.size >= 32 }?.let { r -> List(8) { n -> (255 shl 24) or (b.u8(r.at + n * 4) shl 16) or (b.u8(r.at + n * 4 + 1) shl 8) or b.u8(r.at + n * 4 + 2) } }
+            fun rgb(n: Int) = (255 shl 24) or ((n and 255) shl 16) or (n and 0xFF00) or (n shr 16 and 255)
+            /** In drawings 8 in front means a colour of the scheme, in text it's the number itself. */
+            fun paint(n: Int) = if (n ushr 24 == 8) scheme?.getOrNull(n and 255) else rgb(n)
+            fun ink(n: Int) = if (n ushr 24 == 0xFE) rgb(n) else scheme?.getOrNull(n ushr 24)
+            scheme?.let { slide.color = it[0] }
+
+            fun shapes(records: List<Record>, isMaster: Boolean, place: (SlideShow.Box) -> SlideShow.Box): Unit = records.forEach { r ->
+                val within = if (r.type in setOf(0x040C, 0xF002, 0xF003, 0xF004)) b.records(r.at, r.size) else return@forEach
+                if (r.type == 0x040C || r.type == 0xF002) return@forEach shapes(within, isMaster, place)
+                fun box(list: List<Record>) = list.firstNotNullOfOrNull { part ->
+                    when {
+                        part.type == 0xF00F && part.size >= 16 -> List(4) { b.i32(part.at + it * 4) }.let { v -> SlideShow.Box(v[0] / 8.0, v[1] / 8.0, (v[2] - v[0]) / 8.0, (v[3] - v[1]) / 8.0) }
+                        part.type == 0xF010 && part.size >= 8 -> (if (part.size >= 16) List(4) { b.i32(part.at + it * 4) } else List(4) { b.i16(part.at + it * 2) }).let { v -> SlideShow.Box(v[1] / 8.0, v[0] / 8.0, (v[2] - v[1]) / 8.0, (v[3] - v[0]) / 8.0) }
+                        else -> null
                     }
                 }
+                if (r.type == 0xF003) {
+                    // The first one in a group says where it is, and how its inside is measured.
+                    val group = within.firstOrNull { it.type == 0xF004 }?.let { b.records(it.at, it.size) }.orEmpty()
+                    val outer = box(group)
+                    val inner = group.firstOrNull { it.type == 0xF009 && it.size >= 16 }?.let { g -> List(4) { b.i32(g.at + it * 4) / 8.0 } }
+                    return@forEach shapes(within, isMaster, if (outer == null || inner == null || inner[2] <= inner[0] || inner[3] <= inner[1]) place else { x ->
+                        val sx = outer.w / (inner[2] - inner[0]); val sy = outer.h / (inner[3] - inner[1])
+                        place(SlideShow.Box(outer.x + (x.x - inner[0]) * sx, outer.y + (x.y - inner[1]) * sy, x.w * sx, x.h * sy, x.turn))
+                    })
+                }
+                val kind = within.firstOrNull { it.type == 0xF00A && it.size >= 8 }
+                val looks = kind?.let { b.i32(it.at + 4) } ?: 0
+                if (looks and 0xD != 0) return@forEach  // the group itself, or deleted
+                val facts = HashMap<Int, Int>()
+                for (part in within) if (part.type == 0xF00B) for (i in 0 until part.instance) { if (i * 6 + 6 > part.size) break; facts[b.u16(part.at + i * 6) and 0x3FFF] = b.i32(part.at + i * 6 + 2) }
+                /** Yes or no: the upper half says whether the lower one means anything. */
+                fun isOn(fact: Int, bit: Int, usual: Boolean) = facts[fact]?.let { if (it shr (bit + 16) and 1 == 1) it shr bit and 1 == 1 else null } ?: usual
+                val fill = if (isOn(0x1BF, 4, true)) facts[0x181]?.let(::paint) else null
+                if (looks and 0x400 != 0) { if (isMaster == (flags and 4 != 0)) fill?.let { slide.color = it }; return@forEach }
+                // The master's own words only say where something could be written.
+                if (isMaster && (flags and 1 == 0 || within.any { it.type == 0xF011 && b.records(it.at, it.size).any { p -> p.type == 0x0BC3 } })) return@forEach
+                val line = if (isOn(0x1FF, 3, facts[0x1C0] != null)) paint(facts[0x1C0] ?: 0) else null
+                val place2 = box(within)?.let { SlideShow.Box(it.x, it.y, it.w, it.h, (facts[4] ?: 0) / 65536.0) }?.let(place)
+                val form = forms[kind?.instance].let { if (it == "line" && (looks and 0x40 != 0) != (looks and 0x80 != 0)) "lineUp" else it ?: "rect" }
+                val texts = ArrayList<Text>()
+                for (part in within) if (part.type == 0xF00D) words(b.records(part.at, part.size), { texts += it }) { if (it.type == 0x0F9E) { val n = b.i32(it.at); outline.getOrNull(n)?.let { t -> used += n; texts += t } } }
+                val out = if (isMaster) slide.decoration else slide.shapes
+                val image = facts[0x104]?.let(::picture)?.let(RichDoc::picture) as? RichDoc.Block.Picture
+                if (image != null) out += SlideShow.Shape(place2, picture = image, crop = listOf(0x102, 0x100, 0x103, 0x101).map { (facts[it] ?: 0) / 65536.0 }.takeIf { c -> c.any { it != 0.0 } && c.all { it in 0.0..0.9 } && c[0] + c[2] < 0.95 && c[1] + c[3] < 0.95 })
+                val said = texts.filter { it.text.isNotBlank() }
+                if (said.isEmpty()) { if (image == null && (fill != null || line != null)) out += SlideShow.Shape(place2, fill = fill, edge = line, edgeWidth = (facts[0x1CB] ?: 9525) / 12700.0, form = form) }
+                else for (text in said) out += shape(text, place2, fill, line, (facts[0x1CB] ?: 9525) / 12700.0, form, when (facts[0x87]) { 1, 4 -> 0; 2, 5 -> 1; 0, 3 -> -1; else -> null }, scheme, ::ink)
             }
-            open(id)?.let { shapes(b.records(it.at, it.size)) }
+            shapes(master, true) { it }
+            shapes(inside, false) { it }
             // What no shape asked for is on the slide all the same.
-            for ((n, text) in outline.withIndex()) if (n !in used && text.text.isNotBlank()) slide.shapes += shape(text, null)
+            for ((n, text) in outline.withIndex()) if (n !in used && text.text.isNotBlank()) slide.shapes += shape(text, null, null, null, 0.0, "rect", null, scheme, ::ink)
         }
         show
     }
 
-    private fun shape(text: Text, box: SlideShow.Box?): SlideShow.Shape {
+    private fun shape(text: Text, box: SlideShow.Box?, fill: Int?, edge: Int?, width: Double, form: String, anchor: Int?, scheme: List<Int>?, ink: (Int) -> Int?): SlideShow.Shape {
         val isTitle = text.kind == 0 || text.kind == 6
-        val lines = text.text.trimEnd('\r').split('\r').map { line ->
-            val runs = RichDoc.plain(line.replace('\u000B', '\n').filter { it >= ' ' || it == '\t' || it == '\n' })
-            // The sizes PowerPoint starts with. What was changed by hand isn't read.
-            SlideShow.Line(runs, 0, text.kind in setOf(1, 7, 8), runs.map { SlideShow.Look(if (isTitle) 44.0 else if (text.kind in setOf(1, 5, 7, 8)) 32.0 else 18.0) }, if (isTitle || text.kind == 5) 0 else -1)
+        val isBody = text.kind in setOf(1, 7, 8)
+        val words = text.text.trimEnd('\r')
+        var start = 0
+        val lines = words.split('\r').map { line ->
+            val from = start
+            val to = from + line.length
+            start = to + 1
+            val paragraph = text.paragraphs.firstOrNull { from < it.end }
+            val level = paragraph?.level ?: 0
+            // The sizes PowerPoint starts with, where nothing else is said.
+            val usual = if (isTitle) 44 else if (isBody || text.kind == 5) intArrayOf(32, 28, 24, 20, 20)[level] else 18
+            val runs = ArrayList<RichDoc.Run>()
+            val looks = ArrayList<SlideShow.Look>()
+            var at = from
+            while (at < to) {
+                val l = text.letters.firstOrNull { at < it.end }
+                val end = minOf(to, l?.end ?: to)
+                val said = words.substring(at, end).replace('\u000B', '\n').filter { it >= ' ' || it == '\t' || it == '\n' }
+                if (said.isNotEmpty()) { runs += RichDoc.Run(said, (l?.style ?: 0) and 1 != 0, (l?.style ?: 0) and 2 != 0, (l?.style ?: 0) and 4 != 0); looks += SlideShow.Look((l?.size ?: usual).toDouble(), l?.color?.let(ink) ?: scheme?.get(if (isTitle) 3 else 1)) }
+                at = end
+            }
+            val align = when (paragraph?.align) { 0, 3 -> -1; 1 -> 0; 2 -> 1; else -> if (isTitle || text.kind == 5) 0 else -1 }
+            SlideShow.Line(runs, level, runs.isNotEmpty() && (paragraph?.hasBullet ?: isBody), looks, align, if (level % 2 == 0) "•" else "–", if (isBody) usual * 0.24 else 0.0)
         }
-        return SlideShow.Shape(box, isTitle = isTitle, lines = lines, anchor = if (isTitle) 0 else -1)
+        return SlideShow.Shape(box, isTitle = isTitle, lines = lines, fill = fill, edge = edge, edgeWidth = width, form = form, anchor = anchor ?: if (isTitle) 0 else -1)
     }
 }

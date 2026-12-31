@@ -71,7 +71,9 @@ object Tables {
                     val column = columnIndex(c["r"] ?: "") ?: cells.size
                     while (cells.size < column) cells += ""
                     val v = c.first("v")?.text ?: ""
-                    cells += when (c["t"]) {
+                    // Programs that can't calculate leave the result out.
+                    if (v.isEmpty() && c["t"] != "inlineStr") cells += c.first("f")?.text?.takeIf { it.isNotEmpty() }?.let { "=$it" } ?: ""
+                    else cells += when (c["t"]) {
                         "s" -> v.toIntOrNull()?.let(shared::getOrNull) ?: ""
                         "inlineStr" -> c.first("is")?.findAll("t").orEmpty().joinToString("") { it.text }
                         "b" -> if (v == "1") "TRUE" else "FALSE"
