@@ -172,9 +172,9 @@ enum Downloader {
         let kept = support.appendingPathComponent(slot == 0 ? "cookies.txt" : "cookies-\(slot).txt"), last: [String: Any] = ["cookies": kept.path, "agent": Browser.agent]
         // Somebody who looks at a link may have signed in a moment ago; music mustn't wait that long.
         guard let known = await Browser.cookies(fresh: slot == 0) else { return FileManager.default.fileExists(atPath: kept.path) ? last : [:] }
-        try? FileManager.default.removeItem(at: kept)
-        guard let cookies = try Browser.export(known, to: folder) else { return [:] }
-        try FileManager.default.moveItem(at: cookies, to: kept)
+        guard let cookies = try Browser.export(known, to: folder) else { try? FileManager.default.removeItem(at: kept); return [:] }
+        // In one step: somebody else may be writing or reading it in this very moment.
+        guard rename(cookies.path, kept.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: kept.path)
         return last
     }

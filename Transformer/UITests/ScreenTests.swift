@@ -310,7 +310,13 @@ final class ScreenTests: XCTestCase {
         // A list that still moves only stops when it's touched.
         sleep(2)
         zip.tap()
-        XCTAssert(app.buttons["Extract"].waitForExistence(timeout: 20))
+        if !app.buttons["Extract"].waitForExistence(timeout: 10) {
+            print("CHECKED big letters: the first tap on Holiday.zip did nothing. Its place: \(zip.frame), can be touched: \(zip.isHittable), others with its name: \(app.buttons.matching(identifier: "Holiday.zip").allElementsBoundByIndex.compactMap { try? $0.snapshot().frame })")
+            snap("70b-big-files-tapped")
+            zip.tap()
+            print("CHECKED big letters: the second tap worked: \(app.buttons["Extract"].waitForExistence(timeout: 10))")
+            XCTFail("the first tap should open the archive")
+        }
         checkEnd("the archive")
         snap("71-big-archive")
         app.buttons["mini-player"].tap()
@@ -595,7 +601,10 @@ extension ScreenTests {
 
         app.buttons["now-queue"].tap()
         XCTAssert(app.buttons["queue-save"].waitForExistence(timeout: 10))
+        // The queue has to have come to rest first.
+        sleep(2)
         app.buttons["queue-save"].tap()
+        if !app.buttons["Save as a new playlist…"].waitForExistence(timeout: 6) { print("CHECKED the queue's menu didn't open at first"); snap("108b-queue-menu"); app.buttons["queue-save"].tap() }
         XCTAssert(app.buttons["Save as a new playlist…"].waitForExistence(timeout: 10))
         app.buttons["Save as a new playlist…"].tap()
         XCTAssert(app.alerts.buttons["Save"].waitForExistence(timeout: 10))
@@ -1128,9 +1137,11 @@ extension ScreenTests {
         sleep(5)
         snap("89-mix")
         // The Home Screen has a button of the same name at the bottom.
-        let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.filter { !$0.frame.isEmpty && board.frame.contains($0.frame) }
-        let highest = try XCTUnwrap(searches.min { $0.frame.minY < $1.frame.minY })
-        highest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Widgets come and go while they're drawn anew, so only their places at one moment count.
+        let area = board.frame
+        let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { !$0.isEmpty && area.contains($0) }
+        let highest = try XCTUnwrap(searches.min { $0.minY < $1.minY })
+        board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: highest.midX - area.minX, dy: highest.midY - area.minY)).tap()
         XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
         XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "at the search")
         snap("90-search")

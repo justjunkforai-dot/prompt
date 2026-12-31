@@ -127,8 +127,8 @@ class MusicWalk : Walk() {
         snap("73c-record")
         press(width / 2, y, 900)
         sleep(1500)
-        tap(tag("now-previous")); sleep(200); tap(tag("now-previous"))
-        sleep(1500)
+        // On a slow phone the second tap can come too late, and only starts the song again.
+        for (n in 1..4) { if (has(By.text("Harbour"), 2)) break; tap(tag("now-previous")); sleep(200); tap(tag("now-previous")); sleep(1500) }
         tap(tag("now-lyrics"))
         sleep(3000)
         snap("74-lyrics")
@@ -138,11 +138,12 @@ class MusicWalk : Walk() {
         frames("lyrics")
         phone.click(width / 2, (height * 0.4).toInt())
         sleep(600)
-        if (has(tag("now-queue"))) tap(tag("now-queue"))
+        if (has(tag("now-wake"))) tap(tag("now-wake"))
+        tap(tag("now-queue"))
         sleep(1500)
         snap("76-queue")
         // Pulled down, it closes.
-        if (has(tag("now-queue"))) tap(tag("now-queue"))
+        tap(tag("now-queue"))
         sleep(1000)
         swipe(0.5, 0.25, 0.5, 0.75)
         assertTrue("pulling closes the player", has(By.desc("Files"), 10))
