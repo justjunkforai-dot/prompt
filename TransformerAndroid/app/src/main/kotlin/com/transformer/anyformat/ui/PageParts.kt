@@ -96,8 +96,11 @@ fun keysOf(tunes: List<Tune>): List<String> {
     return tunes.map { val n = times.merge(it.id, 1, Int::plus)!!; if (n == 1) it.id else "${it.id} #$n" }
 }
 /** Songs below each other. [keys] come from [keysOf]. */
-fun LazyListScope.tuneRows(tunes: List<Tune>, keys: List<String>, among: List<Tune> = tunes, numbered: Boolean = false, after: Int = 0, more: (Int) -> (@Composable ColumnScope.(() -> Unit) -> Unit)? = { null }) =
-    itemsIndexed(tunes, { n, _ -> keys[n] }, { _, _ -> "tune" }) { n, tune -> TuneRow(tune, Modifier.animateItem().comes(after + n).asRow(), among, numbered, more = more(n)) }
+fun LazyListScope.tuneRows(tunes: List<Tune>, keys: List<String>, among: List<Tune> = tunes, numbered: Boolean = false, after: Int = 0, picking: SongPicking? = null, more: (Int) -> (@Composable ColumnScope.(() -> Unit) -> Unit)? = { null }) =
+    itemsIndexed(tunes, { n, _ -> keys[n] }, { _, _ -> "tune" }) { n, tune ->
+        val place = Modifier.animateItem().comes(after + n).asRow()
+        if (picking == null) TuneRow(tune, place, among, numbered, more = more(n)) else Pickable(tune, picking, place) { TuneRow(tune, Modifier, among, numbered, !picking.isOn, more(n)) }
+    }
 
 /** The three dots of a page. */
 @Composable fun GlassMore(label: String = "More", items: @Composable ColumnScope.(() -> Unit) -> Unit) = Box {
@@ -186,12 +189,12 @@ fun fitting(style: TextStyle) = TextAutoSize.StepBased(style.fontSize * 0.68f, s
 }
 
 /** Asks for a name. */
-@Composable fun NameQuestion(title: String, button: String, before: String = "", close: () -> Unit, done: (String) -> Unit) {
+@Composable fun NameQuestion(title: String, button: String, before: String = "", close: () -> Unit, text: String? = null, done: (String) -> Unit) {
     var name by remember { mutableStateOf(before) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val finish = { close(); done(name) }
-    Alert(title, close = close, content = {
+    Alert(title, text, close, {
         Field(name, { name = it }, "Name", Modifier.padding(top = 4.dp).focusRequester(focus).testTag("name-field"), keyboard = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { finish() }))
     }, buttons = listOf(AlertButton(button, strong = true) { done(name) }, AlertButton("Cancel")))
 }

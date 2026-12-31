@@ -140,7 +140,7 @@ val LocalBars = compositionLocalOf { 0.dp }
         Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { bars.toDp() } + 30.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.ink.copy(0.85f)))))
         CompositionLocalProvider(LocalGlass provides source) {
             // They'd ride on the keyboard, where the room is needed for what's found.
-            if (!typing && !(Library.isSelecting && Library.tab == Library.Tab.files)) Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().onSizeChanged { bars = it.height }.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 6.dp, top = 6.dp), Arrangement.spacedBy(8.dp)) {
+            if (!typing && !(if (Library.tab == Library.Tab.files) Library.isSelecting else Library.isPicking)) Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().onSizeChanged { bars = it.height }.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 6.dp, top = 6.dp), Arrangement.spacedBy(8.dp)) {
                 ActivityBar()
                 MiniPlayer()
                 TabBar()
@@ -192,18 +192,21 @@ val LocalBars = compositionLocalOf { 0.dp }
 }
 
 /** The frame of every screen: what's in it scrolls away under a floating glass header. Give the padding to the list as contentPadding, so that it begins below the header and ends above the bars.
- *  [solid] is how much of the title and the dark behind it is there: 0 over a big picture, 1 once that has scrolled away. */
-@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
+ *  [solid] is how much of the title and the dark behind it is there: 0 over a big picture, 1 once that has scrolled away. [begin] stands where the way back is, [low] over the lower end. */
+@Composable fun Page(title: String, modifier: Modifier = Modifier, back: Boolean = true, solid: () -> Float = { 1f }, end: @Composable RowScope.() -> Unit = {}, begin: (@Composable () -> Unit)? = null, low: (@Composable () -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
     val source = rememberGlassSource()
     val top = headerHeight()
-    Box(Modifier.fillMaxSize().glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = LocalBars.current + 16.dp)) }
+    var lowest by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxSize().glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = maxOf(LocalBars.current, with(density) { lowest.toDp() }) + 16.dp)) }
     Spacer(Modifier.fillMaxWidth().height(top + 22.dp).graphicsLayer { alpha = solid() }.background(Brush.verticalGradient(listOf(Theme.ink.copy(0.92f), Theme.ink.copy(0.75f), Color.Transparent))))
     CompositionLocalProvider(LocalGlass provides source) {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            if (back) GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onTap = Go::back)
+            if (begin != null) begin() else if (back) GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onTap = Go::back)
             Text(title, Modifier.weight(1f).graphicsLayer { alpha = solid() }.semantics { heading() }, style = if (back) Type.headline else Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             end()
         }
+        if (low != null) Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { lowest = it.height }) { low() }
     }
 }
 /** A round glass button, for headers. */

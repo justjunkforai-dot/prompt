@@ -373,21 +373,44 @@ class PlayingTest {
     @Test fun aPartAgainAndAgain() {
         player.play(songs("One", "Two"))
         pass(30.0)
-        player.repeatPart(20.0)
-        assertEquals(Player.Loop(20.0), player.loop)
-        player.repeatPart(20.0, 32.0)
+        player.startLoop()
+        val start = player.loop!!.from
+        assertEquals(30.0, start, 0.6)
+        assertNull(player.loop!!.to)
+        assertEquals("The part begins at 0:${start.toInt()}. Now choose where it ends.", player.notice)
+        player.endLoop()
+        assertNull("nothing is too short for a part", player.loop!!.to)
+        assertEquals("That's too short. Let the song play a little longer.", player.notice)
+        // The end may also be chosen before the beginning.
+        player.seek(20.0); player.endLoop()
+        assertEquals(Player.Loop(20.0, start), player.loop)
+        player.repeatPart(Player.Loop(20.0, 32.0))
+        decks[0].log.clear()
         pass(60.0)
         assertTrue("${player.clock.time}", player.clock.time in 19.9..32.1)
         assertTrue(decks[0].log.count { it == "seek 20" } in 4..6)
-        player.repeatPart(20.0, 200.0)
+        player.repeatPart(player.part(20.0, 900.0, player.clock.length)!!)
         pass(300.0)
         assertEquals("also at the very end", "One", player.tune!!.title)
         player.next()
         assertNull("only for this song", player.loop)
         pass(1.0)
-        player.repeatPart(0.0, 5.0)
+        player.repeatPart(Player.Loop(0.0, 5.0))
         player.seek(100.0)
-        assertNull("whoever goes elsewhere wants out", player.loop)
+        pass(1.0)
+        assertTrue("past the end it goes back too: ${player.clock.time}", player.clock.time < 5.1)
+        player.forgetLoop()
+        pass(20.0)
+        assertTrue("without the part it goes on", player.clock.time > 15)
+    }
+
+    @Test fun partsOfASong() {
+        assertEquals(Player.Loop(3.0, 7.0), player.part(3.0, 7.0, 10.0))
+        assertEquals("in whatever order they were chosen", Player.Loop(3.0, 7.0), player.part(7.0, 3.0, 10.0))
+        assertEquals(Player.Loop(8.0, 10.0), player.part(8.0, 12.0, 10.0))
+        assertEquals("nobody knows the length yet", Player.Loop(8.0, 12.0), player.part(8.0, 12.0, 0.0))
+        assertNull(player.part(5.0, 5.5, 10.0))
+        assertNull(player.part(9.5, 12.0, 10.0))
     }
 
     @Test fun callsAndHeadphones() {

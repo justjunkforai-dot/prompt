@@ -117,7 +117,7 @@ object Offline {
 
     // MARK: Lists that are kept
 
-    data class KeptList(val key: String, val name: String, val tunes: List<Tune>)
+    data class KeptList(val key: String, val name: String, val tunes: List<Tune>, val picture: String? = null)
 
     fun keeps(key: String): Boolean = key in kept
     fun keep(key: String, on: Boolean) {
@@ -131,7 +131,7 @@ object Offline {
     val lists: List<KeptList> get() = buildList {
         if ("liked" in kept) add(KeptList("liked", "Liked songs", MusicStore.all.liked))
         if ("fresh" in kept) add(KeptList("fresh", "Just Out", Fresh.mix?.tunes.orEmpty()))
-        for (list in MusicStore.all.playlists) if (list.id in kept) add(KeptList(list.id, list.name, list.tunes))
+        for (list in MusicStore.all.playlists) if (list.id in kept) add(KeptList(list.id, list.name, list.tunes, list.picture))
     }
     private val mayUseMobileData get() = Prefs.bool("mobile-downloads")
     /** Songs may be fetched without having been asked for right now. */

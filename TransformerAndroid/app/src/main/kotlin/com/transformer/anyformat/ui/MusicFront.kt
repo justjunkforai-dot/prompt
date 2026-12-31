@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoveToInbox
@@ -84,6 +85,7 @@ import com.transformer.anyformat.music.Shelf
 import com.transformer.anyformat.music.Transfer
 import com.transformer.anyformat.music.Tune
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -140,6 +142,11 @@ object MusicFront {
     LaunchedEffect(owner, isLibrary, isOffline) {
         if (!isLibrary && !isOffline) owner.repeatOnLifecycle(Lifecycle.State.STARTED) { App.scope.launch { ForYou.refresh() }; MusicFront.load() }
     }
+    // The app may have been open since yesterday.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { today = LocalDate.now() } }
+    val occasion = occasion(today)
+    val lastTime = rememberLastTime(occasion)
     // Songs that were still being looked up when the app was closed.
     LaunchedEffect(isOffline) { if (!isOffline) App.scope.launch { delay(3000); Transfer.resume() } }
 
@@ -165,6 +172,7 @@ object MusicFront {
                 if (isLibrary) libraryParts(saved.size) { isNaming = true }
                 else if (isOffline) offlineParts(saved, files)
                 else {
+                    if (occasion != null && lastTime != null) item("replay", "replay") { ReplayCard(occasion, lastTime) }
                     forYouParts { isPicking = true }
                     if (MusicStore.all.recent.size > 2) item("again", "shelf") { ShelfView(Shelf("Play again", MusicStore.all.recent.take(24)), part(), after = 5) }
                     val page = MusicFront.page
@@ -203,6 +211,7 @@ private fun LazyListScope.libraryParts(downloads: Int, name: () -> Unit) {
             Tile("Most played", Icons.Rounded.BarChart, 0, MusicRoute.Most), Tile("Saved", Icons.Rounded.Bookmark, all.saved.size, MusicRoute.Saved),
         ))
     }
+    item("replay", "replay") { ReplayRow(Modifier.comes(6).padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
     item("offline", "offline") {
         PaneSwitch("Offline mode", "Only plays what's on this phone", Offline.isChosen, Modifier.comes(6).padding(horizontal = 20.dp).padding(bottom = GAP), "offline-switch", Icons.Rounded.AirplanemodeActive) { Offline.isChosen = it }
     }
@@ -220,10 +229,12 @@ private fun LazyListScope.libraryParts(downloads: Int, name: () -> Unit) {
     if (Fresh.mix != null) item("fresh", "list") { FreshRow(Modifier.animateItem().comes(8)) }
     items(all.playlists, { it.id }, { "list" }) { playlist ->
         val spot = rememberSpot()
-        ListRow(playlist.name, songCount(playlist.tunes.size), Modifier.animateItem().comes(9 + all.playlists.indexOf(playlist)), "playlist-" + playlist.name, { PlaylistCover(playlist.tunes, it.zooms(spot)) }, items = { close ->
+        ListRow(playlist.name, songCount(playlist.tunes.size), Modifier.animateItem().comes(9 + all.playlists.indexOf(playlist)), "playlist-" + playlist.name, { PlaylistCover(playlist.tunes, it.zooms(spot), picture = playlist.picture) }, items = { close ->
             MenuItem("Play", Icons.Rounded.PlayArrow, enabled = playlist.tunes.isNotEmpty()) { close(); Player.play(playlist.tunes) }
             MenuItem("Shuffle", Icons.Rounded.Shuffle, enabled = playlist.tunes.isNotEmpty()) { close(); Player.play(playlist.tunes, shuffled = true) }
             MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic, enabled = playlist.tunes.isNotEmpty()) { close(); Put.last(playlist.tunes) }
+            MenuLine()
+            MenuItem("Delete playlist", Icons.Rounded.Delete, danger = true) { close(); Player.say("Deleted “${playlist.name}”", MusicStore.deletePlaylist(playlist.id)) }
         }) { Go.to(MusicRoute.Playlist(playlist.id), spot) }
     }
 }

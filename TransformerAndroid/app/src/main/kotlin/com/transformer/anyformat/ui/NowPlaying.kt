@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.KeyboardTab
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
@@ -39,9 +42,11 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Start
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeMute
@@ -207,7 +212,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     }
 }
 
-private enum class PlayerLeaf(val title: String) { all(""), feels("Music Haptics"), sleeps("Sleep timer"), speeds("Speed") }
+private enum class PlayerLeaf(val title: String) { all(""), feels("Music Haptics"), sleeps("Sleep timer"), speeds("Speed"), part("Repeat a part") }
 @Composable private fun ColumnScope.More(tune: Tune, vinyl: MutableState<Boolean>, close: () -> Unit) {
     var leaf by remember { mutableStateOf(PlayerLeaf.all) }
     if (leaf != PlayerLeaf.all) { MenuItem(leaf.title, Icons.AutoMirrored.Rounded.ArrowBackIos, "Back") { leaf = PlayerLeaf.all }; MenuLine() }
@@ -220,13 +225,21 @@ private enum class PlayerLeaf(val title: String) { all(""), feels("Music Haptics
             MenuItem("Sleep timer", Icons.Rounded.Bedtime, more = true) { leaf = PlayerLeaf.sleeps }
             MenuItem("Equalizer", Icons.Rounded.Tune) { close(); CardState.equalizer = true }
             MenuItem("Speed", Icons.Rounded.Speed, if (Player.speed == 1f) null else speedText(Player.speed), more = true) { leaf = PlayerLeaf.speeds }
+            if (!Player.isLive) MenuItem("Repeat a part", Icons.Rounded.Repeat, Player.loop?.takeIf { it.to != null }?.let(::partText), more = true) { leaf = PlayerLeaf.part }
             MenuItem("Stop and clear", Icons.Rounded.Close, danger = true) { close(); Player.isOpen = false; Player.close() }
         }
         PlayerLeaf.feels -> for (part in MusicHaptics.Part.entries) MenuItem(part.title, chosen = MusicHaptics.part == part) { MusicHaptics.part = part; close() }
         PlayerLeaf.sleeps -> SleepItems(close)
+        PlayerLeaf.part -> {
+            val loop = Player.loop
+            MenuItem("Begin here", Icons.Rounded.Start) { close(); Player.startLoop() }
+            if (loop != null && loop.to == null) MenuItem("End here", Icons.AutoMirrored.Rounded.KeyboardTab) { close(); Player.endLoop() }
+            if (loop != null) MenuItem("Turn off", Icons.Rounded.Close, danger = true) { close(); Player.forgetLoop() }
+        }
         PlayerLeaf.speeds -> for (speed in listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)) MenuItem(speedText(speed), chosen = Player.speed == speed) { Player.speed = speed; close() }
     }
 }
+private fun partText(loop: Player.Loop) = clockText(loop.from) + " – " + clockText(loop.to ?: loop.from)
 private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
 
 @Composable private fun SleepItems(close: () -> Unit) {
@@ -271,6 +284,9 @@ private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.to
     fun time() = held?.let { it * clock.length } ?: clock.time
     val grip by animateFloatAsState(if (held == null) 0f else 1f, Springs.touch, label = "held")
     Ticks(moves)
+    // Where the part that's repeated is. While its end isn't chosen, both ends are the same.
+    fun place(time: Double) = (time / clock.length).toFloat().coerceIn(0f, 1f)
+    val marks = Player.loop?.takeIf { clock.length > 0 }?.let { place(it.from)..place(it.to ?: it.from) }
     Column(Modifier.height(52.dp)) {
         StretchBar({ if (moves) Frames.slow; if (isLive) 1f else if (clock.length > 0) ((if (moves) Player.now else clock.time) / clock.length).toFloat() else 0f }, held, { if (it != null) touched(); held = it },
             Modifier.testTag("position").semantics {
@@ -278,21 +294,32 @@ private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.to
                 text = AnnotatedString("${clockText(time())} of ${clockText(clock.length)}")
                 progressBarRangeInfo = ProgressBarRangeInfo(if (clock.length > 0) (time() / clock.length).toFloat().coerceIn(0f, 1f) else 0f, 0f..1f)
                 setProgress { Player.seek(it * clock.length); true }
-            }, enabled = !isLive && clock.length > 0, wave = { if (isLive) null else Beat.pulse?.wave(60) }) { Player.seek(it * clock.length); Feel.land() }
+            }, enabled = !isLive && clock.length > 0, wave = { if (isLive) null else Beat.pulse?.wave(60) }, marks = marks) { Player.seek(it * clock.length); Feel.land() }
         val style = Type.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-        Row(Modifier.fillMaxWidth().graphicsLayer { translationY = 5.dp.toPx() * grip; alpha = mix(0.55f, 1f, grip.coerceIn(0f, 1f)) }.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().graphicsLayer { translationY = 5.dp.toPx() * grip }, verticalAlignment = Alignment.CenterVertically) {
             val gone by remember(isLive) { derivedStateOf { if (isLive) "LIVE" else clockText(time()) } }
             val left by remember(isLive) { derivedStateOf { if (isLive || clock.length <= 0) "" else "-" + clockText((clock.length - time()).coerceAtLeast(0.0)) } }
-            Text(gone, Modifier.widthIn(min = 54.dp), style = style, maxLines = 1)
-            Box(Modifier.weight(1f).heightIn(min = 22.dp), Alignment.Center) { FormatLabel(Modifier.graphicsLayer { alpha = 1 - grip.coerceIn(0f, 1f) }) }
-            Text(left, Modifier.widthIn(min = 54.dp), style = style, maxLines = 1, textAlign = TextAlign.End)
+            val quiet = Modifier.graphicsLayer { alpha = mix(0.55f, 1f, grip.coerceIn(0f, 1f)) }.clearAndSetSemantics {}.widthIn(min = 54.dp)
+            Text(gone, quiet, style = style, maxLines = 1)
+            Box(Modifier.weight(1f).heightIn(min = 22.dp), Alignment.Center) { Under(Modifier.graphicsLayer { alpha = 1 - grip.coerceIn(0f, 1f) }) }
+            Text(left, quiet, style = style, maxLines = 1, textAlign = TextAlign.End)
         }
     }
 }
-@Composable private fun FormatLabel(modifier: Modifier) = AnimatedContent(Player.format, modifier, transitionSpec = { fadeIn(fade()) togetherWith fadeOut(fade()) }, contentAlignment = Alignment.Center, label = "format") { format ->
-    if (format.isNotEmpty()) Row(Modifier.testTag("format").background(Color.White.copy(0.10f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+/** The format, or the part that's repeated. */
+@Composable private fun Under(modifier: Modifier) = AnimatedContent(Player.loop to Player.format, modifier, transitionSpec = { fadeIn(fade()) togetherWith fadeOut(fade()) }, contentAlignment = Alignment.Center, label = "format") { (loop, format) ->
+    if (loop != null) LoopPill(loop) else if (format.isNotEmpty()) Row(Modifier.graphicsLayer { alpha = 0.55f }.testTag("format").clearAndSetSemantics {}.background(Color.White.copy(0.10f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Icon(Icons.Rounded.GraphicEq, null, Modifier.size(13.dp), Color.White)
         Text(format, style = Type.caption.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun LoopPill(loop: Player.Loop) = Box(Modifier.offset(y = 6.dp).requiredHeight(44.dp).tap(scale = 0.94f) { Feel.tap(); if (loop.to == null) Player.endLoop() else Player.forgetLoop() }.testTag("loop").clearAndSetSemantics { contentDescription = if (loop.to == null) "The part ends here" else "Stop repeating the part" }, Alignment.Center) {
+    // There's more to tap than one sees, most of it below: above, there's the bar.
+    Row(Modifier.offset(y = (-6).dp).background(Color.White.copy(0.9f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+        Icon(if (loop.to == null) Icons.AutoMirrored.Rounded.KeyboardTab else Icons.Rounded.Repeat, null, Modifier.size(14.dp), Color.Black)
+        Text(if (loop.to == null) "End here" else partText(loop), color = Color.Black, style = Type.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), maxLines = 1)
+        if (loop.to != null) Icon(Icons.Rounded.Close, null, Modifier.size(12.dp), Color.Black.copy(0.6f))
     }
 }
 

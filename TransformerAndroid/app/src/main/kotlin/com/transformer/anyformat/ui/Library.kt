@@ -64,12 +64,16 @@ object Library {
     var tab by mutableStateOf(Tab.music)
     /** While files are being picked, the bottom of the screen belongs to the buttons for them. */
     var isSelecting by mutableStateOf(false)
+    /** The same for songs. */
+    var isPicking by mutableStateOf(false)
     /** Where the files tab is: folders, and maybe a file at the end. */
     var path by mutableStateOf<List<File>>(emptyList())
     /** Where the music tab is. */
     var music by mutableStateOf<List<MusicRoute>>(emptyList())
     /** Songs on their way into a playlist. */
     var filing by mutableStateOf<List<Tune>?>(null)
+    /** The song whose details are on the screen. */
+    var details by mutableStateOf<Tune?>(null)
     var jobs by mutableStateOf<List<Job>>(emptyList()); private set
     var result by mutableStateOf<File?>(null)
     var failure by mutableStateOf<String?>(null)

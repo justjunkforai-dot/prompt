@@ -1,6 +1,7 @@
 package com.transformer.anyformat.music
 
 import com.transformer.anyformat.core.decodeText
+import com.transformer.anyformat.core.json
 import java.io.StringReader
 import java.net.URLDecoder
 import java.time.Instant
@@ -138,9 +139,17 @@ object ListReader {
     private fun first(row: JsonObject, vararg keys: String): JsonElement? { for (key in keys) row[key]?.let { if (it !is JsonNull) return it }; return null }
     private fun number(value: JsonElement?): Double? = (value as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 
+    /** A song in a playlist that this app wrote says where it's from. It doesn't have to be found again. */
+    private fun own(row: JsonObject): Tune? {
+        if ((row["source"] as? JsonPrimitive)?.content !in sources || (row["id"] as? JsonPrimitive)?.isString != true || (row["kind"] as? JsonPrimitive)?.isString != true) return null
+        return try { json.decodeFromJsonElement(Tune.serializer(), row).takeIf { it.plays && it.title.isNotEmpty() } } catch (_: IllegalArgumentException) { null }
+    }
+    private val sources = setOf("youtube", "soundcloud", "radio", "link")
+
     private fun tune(value: JsonElement): Tune? {
         var row = value as? JsonObject ?: return null
         (first(row, "track", "song", "item") as? JsonObject)?.let { row = it }
+        own(row)?.let { return it }
         val length = number(first(row, "duration_ms", "durationMs", "duration", "length"))
         return tune(
             text(first(row, "trackName", "track_name", "master_metadata_track_name", "title", "name", "track", "song")), text(first(row, "artistName", "artist_name", "master_metadata_album_artist_name", "artists", "artist", "creator")),

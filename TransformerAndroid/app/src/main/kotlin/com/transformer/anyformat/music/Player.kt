@@ -14,6 +14,7 @@ import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.readJson
 import com.transformer.anyformat.core.writeJson
+import com.transformer.anyformat.ui.clockText
 import java.io.File
 import java.util.UUID
 import kotlin.math.PI
@@ -82,6 +83,8 @@ object Player {
     var isOpen by mutableStateOf(false)
     /** Something to read in passing, like a song that was skipped. */
     var notice by mutableStateOf<String?>(null)
+    /** Takes back what [notice] tells about. */
+    var remedy by mutableStateOf<Undo?>(null); private set
     /** Something that needs an answer. */
     var problem by mutableStateOf<Downloader.Problem?>(null)
     var loop by mutableStateOf<Loop?>(null); private set
@@ -198,7 +201,7 @@ object Player {
         saving?.cancel(); noticing?.cancel()
         decks.forEach { it.listener = null; it.release() }
         decks = emptyList(); side = 0; engine = null
-        repeating = Repeat.off; isShuffled = false; pace = 1f; notice = null; problem = null; unshuffled = emptyList(); flow = Flow(); lessons = 0; failures = 0; stopped = ""; pausedOutside = -10_000
+        repeating = Repeat.off; isShuffled = false; pace = 1f; notice = null; remedy = null; problem = null; unshuffled = emptyList(); flow = Flow(); lessons = 0; failures = 0; stopped = ""; pausedOutside = -10_000
         repairs.clear()
     }
 
@@ -324,8 +327,6 @@ object Player {
         val target = inside(time)
         clock.time = target
         if (disc == null) { startTime = target; return }
-        // Whoever leaves the part that's repeated has heard enough of it.
-        loop?.let { if (target < it.from - 1 || it.to != null && target > it.to + 1) loop = null }
         // A jump isn't something that was heard.
         if (hasSounded) heardOnce = true else soundsSince = null
         seeking = true
@@ -344,17 +345,36 @@ object Player {
     /** Shows another time while the sound is held. */
     fun preview(time: Double) { if (isHeld && !isLive) clock.time = inside(time) }
 
-    /** Plays the part between two places again and again, until the song changes. Without [to], it's only marked where it begins. */
-    fun repeatPart(from: Double, to: Double? = null) {
+    // MARK: Repeating a part
+
+    /** The part between two places, in whatever order they were chosen. Null when it's too short for that. A [length] of 0 isn't known yet. */
+    fun part(one: Double, two: Double, length: Double): Loop? {
+        val from = max(0.0, min(one, two))
+        val to = if (length > 0) min(length, max(one, two)) else max(one, two)
+        return if (to - from >= 1) Loop(from, to) else null
+    }
+    /** The part begins where the song is now. */
+    fun startLoop() {
         if (isLive || tune == null) return
-        val start = inside(from)
-        val end = to?.let { min(it, if (clock.length > 0) clock.length - 0.05 else it) }
-        loop = Loop(min(start, end ?: start), end?.let { max(start, it) }?.takeIf { abs(it - start) >= 0.5 })
-        val mine = loop ?: return
-        if (mine.to != null && clock.time > mine.to) seek(mine.from)
+        loop = Loop(max(0.0, now))
+        updateEnding()
+        say("The part begins at ${clockText(now)}. Now choose where it ends.")
+    }
+    /** And here it ends. */
+    fun endLoop() {
+        val start = loop?.takeIf { it.to == null } ?: return
+        repeatPart(part(start.from, now, clock.length) ?: return say("That's too short. Let the song play a little longer."))
+    }
+    /** Plays a part again and again, until it's turned off or the song changes. */
+    fun repeatPart(part: Loop) {
+        if (isLive || tune == null || part.to == null) return
+        loop = part
+        endFade()
+        updateEnding()
+        if (now >= part.to) seek(part.from)
         tickSoon()
     }
-    fun endLoop() { loop = null }
+    fun forgetLoop() { loop = null; updateEnding(); tickSoon() }
 
     // MARK: The queue
 
@@ -1007,11 +1027,15 @@ object Player {
         tellSystem()
     }
 
-    fun say(text: String) {
+    /** With [undo] it stays longer, and there's a button that takes it back. */
+    fun say(text: String, undo: Undo? = null) {
         notice = text
+        remedy = undo
         noticing?.cancel()
-        noticing = task { delay(3500); notice = null }
+        noticing = task { delay(if (undo == null) 3500 else 7000); hush() }
     }
+    fun takeBack() { val undo = remedy ?: return; hush(); undo.act() }
+    private fun hush() { noticing?.cancel(); notice = null; remedy = null }
 
     // MARK: Video
 

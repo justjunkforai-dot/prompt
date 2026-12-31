@@ -19,6 +19,8 @@ sealed interface MusicRoute {
     data object Saved : MusicRoute
     data class MixOf(val id: String) : MusicRoute
     data object Taste : MusicRoute
+    /** A look back. The number says how many weeks, months or years ago. */
+    data class Replay(val period: com.transformer.anyformat.music.Replay.Period, val back: Int) : MusicRoute
     data object Transfer : MusicRoute
     data object Doubts : MusicRoute
 }

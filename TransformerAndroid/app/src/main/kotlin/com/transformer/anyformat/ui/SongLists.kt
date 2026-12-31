@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import android.graphics.ImageDecoder
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -20,17 +21,24 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -65,7 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.ForYou
+import com.transformer.anyformat.music.ListWriter
 import com.transformer.anyformat.music.LocalMusic
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
@@ -176,13 +187,20 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     val songs = remember(shown) { shown.filter { it.plays } }
     val keys = remember(shown) { keysOf(shown) }
     val hasMany = (tunes?.size ?: 0) > 1
-    Page(title, end = {
-        if (hasMany || songs.isNotEmpty()) GlassMore { close ->
+    val picking = rememberPicking()
+    val remover = when (kind) {
+        SongsOf.saved -> SongRemover(icon = Icons.Rounded.BookmarkRemove) { gone -> Player.say(if (gone.size == 1) "Removed “${gone[0].title}”" else "Removed ${gone.size} stations", MusicStore.unsave(gone.mapTo(HashSet()) { it.id })) }
+        SongsOf.downloads -> SongRemover("Delete", Icons.Rounded.Delete, { if (it == 1) "Delete this download?" else "Delete $it downloads?" }) { gone -> gone.forEach(::deleteDownload) }
+        else -> null
+    }
+    Page(title, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, title, remover) }, end = {
+        if (picking.isOn) PickDone(picking) else if (hasMany || songs.isNotEmpty()) GlassMore { close ->
             var leaf by remember { mutableStateOf(ListLeaf.all) }
             when (leaf) {
                 ListLeaf.sort -> SortItems(order, { leaf = ListLeaf.all }) { order = it; close() }
                 ListLeaf.keep -> KeepItems(songs, title, { leaf = ListLeaf.all }, close)
                 ListLeaf.all -> {
+                    if (songs.isNotEmpty()) MenuItem("Select songs", Icons.Rounded.CheckCircleOutline) { close(); picking.start() }
                     if (hasMany) MenuItem("Sort", more = true) { leaf = ListLeaf.sort }
                     if (songs.isNotEmpty()) {
                         MenuItem("Add all to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(songs) }
@@ -196,9 +214,9 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), list, pad.withSides(4.dp)) {
             if (hasMany) item("find", "find") { Field(filter, { filter = it }, "Find in this list", Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), Icons.Rounded.Search, end = { ClearField(filter.isNotEmpty()) { filter = "" } }) }
-            if (songs.size > 1) item("play", "play") { PlayButtons(songs, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
-            if (kind == SongsOf.liked && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
-            tuneRows(shown, keys, songs, after = 1)
+            if (songs.size > 1 && !picking.isOn) item("play", "play") { PlayButtons(songs, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
+            if (kind == SongsOf.liked && !picking.isOn && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
+            tuneRows(shown, keys, songs, after = 1, picking = picking)
             if (kind == SongsOf.files && tunes != null && filter.isBlank() && !LocalMusic.isAllowed) item("allow", "allow") { AllowPhone(Modifier.padding(horizontal = 20.dp).padding(top = if (shown.isEmpty()) 8.dp else 20.dp)) }
         }
         if (tunes == null) Centered { CircularProgressIndicator(Modifier.size(34.dp), Color.White, 3.dp) }
@@ -261,7 +279,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     companion object { const val ROW = "movable" }
 }
 
-@Suppress("EnumEntryName") private enum class PlaylistLeaf { all, sort, keep }
+@Suppress("EnumEntryName") private enum class PlaylistLeaf { all, sort, keep, cover, share }
 
 @Composable fun PlaylistScreen(id: String) {
     val playlist = MusicStore.playlist(id) ?: return
@@ -274,27 +292,44 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     val shown = arranged(playlist.tunes, order, "")
     val keys = remember(shown) { keysOf(shown) }
     val fitting = rememberKept { Fitting() }
+    val picking = rememberPicking()
+    val remover = SongRemover { gone -> Player.say(if (gone.size == 1) "Removed “${gone[0].title}”" else "Removed ${gone.size} songs", MusicStore.remove(gone.mapTo(HashSet()) { it.id }, id)) }
     LaunchedEffect(fitting.round, playlist.tunes.isEmpty()) { fitting.look(playlist.tunes) }
     Box(Modifier.fillMaxSize()) {
-        PageGlow(playlist.tunes.firstOrNull { it.art != null })
-        Page(playlist.name, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, end = {
-            if (isEditing) Box(Modifier.tap { isEditing = false }.glass(21.dp).heightIn(min = 42.dp).padding(horizontal = 18.dp), Alignment.Center) { Text("Done", style = Type.headline) }
+        PageGlow(remember(playlist.picture, playlist.tunes) { playlist.picture?.let(::ownCover) ?: playlist.tunes.firstOrNull { it.art != null } })
+        Page(playlist.name, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, begin = if (picking.isOn) ({ PickAll(picking, shown) }) else null, low = { PickingBar(picking, shown, playlist.name, remover) }, end = {
+            if (picking.isOn) PickDone(picking)
+            else if (isEditing) GlassWord("Done") { isEditing = false }
             else GlassMore { close ->
                 var leaf by remember { mutableStateOf(PlaylistLeaf.all) }
                 when (leaf) {
                     PlaylistLeaf.sort -> SortItems(order, { leaf = PlaylistLeaf.all }) { order = it; close() }
                     PlaylistLeaf.keep -> KeepItems(playlist.tunes, playlist.name, { leaf = PlaylistLeaf.all }, close)
+                    PlaylistLeaf.cover -> {
+                        MenuBack("Cover") { leaf = PlaylistLeaf.all }
+                        MenuItem("Choose another…", Icons.Rounded.Image) { close(); chooseCover(id) }
+                        MenuItem("Use the songs’ covers", Icons.Rounded.GridView) { close(); MusicStore.setPicture(null, id) }
+                    }
+                    PlaylistLeaf.share -> {
+                        MenuBack("Share playlist") { leaf = PlaylistLeaf.all }
+                        MenuItem("For Transformer", Icons.AutoMirrored.Rounded.InsertDriveFile, "A JSON file that brings back every song") { close(); share(playlist, ListWriter.Kind.json) }
+                        MenuItem("For other players", Icons.Rounded.Description, "An M3U8 file with names and links") { close(); share(playlist, ListWriter.Kind.m3u8) }
+                        MenuItem("As text", Icons.AutoMirrored.Rounded.Notes) { close(); Share.text(ListWriter.text(playlist.tunes)) }
+                    }
                     PlaylistLeaf.all -> {
                         if (playlist.tunes.isNotEmpty()) {
+                            MenuItem("Select songs", Icons.Rounded.CheckCircleOutline) { close(); picking.start() }
                             MenuItem("Sort", more = true) { leaf = PlaylistLeaf.sort }
                             MenuItem("Reorder or remove", Icons.Rounded.SwapVert) { close(); order = Order.own; isEditing = true }
                         }
                         MenuItem("Rename", Icons.Rounded.Edit) { close(); isRenaming = true }
+                        if (playlist.picture == null) MenuItem("Choose a cover…", Icons.Rounded.Image) { close(); chooseCover(id) } else MenuItem("Cover", more = true) { leaf = PlaylistLeaf.cover }
                         if (playlist.tunes.isNotEmpty()) {
                             MenuItem("Shuffle with new songs", Icons.Rounded.AutoAwesome) { close(); Feel.tap(); Player.playWithDiscoveries(playlist.tunes) }
                             MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close(); Put.next(playlist.tunes) }
                             MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(playlist.tunes) }
                             MenuItem("Download all", more = true) { leaf = PlaylistLeaf.keep }
+                            MenuItem("Share playlist", more = true) { leaf = PlaylistLeaf.share }
                         }
                         MenuLine()
                         MenuItem("Delete playlist", Icons.Rounded.Delete, danger = true) { close(); isDeleting = true }
@@ -306,11 +341,12 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
             LazyColumn(Modifier.fillMaxSize().pulled(pull), list, pad.withSides(8.dp)) {
                 item("head", "head") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-                        LivelyCover(220.dp, pull) { PlaylistCover(playlist.tunes, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp) }
+                        LivelyCover(220.dp, pull) { PlaylistCover(playlist.tunes, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, playlist.picture) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(playlist.name, Modifier.semantics { heading() }, style = Type.title2, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text(summary(playlist.tunes), style = Type.footnote, color = Theme.second)
                         }
+                        if (picking.isOn) return@Column
                         PlayButtons(shown, Modifier.widthIn(max = 420.dp))
                         KeepOfflineToggle(id, playlist.tunes, Modifier.widthIn(max = 420.dp))
                     }
@@ -321,8 +357,11 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
                         GlassButton("Find songs") { Go.to(MusicRoute.Search) }
                     }
                 }
-                tuneRows(shown, keys, after = 1) { n -> { close -> MenuItem("Remove from this playlist", Icons.Rounded.RemoveCircleOutline, danger = true) { close(); MusicStore.change(id) { it.copy(tunes = it.tunes - shown[n]) } } } }
-                if (playlist.tunes.isNotEmpty()) {
+                tuneRows(shown, keys, after = 1, picking = picking) { n -> { close -> MenuItem("Remove from this playlist", Icons.Rounded.RemoveCircleOutline, danger = true) {
+                    close()
+                    Player.say("Removed “${shown[n].title}”", MusicStore.removeAt(if (order == Order.own) n else playlist.tunes.indexOf(shown[n]), id))
+                } } }
+                if (playlist.tunes.isNotEmpty() && !picking.isOn) {
                     item("fitting", "title") {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 26.dp, bottom = 4.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Goes with this playlist", Modifier.weight(1f).semantics { heading() }, style = Type.headline)
@@ -341,7 +380,17 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         }
     }
     if (isRenaming) NameQuestion("Rename", "Rename", playlist.name, { isRenaming = false }) { name -> name.trim().takeIf { it.isNotEmpty() }?.let { new -> MusicStore.change(id) { it.copy(name = new) } } }
-    if (isDeleting) Alert("Delete “${playlist.name}”?", "Downloaded songs stay on your phone.", { isDeleting = false }, buttons = listOf(AlertButton("Delete playlist", danger = true) { Go.back(); MusicStore.deletePlaylist(id) }, AlertButton("Cancel")))
+    if (isDeleting) Alert("Delete “${playlist.name}”?", "Downloaded songs stay on your phone.", { isDeleting = false }, buttons = listOf(AlertButton("Delete playlist", danger = true) { Go.back(); Player.say("Deleted “${playlist.name}”", MusicStore.deletePlaylist(id)) }, AlertButton("Cancel")))
+}
+
+private fun chooseCover(id: String) = Pick.photos { photos ->
+    App.scope.launch {
+        val picture = Pictures.square(ImageDecoder.createSource(App.context.contentResolver, photos.firstOrNull() ?: return@launch))
+        if (picture == null) Player.say("This picture couldn't be read.") else { Feel.success(); MusicStore.setPicture(picture, id) }
+    }
+}
+private fun share(list: MusicStore.Playlist, kind: ListWriter.Kind) = App.scope.launch {
+    try { val file = withContext(Dispatchers.IO) { ListWriter.file(list.name, list.tunes, kind) }; Share.files(listOf(file)) } catch (e: java.io.IOException) { Library.fail(e.told) }
 }
 
 /** Songs that would go with a playlist, to add with one tap. */
@@ -407,7 +456,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
                 Player.say(if (added == 0) "Already in “${list.name}”" else "Added to “${list.name}”")
                 close()
             }.testTag("file-" + list.name).heightIn(min = 60.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                PlaylistCover(list.tunes, Modifier.size(48.dp))
+                PlaylistCover(list.tunes, Modifier.size(48.dp), picture = list.picture)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                     Text(list.name, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(summary(list.tunes), style = Type.footnote, color = Theme.second)
@@ -419,6 +468,5 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     if (isNaming) NameQuestion("New playlist", "Create", close = { isNaming = false }) { MusicStore.makePlaylist(it, tunes); Player.say("Saved to your playlists"); close() }
 }
 
-/** The small cross at the end of a field. There's more to tap than one sees. */
-/** Keeps its place while there is nothing to clear, so that the field stays as tall as it is. */
+/** The small cross at the end of a field. There's more to tap than one sees, and it keeps its place while there's nothing to clear: the field stays as tall as it is. */
 @Composable fun ClearField(isThere: Boolean = true, onTap: () -> Unit) = Box(Modifier.size(24.dp), Alignment.Center) { if (isThere) IconTap(Icons.Rounded.Cancel, "Clear", Modifier.requiredSize(44.dp), size = 18.dp, tint = Theme.second, onTap = onTap) }

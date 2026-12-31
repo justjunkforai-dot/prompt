@@ -115,6 +115,7 @@ object Covers {
     private suspend fun data(tune: Tune, step: Int): ByteArray? {
         val art = tune.art ?: return (tune.file ?: MusicStore.file(tune)?.file)?.let(::inside)
         if (art.startsWith("file:")) return runCatching { File(URI(art)).readBytes() }.getOrNull()
+        if (art.startsWith("own:")) return Beside.data("covers", art)
         // What was put next to a download is sharp enough for lists, and for everything when there's nothing better.
         if (step <= KEPT || Offline.isOn) Beside.data("covers", art)?.let { return it }
         val url = tune.cover(step) ?: return null
@@ -192,7 +193,7 @@ object Covers {
     /** For songs that are kept: their cover stays with them, for when there's no internet. */
     suspend fun keep(tune: Tune) = withContext(Dispatchers.IO) {
         val art = tune.art ?: return@withContext
-        if (art.startsWith("file:") || Beside.data("covers", art) != null) return@withContext
+        if (art.startsWith("file:") || art.startsWith("own:") || Beside.data("covers", art) != null) return@withContext
         val data = tune.cover(KEPT)?.let { fetch(it) }?.takeIf(::isPicture) ?: return@withContext
         Beside.keep(data, "covers", art)
     }

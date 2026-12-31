@@ -194,8 +194,9 @@ private fun symbol(tune: Tune): ImageVector = when (tune.kind) {
 }
 private val white = ColorFilter.tint(Color.White)
 
-/** Four covers together, or the first when there aren't that many. */
-@Composable fun PlaylistCover(tunes: List<Tune>, modifier: Modifier = Modifier, radius: Dp = 10.dp) {
+/** The user's own [picture], or four covers together, or the first when there aren't that many. */
+@Composable fun PlaylistCover(tunes: List<Tune>, modifier: Modifier = Modifier, radius: Dp = 10.dp, picture: String? = null) {
+    if (picture != null) return CoverPicture(remember(picture) { ownCover(picture) }, modifier, radius)
     val pictures = remember(tunes) { tunes.asSequence().filter { it.art != null }.distinctBy(Covers::name).take(4).toList() }
     if (pictures.size < 4) return CoverPicture(pictures.firstOrNull() ?: tunes.firstOrNull() ?: nothing, modifier, radius)
     Layout({ for (tune in pictures) CoverPicture(tune, radius = 0.dp, hasEdge = false) }, modifier.clip(RoundedCornerShape(radius))) { parts, room ->
@@ -205,6 +206,8 @@ private val white = ColorFilter.tint(Color.White)
         layout(wide, high) { made.forEachIndexed { n, one -> one.place(if (n % 2 == 0) 0 else left, if (n < 2) 0 else top) } }
     }
 }
+/** A picture of the user's own is loaded like any other cover. */
+fun ownCover(picture: String) = Tune("playlist", "own", picture, "", art = picture)
 private val nothing = Tune("playlist", "none", "", "")
 
 /** The colours of a cover, once they're known. */

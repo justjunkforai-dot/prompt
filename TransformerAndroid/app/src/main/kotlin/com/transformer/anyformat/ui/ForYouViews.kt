@@ -32,10 +32,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -158,15 +161,24 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
         val soft = with(LocalDensity.current) { 48.dp.toPx() }
         val keys = remember(mix.tunes) { keysOf(mix.tunes) }
         val rows = if (mix.isReleases) rememberRows(mix.tunes, maxWidth) else emptyList()
+        val picking = rememberPicking()
         PageGlow(remember(mix.tunes) { mix.tunes.firstOrNull { it.art != null } })
-        Page(mix.title, solid = { ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, end = {
+        Page(mix.title, solid = { ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, mix.tunes) }) else null, low = { PickingBar(picking, mix.tunes, mix.title) }, end = {
+            if (picking.isOn) return@Page PickDone(picking)
             if (id == "fresh" && !Offline.isOn) { if (Fresh.isChecking) Box(Modifier.size(42.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) } else GlassIcon(Icons.Rounded.Refresh, "Look for new songs") { Feel.tap(); App.scope.launch { Fresh.check(again = true) } } }
+            if (!mix.isReleases && mix.tunes.isNotEmpty()) GlassMore { close ->
+                MenuItem("Select songs", Icons.Rounded.CheckCircleOutline) { close(); picking.start() }
+                MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close(); Put.next(mix.tunes) }
+                MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(mix.tunes) }
+                MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); Library.filing = mix.tunes }
+            }
         }) { pad ->
             LazyColumn(Modifier.fillMaxSize().pulled(pull), list, pad.withSides(8.dp)) {
                 item("head", "head") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = if (mix.isReleases) 22.dp else 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                         LivelyCover(side, pull) { MixCover(mix, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp)) }
                         Text(mix.detail, style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
+                        if (picking.isOn) return@Column
                         if (!mix.isReleases) {
                             PlayButtons(mix.tunes, Modifier.widthIn(max = 420.dp))
                             KeepButtons(mix.tunes, mix.title, mix.title)
@@ -174,7 +186,7 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
                         if (id == "fresh") FreshOptions(mix.tunes)
                     }
                 }
-                if (mix.isReleases) cardRows(rows, 1) else tuneRows(mix.tunes, keys, after = 1)
+                if (mix.isReleases) cardRows(rows, 1) else tuneRows(mix.tunes, keys, after = 1, picking = picking)
             }
         }
     }
