@@ -9,10 +9,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,7 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
@@ -71,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -124,13 +127,16 @@ internal object Words {
         try { lyrics = Words.of(tune) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.told }
     }
     val found = lyrics
+    var sharing by remember { mutableStateOf<LyricsShare?>(null) }
+    fun share(lines: List<LyricLine>, n: Int) { if (!lines[n].isDots && lines[n].text.isNotBlank()) { Feel.land(); sharing = LyricsShare(tune, lines, n) } }
     Box(Modifier.fillMaxSize().testTag("lyrics")) {
         if (problem != null) Said(problem!!, low) { GlassButton("Try again") { turn++ } }
         else if (found == null) Waiting(Modifier.padding(bottom = low))
         else if (found.lines.none { it.text.isNotBlank() }) Said("No lyrics were found for this one.", low)
-        else if (found.timed) Sung(found, low, quiet, touched)
-        else Read(found, low, quiet, pulls, touched)
+        else if (found.timed) Sung(found, low, quiet, touched, ::share)
+        else Read(found, low, quiet, pulls, touched, ::share)
     }
+    sharing?.let { Sheet({ sharing = null }, "Share lyrics") { LyricsSharing(it) } }
 }
 
 @Composable private fun Said(text: String, low: Dp, more: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize().padding(bottom = low, start = 24.dp, end = 24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
@@ -168,16 +174,17 @@ private fun Modifier.fades(low: Dp, quiet: () -> Float): Modifier = graphicsLaye
 }
 
 /** Lyrics without times: just to read. */
-@Composable private fun Read(lyrics: Lyrics, low: Dp, quiet: () -> Float, pulls: NestedScrollConnection, touched: () -> Unit) {
-    val lines = remember(lyrics) { lyrics.lines.map { it.text.trim() } }
+@Composable private fun Read(lyrics: Lyrics, low: Dp, quiet: () -> Float, pulls: NestedScrollConnection, touched: () -> Unit, held: (List<LyricLine>, Int) -> Unit) {
+    val lines = remember(lyrics) { LyricLine.from(lyrics) }
     LazyColumn(Modifier.fillMaxSize().fades(low, quiet).nestedScroll(pulls).pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(); touched() } } }, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 26.dp, bottom = low + 90.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        items(lines) { Text(it, Modifier.fillMaxWidth(), Color.White.copy(0.92f), style = Type.title3.copy(textDirection = TextDirection.Content)) }
+        itemsIndexed(lines) { n, line -> Text(line.text.trim(), Modifier.fillMaxWidth().pointerInput(line) { detectTapGestures(onLongPress = { held(lines, n) }) }
+            .semantics { if (line.text.isNotBlank()) onLongClick("Share lyrics") { held(lines, n); true } }, Color.White.copy(0.92f), style = Type.title3.copy(textDirection = TextDirection.Content)) }
         lyrics.from?.let { item { Text("Lyrics from $it", Modifier.padding(top = 18.dp), Color.White.copy(0.4f), style = Type.caption) } }
     }
 }
 
 /** Lyrics that know when they're sung. */
-@Composable private fun Sung(lyrics: Lyrics, low: Dp, quiet: () -> Float, touched: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().fades(low, quiet)) {
+@Composable private fun Sung(lyrics: Lyrics, low: Dp, quiet: () -> Float, touched: () -> Unit, held: (List<LyricLine>, Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().fades(low, quiet)) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val u = density.density
     val wide = constraints.maxWidth
@@ -193,11 +200,11 @@ private fun Modifier.fades(low: Dp, quiet: () -> Float): Modifier = graphicsLaye
         val texts = withContext(Dispatchers.Default) { lines.map { if (it.isDots) null else measurer.measure(it.text, style, constraints = limits) } }
         value = LyricFlow(lines, texts, PAD * u, 30 * u, room, u).apply { begin(LyricLine.current(lines, Player.now)) }
     }
-    flow?.let { Lines(it, lyrics.from, touched) }
+    flow?.let { Lines(it, lyrics.from, touched, held) }
 }
 private const val PAD = 12f
 
-@Composable private fun Lines(flow: LyricFlow, from: String?, touched: () -> Unit) {
+@Composable private fun Lines(flow: LyricFlow, from: String?, touched: () -> Unit, held: (List<LyricLine>, Int) -> Unit) {
     val lines = flow.lines
     // Nobody reads along behind a dark screen.
     val isSeen by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -235,13 +242,13 @@ private const val PAD = 12f
         for (n in flow.first..flow.last) key(n) {
             val line = lines[n]
             val tap = { touched(); flow.back(); Player.seek(line.start + 0.01); Feel.tap(); if (!Player.isPlaying) Player.resume() }
-            if (line.isDots) Dots(flow, n, tap) else Line(flow, n, tap)
+            if (line.isDots) Dots(flow, n, tap) else Line(flow, n, tap) { touched(); held(lines, n) }
         }
         if (from != null && flow.last == lines.lastIndex) Text("Lyrics from $from", Modifier.graphicsLayer { translationY = flow.y(lines.lastIndex) + flow.height(lines.lastIndex) + 12.dp.toPx(); alpha = 0.4f }.padding(horizontal = PAD.dp), style = Type.caption)
     }
 }
 
-@Composable private fun Line(flow: LyricFlow, n: Int, onTap: () -> Unit) {
+@Composable private fun Line(flow: LyricFlow, n: Int, onTap: () -> Unit, onHold: () -> Unit) {
     val text = flow.texts[n] ?: return
     val source = remember { MutableInteractionSource() }
     val isPressed by source.collectIsPressedAsState()
@@ -259,7 +266,7 @@ private const val PAD = 12f
             compositingStrategy = CompositingStrategy.Offscreen
             if (Build.VERSION.SDK_INT >= 31) renderEffect = light?.effect(density, press > 0)
         } }
-    }.clickable(source, null, role = Role.Button, onClickLabel = "Play from here", onClick = onTap).semantics { contentDescription = flow.lines[n].text }.drawBehind {
+    }.combinedClickable(source, null, role = Role.Button, onClickLabel = "Play from here", onLongClickLabel = "Share lyrics", onLongClick = onHold, hapticFeedbackEnabled = false, onClick = onTap).semantics { contentDescription = flow.lines[n].text }.drawBehind {
         if (press > 0) drawRoundRect(Color.White, Offset(0f, 4.dp.toPx()), Size(size.width, size.height - 8.dp.toPx()), CornerRadius(14.dp.toPx()), alpha = 0.13f * press)
         drawText(text, Color.White, Offset(flow.pad, flow.pad))
     })

@@ -47,6 +47,7 @@ import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.json
 import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.ListWriter
+import com.transformer.anyformat.music.Lyrics
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Replay
@@ -58,6 +59,8 @@ import com.transformer.anyformat.ui.CardState
 import com.transformer.anyformat.ui.Covers
 import com.transformer.anyformat.ui.Doors
 import com.transformer.anyformat.ui.Library
+import com.transformer.anyformat.ui.LyricLine
+import com.transformer.anyformat.ui.LyricsPick
 import com.transformer.anyformat.ui.MusicFront
 import com.transformer.anyformat.ui.MusicRoute
 import com.transformer.anyformat.ui.Pictures
@@ -66,6 +69,7 @@ import com.transformer.anyformat.ui.ReplayRow
 import com.transformer.anyformat.ui.Root
 import com.transformer.anyformat.ui.SongPicking
 import com.transformer.anyformat.ui.TransformerTheme
+import com.transformer.anyformat.ui.lyricsCard
 import com.transformer.anyformat.ui.ownCover
 import com.transformer.anyformat.ui.replayPicture
 import java.io.ByteArrayOutputStream
@@ -453,6 +457,15 @@ class MusicToolsTest : ScreenTest() {
 
     private fun keep(image: Bitmap, name: String) = File("../build/shots/music/$name.png").apply { parentFile?.mkdirs() }.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
+    @Test fun pickingLines() {
+        val lines = LyricLine.from(Lyrics(List(8) { Lyrics.Line(it * 3.0, "Line $it") }, true))
+        assertEquals("one line always stays", listOf("Line 4"), LyricsPick(4).toggle(4)?.text(lines))
+        val five = listOf(6, 1, 2, 7).fold(LyricsPick(4)) { pick, n -> pick.toggle(n)!! }
+        assertNull("five are enough", five.toggle(3))
+        assertEquals("in the order they're sung", listOf("Line 1", "Line 2", "Line 4", "Line 6", "Line 7"), five.text(lines))
+        assertEquals(LyricsPick.MOST, five.toggle(1)!!.toggle(3)!!.text(lines).size)
+    }
+
     @Test fun cardsAreDrawn() {
         val look = done { Pictures.look(MusicSamples.song(2)) }
         assertNotNull(look.cover); assertEquals(4, look.tints.size)
@@ -461,6 +474,10 @@ class MusicToolsTest : ScreenTest() {
         assertEquals(1080 to 1920, full.width to full.height)
         val little = done { Pictures.draw(emptyList(), replayPicture("All time", Replay(listOf(Taste.Listen(tune("Heard"), System.currentTimeMillis(), 1.0, false, false)), Replay.Period.always), Pictures.Look(null, emptyList()))) }
         assertEquals(1080 to 1920, little.width to little.height)
-        keep(full, "card-replay"); keep(little, "card-little")
+        val one = done { Pictures.draw(look.tints, lyricsCard(MusicSamples.song(2), listOf("Only one line"), look)) }
+        val five = done { Pictures.draw(emptyList(), lyricsCard(MusicSamples.long, List(4) { "A line that is so long that it doesn't fit" } + "ضوء الصباح على البحر", Pictures.Look(null, emptyList()))) }
+        assertEquals(1080, one.width); assertEquals(1080, five.width)
+        assertTrue("it grows with the words", five.height > one.height + 600)
+        keep(full, "card-replay"); keep(little, "card-little"); keep(one, "card-line"); keep(five, "card-lines")
     }
 }

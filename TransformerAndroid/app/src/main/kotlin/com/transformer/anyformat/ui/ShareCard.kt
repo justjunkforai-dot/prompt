@@ -49,6 +49,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -74,12 +75,13 @@ import kotlinx.coroutines.withContext
 class CardPaper {
     private val measurer = TextMeasurer(createFontFamilyResolver(App.context), Density(SCALE, 1f), LayoutDirection.Ltr, 0)
 
-    /** Words in at most so many [lines], made smaller down to [least] of their size when they don't fit. */
-    fun words(text: String, size: Float, weight: Int, width: Float, light: Float = 1f, lines: Int = 1, least: Float = 1f): TextLayoutResult {
+    /** Words in at most so many [lines], made smaller down to [least] of their size when they don't fit. Those that fill the [width] stand on the side where their writing begins. */
+    fun words(text: String, size: Float, weight: Int, width: Float, light: Float = 1f, lines: Int = 1, least: Float = 1f, fills: Boolean = false): TextLayoutResult {
+        val room = (width * SCALE).toInt()
         var part = 1f
         while (true) {
-            val style = TextStyle(Color.White.copy(light), (size * part).sp, FontWeight(weight), fontFamily = Letters, lineHeight = (size * part * 1.2f).sp)
-            val made = measurer.measure(text, style, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = (width * SCALE).toInt()))
+            val style = TextStyle(Color.White.copy(light), (size * part).sp, FontWeight(weight), fontFamily = Letters, lineHeight = (size * part * 1.2f).sp, textDirection = TextDirection.Content)
+            val made = measurer.measure(text, style, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(if (fills) room else 0, room))
             if (!made.hasVisualOverflow || part <= least) return made
             part = max(least, part - 0.05f)
         }
@@ -157,7 +159,7 @@ object Pictures {
     /** What a card shows of a song: its cover, and one lively colour from every quarter of it. */
     class Look(val cover: ImageBitmap?, val tints: List<Color>)
     suspend fun look(tune: Tune?): Look {
-        val cover = tune?.let { Covers.load(it, 560) } ?: return Look(null, emptyList())
+        val cover = tune?.let { Faces.load(it, 560) } ?: return Look(null, emptyList())
         val tints = Pools.of(cover)?.tints.orEmpty()
         // What lies in the graphics chip's memory can't be drawn on paper.
         val soft = cover.asAndroidBitmap().let { image -> if (image.config == Bitmap.Config.HARDWARE) withContext(Dispatchers.Default) { image.copy(Bitmap.Config.ARGB_8888, false) } else image }

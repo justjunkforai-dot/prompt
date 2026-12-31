@@ -1,8 +1,18 @@
 package com.transformer.anyformat
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.Lyrics
@@ -18,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 class LyricsTest : PlayerFilms() {
     private val words = listOf(0.0 to "", 8.0 to "The morning comes in quietly", 11.0 to "through paper boats and glass", 14.0 to "and all the light we kept for later", 17.5 to "is running down the stairs", 21.0 to "♪", 29.0 to "Hold on",
@@ -117,4 +128,33 @@ class LyricsTest : PlayerFilms() {
     }
 
     @Test fun plain() { starts(10.0, timed = false); look(); Words.stub = { Lyrics(emptyList(), false) }; Words.forget(); rule.runOnUiThread { player("index", 1) }; settles(); look(); film("lyrics-plain", 2, 420) }
+
+    /** A line that's held becomes a card. */
+    private fun shares(name: String) {
+        rule.onNodeWithContentDescription("hold on to the harbour").performTouchInput { longClick() }; settles()
+        wait("the card should be drawn") { rule.mainClock.advanceTimeBy(48); rule.onAllNodesWithTag("lyrics-picture").fetchSemanticsNodes().isNotEmpty() }; settles()
+        rule.onNodeWithTag("line-hold on to the harbour").assertIsSelected()
+        rule.onNodeWithTag("line-hold on to the harbour").performClick()
+        rule.onNodeWithTag("line-Hold on").assertIsNotSelected().performClick(); settles()
+        rule.onNodeWithTag("line-hold on to the harbour").assertIsSelected()
+        rule.onNodeWithTag("line-Hold on").assertIsSelected()
+        picture(name)
+    }
+    @Test fun sharing() {
+        starts(32.0)
+        val before = Player.now
+        shares("music/lyrics-share")
+        assertEquals("holding a line isn't jumping to it", before, Player.now, 2.0)
+        for (more in listOf("through paper boats and glass", "is running down the stairs", "Say it slow", "say it like the sea does")) if (rule.onAllNodesWithTag("line-$more").fetchSemanticsNodes().isNotEmpty()) rule.onNodeWithTag("line-$more").performClick()
+        settles()
+        assertTrue(rule.onAllNodes(isSelected() and hasTagLike("line-")).fetchSemanticsNodes().size <= 5)
+    }
+    private fun hasTagLike(begin: String) = SemanticsMatcher("begins with $begin") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith(begin) == true }
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi") @Test fun sharingLyingDown() { starts(32.0); shares("music/lyrics-share-land") }
+    @Test fun sharingPlainWords() {
+        starts(10.0, timed = false)
+        rule.onNodeWithText("The morning comes in quietly").performTouchInput { longClick() }; settles()
+        rule.onNodeWithTag("line-The morning comes in quietly").assertIsSelected()
+        rule.onNodeWithText("Choose up to 5 lines").assertExists()
+    }
 }
