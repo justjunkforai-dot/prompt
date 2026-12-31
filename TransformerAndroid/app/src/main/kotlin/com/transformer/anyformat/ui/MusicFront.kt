@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoveToInbox
@@ -220,10 +221,12 @@ private fun LazyListScope.libraryParts(downloads: Int, name: () -> Unit) {
     if (Fresh.mix != null) item("fresh", "list") { FreshRow(Modifier.animateItem().comes(8)) }
     items(all.playlists, { it.id }, { "list" }) { playlist ->
         val spot = rememberSpot()
-        ListRow(playlist.name, songCount(playlist.tunes.size), Modifier.animateItem().comes(9 + all.playlists.indexOf(playlist)), "playlist-" + playlist.name, { PlaylistCover(playlist.tunes, it.zooms(spot)) }, items = { close ->
+        ListRow(playlist.name, songCount(playlist.tunes.size), Modifier.animateItem().comes(9 + all.playlists.indexOf(playlist)), "playlist-" + playlist.name, { PlaylistCover(playlist.tunes, it.zooms(spot), picture = playlist.picture) }, items = { close ->
             MenuItem("Play", Icons.Rounded.PlayArrow, enabled = playlist.tunes.isNotEmpty()) { close(); Player.play(playlist.tunes) }
             MenuItem("Shuffle", Icons.Rounded.Shuffle, enabled = playlist.tunes.isNotEmpty()) { close(); Player.play(playlist.tunes, shuffled = true) }
             MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic, enabled = playlist.tunes.isNotEmpty()) { close(); Put.last(playlist.tunes) }
+            MenuLine()
+            MenuItem("Delete playlist", Icons.Rounded.Delete, danger = true) { close(); Player.say("Deleted “${playlist.name}”", MusicStore.deletePlaylist(playlist.id)) }
         }) { Go.to(MusicRoute.Playlist(playlist.id), spot) }
     }
 }

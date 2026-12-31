@@ -67,7 +67,7 @@ internal fun LazyListScope.offlineParts(saved: List<Tune>, files: List<Tune>) {
         item("lists", "title") { ShelfTitle("Your lists", Modifier.comes(1).padding(bottom = 6.dp), Type.title3) }
         items(lists, { "kept " + it.key }, { "list" }) { list ->
             val spot = rememberSpot()
-            ListRow(list.name, "${list.tunes.count(Offline::has)} of ${list.tunes.size} here", Modifier.comes(2), "", { PlaylistCover(list.tunes, it.zooms(spot)) }) {
+            ListRow(list.name, "${list.tunes.count(Offline::has)} of ${list.tunes.size} here", Modifier.comes(2), "", { PlaylistCover(list.tunes, it.zooms(spot), picture = list.picture) }) {
                 Go.to(when (list.key) { "liked" -> MusicRoute.Liked; "fresh" -> MusicRoute.MixOf("fresh"); else -> MusicRoute.Playlist(list.key) }, spot)
             }
         }

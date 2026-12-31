@@ -134,7 +134,7 @@ object Transfer {
     /** Files like "my_spotify_data.zip", which are shared to the app to be read, not to be kept. */
     fun isExport(name: String): Boolean {
         val plain = name.lowercase()
-        return plain.substringAfterLast('.', "") in setOf("zip", "csv", "json") && listOf("spotify", "exportify", "tunemymusic", "tune my music", "soundiiz").any { it in plain }
+        return plain.substringAfterLast('.', "") in setOf("zip", "csv", "json") && listOf("spotify", "exportify", "tunemymusic", "tune my music", "soundiiz", ListWriter.MARK.lowercase()).any { it in plain }
     }
 
     fun read(files: List<Uri>) = read("Reading…") {
