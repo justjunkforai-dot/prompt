@@ -3,6 +3,8 @@ package com.transformer.anyformat
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -155,7 +157,8 @@ class MusicListsTest : ScreenTest() {
         val song = MusicSamples.songs(5)
         MusicStore.replace(MusicStore.Contents(playlists = listOf(MusicStore.Playlist("p", "Evening", listOf(song[0], song[1], song[2], song[0], song[3], song[4])))))
         show(MusicRoute.Playlist("p"))
-        rule.onNodeWithContentDescription("More").performClick(); settle()
+        // The big player waits out of sight with a button of the same name.
+        rule.onNode(hasContentDescription("More") and !hasTestTag("now-more")).performClick(); settle()
         rule.onNodeWithText("Reorder or remove").performClick(); settle()
         picture("music/editing")
         rule.onNodeWithContentDescription("Move ${song[1].title}").performTouchInput { down(center); repeat(12) { moveBy(Offset(0f, 30f)) } }

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
 /** What happens whenever the app comes to the front or leaves it. */
 object Comings {
     suspend fun back() { Transfer.sync(); com.transformer.anyformat.music.Fresh.check() }
-    fun gone() { com.transformer.anyformat.music.Fresh.plan(); com.transformer.anyformat.music.MusicStore.save(); com.transformer.anyformat.music.ForYou.save() }
+    fun gone() { com.transformer.anyformat.music.Fresh.plan(); com.transformer.anyformat.music.MusicStore.save(); com.transformer.anyformat.music.ForYou.save(); com.transformer.anyformat.music.Player.save() }
 }
 
 /** Asks for permissions, in the moment they're needed. */

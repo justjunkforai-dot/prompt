@@ -62,6 +62,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.transformer.anyformat.music.Tiles
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -378,7 +381,23 @@ private class Kind(val info: AppWidgetProviderInfo, val name: String, val about:
             }
         }
         for (kind in found) WidgetCard(kind, if (manager.isRequestPinAppWidgetSupported) { { Feel.tap(); runCatching { manager.requestPinAppWidget(kind.info.provider, null, null) } } } else null)
+        if (Tiles.canOffer) TilesCard()
         Text(when (inUse) { 0 -> "No widgets are in use yet."; 1 -> "One widget is in use."; else -> "$inUse widgets are in use." }, Modifier.testTag("widgets-state").padding(horizontal = 4.dp), style = Type.footnote, color = Theme.second)
+    }
+}
+/** The buttons next to the ones for Wi-Fi and the torch. Android asks before it adds one. */
+@Composable private fun TilesCard() = Column(Modifier.testTag("tiles").fillMaxWidth().pane(18.dp).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Quick settings", style = Type.headline)
+        Text("Buttons next to the ones for Wi-Fi and the torch. Pull down from the top of the screen to use them.", style = Type.footnote, color = Theme.second)
+    }
+    for (kind in Tiles.Kind.entries) {
+        val name = stringResource(kind.title)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(kind.sign), null, Modifier.size(22.dp), Color.White)
+            Text(name, Modifier.weight(1f), style = Type.subheadline)
+            GlassButton("Add", Modifier.semantics { contentDescription = "Add $name" }) { Feel.tap(); Tiles.offer(kind) }
+        }
     }
 }
 @Composable private fun ColumnScope.WidgetCard(kind: Kind, add: (() -> Unit)?) = Column(Modifier.fillMaxWidth().pane(18.dp).padding(14.dp), Arrangement.spacedBy(12.dp)) {

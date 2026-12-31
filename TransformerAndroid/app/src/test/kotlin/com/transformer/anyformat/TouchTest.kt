@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -163,7 +166,8 @@ class TouchTest : PlayerFilms() {
         set { Player.problem = Downloader.Problem("YouTube wants to know that you're not a robot.", true) }
         go(900)
         assertEquals(1, rule.onAllNodesWithText("This didn't play").fetchSemanticsNodes().size)
-        assertEquals(1, rule.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        // Without internet, the page behind the question has a button of the same name.
+        assertEquals(1, rule.onAllNodes(hasText("Try again") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().size)
         rule.onAllNodesWithText("Sign in to YouTube").assertCountEquals(1)
         rule.onAllNodesWithText("OK").onFirst().performTouchInput { click() }; go(600); rule.waitForIdle()
         assertEquals(null, Player.problem)

@@ -45,7 +45,7 @@ object SampleStart {
             songSample(n, com.transformer.anyformat.music.Tune.file(file).copy(artist = artist, album = "First Songs", art = Uri.fromFile(art).toString(), duration = 200.0))
         }
     }
-    private fun songSample(n: Int, tune: com.transformer.anyformat.music.Tune) { com.transformer.anyformat.music.LocalMusic.known += tune.id to tune }
+    private fun songSample(n: Int, tune: com.transformer.anyformat.music.Tune) { com.transformer.anyformat.music.LocalMusic.known += tune.id to tune; if (n == 1) com.transformer.anyformat.ui.Words.keep(tune, lyrics) }
 
     /** Words for a song that doesn't exist, with a break in the middle. */
     private val lyrics get() = com.transformer.anyformat.music.Lyrics(listOf(

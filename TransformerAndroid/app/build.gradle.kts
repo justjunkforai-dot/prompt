@@ -79,6 +79,8 @@ android {
             System.getenv("MAVEN_MIRROR")?.let { mirror -> it.systemProperty("robolectric.dependency.repo.url", mirror) }
             it.jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED", "-Xss8m")
             it.maxHeapSize = "2g"
+            // Pictures live outside of Java's own memory, and pile up until the computer has none left.
+            it.setForkEvery(6)
         }
     }
     lint { checkReleaseBuilds = false }
