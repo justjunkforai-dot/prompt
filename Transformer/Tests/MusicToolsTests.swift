@@ -48,4 +48,34 @@ final class MusicToolsTests: XCTestCase {
         store.toggleLike(song)
         XCTAssertNil(store.added(song), "gone is gone")
     }
+
+    // MARK: Lyrics
+
+    func testPickingLines() {
+        let lines = LyricLine.from(Lyrics(lines: (0..<8).map { .init(time: Double($0) * 3, text: "Line \($0)") }, timed: true, from: nil))
+        var pick = LyricsPick(4)
+        XCTAssertTrue(pick.toggle(4))
+        XCTAssertEqual(pick.text(lines), ["Line 4"], "one line always stays")
+        for n in [6, 1, 2, 7] { XCTAssertTrue(pick.toggle(n)) }
+        XCTAssertFalse(pick.toggle(3), "five are enough")
+        XCTAssertEqual(pick.text(lines), ["Line 1", "Line 2", "Line 4", "Line 6", "Line 7"], "in the order they're sung")
+        XCTAssertTrue(pick.toggle(1))
+        XCTAssertTrue(pick.toggle(3))
+        XCTAssertEqual(pick.text(lines).count, LyricsPick.most)
+    }
+
+    func testCardsAreDrawn() async throws {
+        let cover = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { UIColor.orange.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 300, height: 300)) }
+        let tints = await LivingCoverView.glow(cover).tints
+        XCTAssertEqual(tints.count, 4)
+        let one = try XCTUnwrap(Pictures.draw(LyricsCard(tune: tune("Short"), lines: ["Only one line"], cover: cover, tints: tints)))
+        let five = try XCTUnwrap(Pictures.draw(LyricsCard(tune: tune("Long"), lines: Array(repeating: "A line that is so long that it doesn't fit", count: 5), cover: nil, tints: [])))
+        XCTAssertEqual(one.cgImage?.width, 1080)
+        XCTAssertEqual(five.cgImage?.width, 1080)
+        XCTAssertGreaterThan(five.size.height, one.size.height + 200, "it grows with the words")
+        let replay = Replay([.init(tune: tune("Heard"), date: Date(), share: 1, skipped: false, automatic: false)], .always)
+        let picture = try XCTUnwrap(Pictures.draw(ReplayPicture(title: "All time", replay: replay, cover: cover, tints: tints)))
+        XCTAssertEqual(picture.cgImage?.width, 1080)
+        XCTAssertEqual(picture.cgImage?.height, 1920)
+    }
 }

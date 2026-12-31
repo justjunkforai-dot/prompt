@@ -48,12 +48,14 @@ struct LyricsView: View {
     @State private var owner = ""
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
+    /// A line was held to share it.
+    @State private var sharing: LyricsShare?
     @MainActor static var kept: [String: Lyrics] = [:]
 
     var body: some View {
         Group {
             if let lyrics, !lyrics.lines.isEmpty {
-                if lyrics.timed { FlowingLyrics(lines: lines, from: lyrics.from, moved: moved).id(owner) } else { plain(lyrics) }
+                if lyrics.timed { FlowingLyrics(lines: lines, from: lyrics.from, moved: moved, held: share).id(owner) } else { plain(lyrics) }
             } else if lyrics != nil {
                 VStack(spacing: 10) { Image(systemName: "quote.bubble").font(.largeTitle); Text("No lyrics were found for this one.") }.foregroundStyle(.white.opacity(0.6))
             } else { Waiting(problem: problem) { attempt += 1 } }
@@ -61,6 +63,7 @@ struct LyricsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transition(.opacity)
         .accessibilityIdentifier("lyrics")
+        .sheet(item: $sharing) { LyricsSharing($0).asSheet() }
         .task(id: tune.id + "\(attempt)") {
             problem = nil
             if let known = Self.kept[tune.id] { return show(known) }
@@ -74,6 +77,12 @@ struct LyricsView: View {
         }
     }
 
+    private func share(_ line: LyricLine) {
+        guard owner == tune.id, !line.isDots, !line.text.isEmpty else { return }
+        Feel.land()
+        sharing = LyricsShare(tune: tune, lines: lines, first: line.id)
+    }
+
     private func show(_ found: Lyrics) {
         owner = tune.id
         lines = LyricLine.from(found)
@@ -83,7 +92,13 @@ struct LyricsView: View {
     private func plain(_ lyrics: Lyrics) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 9) {
-                ForEach(lines) { Text($0.text.isEmpty ? " " : $0.text).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(lines) { line in
+                    Text(line.text.isEmpty ? " " : line.text).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        // Without a tap before it, holding would keep the text from being scrolled.
+                        .onTapGesture {}
+                        .onLongPressGesture(minimumDuration: 0.4) { share(line) }
+                        .accessibilityAction(named: "Share lyrics") { share(line) }
+                }
                 LyricsSource(name: lyrics.from)
             }
             .padding(.vertical, 28).padding(.horizontal, 12)
@@ -108,6 +123,8 @@ private struct FlowingLyrics: View {
     let lines: [LyricLine]
     let from: String?
     let moved: () -> Void
+    /// A line was held.
+    let held: (LyricLine) -> Void
     @State private var now: Int?
     /// Where every line is in the text.
     @State private var tops: [Int: CGFloat] = [:]
@@ -197,7 +214,9 @@ private struct FlowingLyrics: View {
             withAnimation(.easeOut(duration: 0.4).delay(0.12)) { touched = nil }
             withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) { free = nil; now = line.id }
         }
+        .onLongPressGesture(minimumDuration: 0.4) { held(line) }
         .accessibilityElement(children: .ignore).accessibilityLabel(line.isDots ? "Music" : line.text).accessibilityAddTraits(isNow ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: "Share lyrics") { held(line) }
     }
 
     // MARK: Scrolling
