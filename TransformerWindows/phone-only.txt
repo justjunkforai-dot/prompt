@@ -51,3 +51,17 @@ music/Board.kt
 ui/Root.kt
 ui/PrivateWindow.kt
 ui/AppIcon.kt
+# The interface: a big window with a mouse is another thing than a phone in the hand.
+ui/Tap.kt
+ui/Touches.kt
+ui/Press.kt
+ui/TouchLog.kt
+ui/Glide.kt
+ui/Sheets.kt
+ui/Page.kt
+ui/PageHead.kt
+ui/TuneViews.kt
+ui/MusicFrontScreen.kt
+ui/PlayerCard.kt
+ui/NowPlaying.kt
+ui/Stack.kt

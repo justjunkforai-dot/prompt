@@ -226,7 +226,7 @@ CALL(void, fullScreen, jlong window, jboolean on) {
 }
 CALL(jboolean, isFullScreen, jlong window) { LOCKED; auto found = bars.find((HWND)window); return found != bars.end() && found->second.full; }
 
-/// 0 as it was, 1 minimize, 2 maximize, 3 the menu of the window, 4 to the front, 5 close.
+/// 0 as it was, 1 minimize, 2 maximize, 3 the menu of the window, 4 to the front, 5 close, 6 it's there and draws, but nobody can see it.
 CALL(void, windowDo, jlong window, jint what) {
     HWND h = (HWND)window; if (!IsWindow(h)) return;
     if (what == 0) ShowWindowAsync(h, SW_RESTORE);
@@ -240,6 +240,7 @@ CALL(void, windowDo, jlong window, jint what) {
     });
     else if (what == 4) { if (IsIconic(h)) ShowWindowAsync(h, SW_RESTORE); SetForegroundWindow(h); }
     else if (what == 5) PostMessageW(h, WM_CLOSE, 0, 0);
+    else if (what == 6) { BOOL on = TRUE; DwmSetWindowAttribute(h, 13 /* DWMWA_CLOAK */, &on, sizeof on); SetWindowPos(h, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
 }
 bool is_pressed() { return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000; }
 /// Windows takes the window along with the mouse, whose button is down, with everything that belongs to it: snapping, shaking, other screens.

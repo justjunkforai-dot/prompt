@@ -57,7 +57,7 @@ internal object ShellFeed {
         ShellMedia.onWish = ::press
         ShellTaskbar.onTray = ::appear
         ShellTaskbar.onNote = { _, link -> appear(); go(link) }
-        if (!window.isVisible) wait()
+        if (Shell.isPreparing) { shell.vanish(); if (!window.isVisible) window.isVisible = true; App.scope.launch { delay(5000); quit() } } else if (!window.isVisible) wait()
         tell()
     }
     private fun <T> follow(read: () -> T, tell: (T) -> Unit) { App.scope.launch { snapshotFlow(read).collect { tell(it) } } }

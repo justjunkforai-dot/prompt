@@ -122,10 +122,10 @@ class SnakeTest {
             println("CHECKED $address: ${problem?.message}")
             assertTrue(problem is Downloader.Problem && problem.message!!.length in 10..450 && "Traceback" !in problem.message!!, "$address: $problem")
         }
-        // Searching for music. Where there's no internet, it says so.
-        val said = json.parseToJsonElement(Snake.call("music-search", "{\"text\":\"paper boats\"}", 2)) as JsonObject
+        // The music half of it has words of its own.
+        val said = json.parseToJsonElement(Snake.call("music-link", "{\"url\":\"http://127.0.0.1:9/song\"}", 2)) as JsonObject
         println("CHECKED music: ${"$said".take(400)}")
-        assertTrue("shelves" in said || said.text("error")!!.let { it.length > 20 && "Traceback" !in it }, "$said")
+        assertTrue(said.text("error")!!.let { it.length > 20 && "Traceback" !in it }, "$said")
     }
 
     @Test fun livesInAnyFolder() = runBlocking {
@@ -151,6 +151,35 @@ class SnakeTest {
         File(real, "packages").listFiles()!!.filter { "mini_racer" !in it.name }.forEach { Files.createSymbolicLink(File(copy, it.name).toPath(), it.toPath()) }
         System.setProperty("compose.application.resources.dir", place.path)
         assertEquals("[2,4] 21", Downloader.selfTest().text("javascript"))
+    }
+
+    /** What the downloader asks the app for. A small grab.py of our own takes the place of the real one, the way an update does. */
+    @Test fun asksTheApp() = runBlocking {
+        assumeTrue(runCatching { com.transformer.anyformat.core.Native.probe("") }.exceptionOrNull() !is LinkageError, "the engines aren't there")
+        Downloader.updates.mkdirs()
+        File(Downloader.updates, "grab.py").writeText("""
+            |import _transformer as app
+            |def call(name, argument):
+            |    if name == 'js': return app.js.__self__.ask(what='js', code=argument)
+            |    if name == 'ffmpeg': return str(app.ffmpeg(argument.split('|')))
+            |    if name == 'aes': return app.aes_cbc(bytes(16), bytes(16), bytes(16)).hex()
+            |    if name == 'progress': app.progress(5, 0.25, argument); return argument
+            |    if name == 'print': print(argument); input(); return 'no'
+            |    if name == 'start': import subprocess; subprocess.run([argument]); return 'no'
+            |""".trimMargin())
+        assertEquals("ö 😀 3", Snake.call("js", "console.log('ö 😀', 1 + 2)", 3)); assertEquals("true", Snake.story!!.text("updated"))
+        assertTrue("oh no" in runCatching { Snake.call("js", "throw new Error('oh no')", 3) }.exceptionOrNull()!!.message!!)
+        val folder = File(Paths.fresh(), "Müller 😀 & Söhne").apply { mkdirs() }; val sound = File(folder, "a tone.m4a"); val wave = File(folder, "a tone.wav").apply { writeBytes(com.transformer.anyformat.core.Samples.song(2, 440.0)) }
+        assertEquals("0", Snake.call("ffmpeg", listOf("-i", wave.path, "-c:a", "aac", sound.path).joinToString("|"), 4)); assertTrue(sound.length() > 1000)
+        assertNotEquals("0", Snake.call("ffmpeg", listOf("-i", File(folder, "nothing").path, sound.path).joinToString("|"), 4))
+        assertEquals("140f0f1011b5223d79587717ffd9ec3a", Snake.call("aes", "", 6))
+        val heard = CountDownLatch(1); Downloader.progress.set(5) { part, text -> if (part == 0.25 && text == "läuft 😀\n") heard.countDown() }
+        assertEquals("läuft 😀\n", Snake.call("progress", "läuft 😀\n", 5)); assertTrue(heard.await(5, TimeUnit.SECONDS)); Downloader.progress.set(5, null)
+        // What a library prints or wants to read doesn't get in between, and nothing starts other programs.
+        assertTrue("EOF" in runCatching { Snake.call("print", "{\"answer\": 1}", 7) }.exceptionOrNull()!!.message!!)
+        assertTrue("does not start other programs" in runCatching { Snake.call("start", "whoami", 7) }.exceptionOrNull()!!.message!!)
+        // A page script of a megabyte, like YouTube's.
+        assertEquals("1000000", Snake.call("js", "var a = '${"x".repeat(1_000_000)}'; console.log(a.length)", 3))
     }
 
     @Test fun aBrokenUpdateIsLeftOut() = runBlocking {

@@ -59,6 +59,8 @@ class ShellWindow private constructor(private val window: Window) {
     fun minimize() = ask(Unit) { windowDo(it, 1) }
     fun maximize() = ask(Unit) { windowDo(it, if (isMaximized) 0 else 2) }
     fun close() = ask(Unit) { windowDo(it, 5) }
+    /** It draws like every other window, but nobody sees it. */
+    internal fun vanish() = ask(Unit) { windowDo(it, 6) }
     /** Move, size, close…: what a right click on the title bar or on the icon in it opens. */
     fun menu() = ask(Unit) { windowDo(it, 3) }
     /** While the button of the mouse is down: Windows takes the window along, with snapping and everything. False: it can't. */

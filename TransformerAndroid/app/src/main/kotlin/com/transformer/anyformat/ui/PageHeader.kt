@@ -127,7 +127,7 @@ fun Modifier.floats(radius: Dp): Modifier = graphicsLayer { shadowElevation = 26
 private val fades = Brush.verticalGradient(0f to Color.Black, 0.52f to Color.Black, 1f to Color.Transparent)
 
 /** An artist's name on the picture, with the two buttons that matter. */
-@Composable fun HeroTitle(artist: Tune, detail: String?, songs: List<Tune>, height: Dp, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(height).background(Brush.verticalGradient(0.45f to Color.Transparent, 0.82f to Color.Black.copy(0.34f), 1f to Color.Transparent)), Alignment.BottomStart) {
+@Composable fun HeroTitle(artist: Tune, detail: String?, songs: List<Tune>, height: Dp, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(height).shade(Brush.verticalGradient(0.45f to Color.Transparent, 0.82f to Color.Black.copy(0.34f), 1f to Color.Transparent)), Alignment.BottomStart) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Text(artist.title, Modifier.semantics { heading() }, style = Type.largeTitle.copy(fontSize = if (artist.title.length > 14) Type.largeTitle.fontSize else Type.largeTitle.fontSize * 1.15f, lineHeight = Type.largeTitle.lineHeight * 1.1f, shadow = Shadow(Color.Black.copy(0.4f), blurRadius = 16f)), maxLines = 2, overflow = TextOverflow.Ellipsis)

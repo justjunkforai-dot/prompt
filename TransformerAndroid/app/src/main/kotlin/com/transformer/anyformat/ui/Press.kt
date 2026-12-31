@@ -11,8 +11,12 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireDensity
@@ -35,19 +39,21 @@ private class ForFingers(usual: ViewConfiguration) : ViewConfiguration by usual 
 
 /**
  * For bars that float over a list. Without it the list takes every touch that isn't exactly on a button, because it lies right under the
- * finger and the button only next to it.
+ * finger and the button only next to it. With [through] the list can still be pushed from there, but nothing in it can be tapped.
  */
-fun Modifier.shield(): Modifier = this then Shield
-private object Shield : ModifierNodeElement<Shield.Node>() {
-    class Node : Modifier.Node(), PointerInputModifierNode {
-        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {}
+fun Modifier.shield(through: Boolean = false): Modifier = this then Shield(through)
+private data class Shield(val through: Boolean) : ModifierNodeElement<Shield.Node>() {
+    class Node(var through: Boolean) : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+            // The buttons in here had their turn, whatever lies behind hasn't yet.
+            if (through && pass == PointerEventPass.Main) pointerEvent.changes.forEach { if (it.changedToDown() || it.changedToUp()) it.consume() }
+        }
         override fun onCancelPointerInput() {}
+        override fun sharePointerInputWithSiblings() = through
     }
-    override fun create() = Node()
-    override fun update(node: Node) {}
+    override fun create() = Node(through)
+    override fun update(node: Node) { node.through = through }
     override fun InspectorInfo.inspectableProperties() { name = "shield" }
-    override fun hashCode() = 11
-    override fun equals(other: Any?) = other === this
 }
 
 /**
@@ -64,7 +70,7 @@ fun Modifier.press(
     val finger = remember { Finger() }
     val touch = if (onHold == null) Modifier.clickable(source, null, enabled, label, role, onTap)
     else Modifier.combinedClickable(source, null, enabled, label, role, holdLabel, { finger.isMine = false; onHold() }, null, feels, onTap)
-    this then Outer(finger, enabled, onTap) then touch then Inner(finger)
+    this then Outer(finger, enabled, onHold != null, onTap) then touch then Inner(finger)
 }
 
 private class Finger {
@@ -72,29 +78,32 @@ private class Finger {
     var isMine = false
     /** Something smaller in here has it, like the three dots in a row. */
     var isInner = false
+    var began = 0L
 }
 
 /** The parent of whatever listens: it hears of everything first, and at the end once more. */
-private data class Outer(val finger: Finger, val enabled: Boolean, val tap: () -> Unit) : ModifierNodeElement<Outer.Node>() {
-    class Node(var finger: Finger, var enabled: Boolean, var tap: () -> Unit) : Modifier.Node(), PointerInputModifierNode {
+private data class Outer(val finger: Finger, val enabled: Boolean, val holds: Boolean, val tap: () -> Unit) : ModifierNodeElement<Outer.Node>() {
+    class Node(var finger: Finger, var enabled: Boolean, var holds: Boolean, var tap: () -> Unit) : Modifier.Node(), PointerInputModifierNode, CompositionLocalConsumerModifierNode {
         override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
             val change = pointerEvent.changes.singleOrNull()
             if (change == null || change.type != PointerType.Touch) { finger.isMine = false; return }
             // A list that's still running stops when it's touched. That's no tap.
-            if (pass == PointerEventPass.Initial && change.changedToDownIgnoreConsumed()) { finger.isMine = !change.isConsumed; finger.isInner = false }
+            if (pass == PointerEventPass.Initial && change.changedToDownIgnoreConsumed()) { finger.isMine = !change.isConsumed; finger.isInner = false; finger.began = change.uptimeMillis }
             if (pass != PointerEventPass.Final || !finger.isMine || change.changedToDownIgnoreConsumed()) return
             // Either it was a tap and is done, or something else goes along with the finger.
             if (change.isConsumed) { finger.isMine = false; return }
             if (!change.changedToUpIgnoreConsumed()) return
             finger.isMine = false
+            // Whoever held it that long wanted something else.
+            if (holds && change.uptimeMillis - finger.began >= currentValueOf(LocalViewConfiguration).longPressTimeoutMillis) return
             val beyond = with(requireDensity()) { 14.dp.toPx() }
             val at = change.position
             if (enabled && !finger.isInner && at.x > -beyond && at.y > -beyond && at.x < bounds.width + beyond && at.y < bounds.height + beyond) { change.consume(); TouchLog.saved(); tap() }
         }
         override fun onCancelPointerInput() { finger.isMine = false }
     }
-    override fun create() = Node(finger, enabled, tap)
-    override fun update(node: Node) { node.finger = finger; node.enabled = enabled; node.tap = tap }
+    override fun create() = Node(finger, enabled, holds, tap)
+    override fun update(node: Node) { node.finger = finger; node.enabled = enabled; node.holds = holds; node.tap = tap }
     override fun InspectorInfo.inspectableProperties() { name = "press" }
 }
 

@@ -154,8 +154,17 @@ static AVFrame *remade(Picture *p, AVFrame *f, enum AVPixelFormat format, int wi
     return out;
 }
 
+/// For tests: every picture comes in the form that graphics cards give them.
+static atomic_int like_card;
+
 /// Down from the graphics card, and into a format that can be drawn. Takes `f`.
 static AVFrame *usable(Picture *p, AVFrame *f) {
+    if (atomic_load(&like_card)) {
+        const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->format);
+        AVFrame *same = remade(p, f, d && d->comp[0].depth > 8 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12, f->width, f->height, SWS_POINT);
+        av_frame_free(&f);
+        return same;
+    }
     if (f->hw_frames_ctx) {
         AVHWFramesContext *way = (AVHWFramesContext *)f->hw_frames_ctx->data;
         AVFrame *down = fresh(p, way->sw_format, f->width, f->height);
@@ -407,6 +416,7 @@ SPEAKER(jlong, pictureTake, jlong p_, jdouble at, jdoubleArray out) {
     return (jlong)(intptr_t)shot.frame;
 }
 SPEAKER(void, pictureFree, jlong frame_) { FROM(AVFrame, frame); av_frame_free(&frame); }
+SPEAKER(void, likeCard, jboolean on) { atomic_store(&like_card, on); }
 /// Whether the graphics card does it, how many pictures came too late, and whether there's no way to read them.
 SPEAKER(void, pictureHow, jlong p_, jintArray out) { FROM(Picture, p); jint all[3] = {atomic_load(&p->hard), atomic_load(&p->late), atomic_load(&p->failed)}; (*env)->SetIntArrayRegion(env, out, 0, 3, all); }
 

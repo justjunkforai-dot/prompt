@@ -58,27 +58,27 @@ fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
     }
 }
 
-private enum class Caption(val says: String) { small("Minimize"), big("Maximize"), away("Close") }
+private enum class CaptionCaption(val says: String) { small("Minimize"), big("Maximize"), away("Close") }
 
 /** Minimize, maximize, close: as thin and as quiet as Windows 11 draws them. */
 @Composable internal fun Captions(modifier: Modifier = Modifier) = Row(modifier.height(34.dp)) {
     if (Desk.isFull) return@Row
-    for (one in Caption.entries) {
+    for (one in CaptionCaption.entries) {
         val source = remember { MutableInteractionSource() }
         val hovered by source.collectIsHoveredAsState()
-        Box(Modifier.size(44.dp, 34.dp).background(if (!hovered) Color.Transparent else if (one == Caption.away) Color(0xFFC42B1C) else Color.White.copy(0.10f)).clickable(source, null) {
-            when (one) { Caption.small -> Frame.minimize(); Caption.big -> Frame.toggle(); Caption.away -> Frame.close() }
-        }.semantics { contentDescription = if (one == Caption.big && Frame.isBig) "Restore" else one.says }, Alignment.Center) {
+        Box(Modifier.size(44.dp, 34.dp).background(if (!hovered) Color.Transparent else if (one == CaptionCaption.away) Color(0xFFC42B1C) else Color.White.copy(0.10f)).clickable(source, null) {
+            when (one) { CaptionCaption.small -> Frame.minimize(); CaptionCaption.big -> Frame.toggle(); CaptionCaption.away -> Frame.close() }
+        }.semantics { contentDescription = if (one == CaptionCaption.big && Frame.isBig) "Restore" else one.says }, Alignment.Center) {
             Spacer(Modifier.size(10.dp).drawBehind {
                 val ink = Color.White.copy(if (Frame.isFront || hovered) 0.92f else 0.45f); val line = 1.dp.toPx(); val half = line / 2
                 when (one) {
-                    Caption.small -> drawLine(ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), line)
-                    Caption.big -> if (!Frame.isBig) drawRoundRect(ink, Offset(half, half), Size(size.width - line, size.height - line), CornerRadius(1.6.dp.toPx()), Stroke(line)) else {
+                    CaptionCaption.small -> drawLine(ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), line)
+                    CaptionCaption.big -> if (!Frame.isBig) drawRoundRect(ink, Offset(half, half), Size(size.width - line, size.height - line), CornerRadius(1.6.dp.toPx()), Stroke(line)) else {
                         val small = size.width * 0.78f; val rest = size.width - small
                         drawRoundRect(ink, Offset(half, rest + half), Size(small - line, small - line), CornerRadius(1.6.dp.toPx()), Stroke(line))
                         drawLine(ink, Offset(rest, half), Offset(size.width - half, half), line); drawLine(ink, Offset(size.width - half, half), Offset(size.width - half, small), line)
                     }
-                    Caption.away -> { drawLine(ink, Offset.Zero, Offset(size.width, size.height), line); drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), line) }
+                    CaptionCaption.away -> { drawLine(ink, Offset.Zero, Offset(size.width, size.height), line); drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), line) }
                 }
             })
         }

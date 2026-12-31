@@ -200,3 +200,6 @@ private val nobody by lazy { PointerIcon(java.awt.Toolkit.getDefaultToolkit().ru
         }
     }
 }
+
+/** Puts something at a place of the big player, in dp. */
+private fun Modifier.at(place: Rect, u: Float): Modifier = graphicsLayer { translationX = place.left * u; translationY = place.top * u }.requiredSize(place.width.dp, place.height.dp)

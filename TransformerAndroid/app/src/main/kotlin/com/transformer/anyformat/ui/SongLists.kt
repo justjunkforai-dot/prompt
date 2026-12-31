@@ -192,7 +192,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         SongsOf.downloads -> SongRemover("Delete", Icons.Rounded.Delete, { if (it == 1) "Delete this download?" else "Delete $it downloads?" }) { gone -> gone.forEach(::deleteDownload) }
         else -> null
     }
-    Page(title, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, title, remover) }, end = {
+    Page(title, solid = { listSolid(list) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, title, remover) }, end = {
         if (picking.isOn) PickDone(picking) else if (hasMany || songs.isNotEmpty()) GlassMore { close ->
             var leaf by remember { mutableStateOf(ListLeaf.all) }
             when (leaf) {
@@ -212,9 +212,9 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         }
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), list, pad.withSides(4.dp)) {
-            if (hasMany) item("find", "find") { Field(filter, { filter = it }, "Find in this list", Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), Icons.Rounded.Search, end = { ClearField(filter.isNotEmpty()) { filter = "" } }) }
-            if (songs.size > 1 && !picking.isOn) item("play", "play") { PlayButtons(songs, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
-            if (kind == SongsOf.liked && !picking.isOn && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
+            listTop(title, kind, tunes, songs, filter, { filter = it }, picking.isOn)
+            if (kind == SongsOf.liked && !picking.isOn && filter.isBlank() && !tunes.isNullOrEmpty()) item("keep", "keep") { KeepOfflineToggle("liked", tunes, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp).widthIn(max = 460.dp)) }
+            listColumns(songs, order) { order = it }
             tuneRows(shown, keys, songs, after = 1, picking = picking)
             if (kind == SongsOf.files && tunes != null && filter.isBlank() && !LocalMusic.isAllowed) item("allow", "allow") { AllowPhone(Modifier.padding(horizontal = 20.dp).padding(top = if (shown.isEmpty()) 8.dp else 20.dp)) }
         }

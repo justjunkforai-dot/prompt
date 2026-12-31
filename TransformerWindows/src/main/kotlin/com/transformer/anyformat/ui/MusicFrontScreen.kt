@@ -125,7 +125,10 @@ import kotlinx.coroutines.launch
             if (MusicStore.all.recent.size > 2) item("again", "shelf") { ShelfView(Shelf("Play again", MusicStore.all.recent.take(24)), part(), after = 9) }
             val page = MusicFront.page
             if (page == null) item("waiting", "waiting") { Waiting(MusicFront.problem, SkeletonKind.shelves) { App.scope.launch { MusicFront.load(again = true) } } }
-            else itemsIndexed(page.shelves, { n, shelf -> "front $n ${shelf.title}" }, { _, _ -> "shelf" }) { n, shelf -> ShelfView(shelf, part(), after = 9 + n) }
+            else itemsIndexed(page.shelves, { n, shelf -> "front $n ${shelf.title}" }, { _, _ -> "shelf" }) { n, shelf ->
+                if (shelf.items.size > 3 && shelf.items.all { it.kind == "mood" }) Column(part(), Arrangement.spacedBy(12.dp)) { ShelfTitle(shelf.title); Moods(shelf.items) }
+                else ShelfView(shelf, part(), after = 9 + n)
+            }
         }
     }
     if (isPicking) ArtistPicker { isPicking = false }
@@ -340,6 +343,6 @@ private fun LazyListScope.jumps() {
                 BigButton("Bring my playlists", Icons.Rounded.MoveToInbox, false) { Go.to(MusicRoute.Transfer) }
             }
         }
-        if (LocalRoom.current > 760.dp) Mark(Modifier.size(132.dp).graphicsLayer { rotationZ = -8f; shadowElevation = 40.dp.toPx(); shape = RoundedCornerShape(36.dp) })
+        if (LocalRoom.current > 760.dp) Mark(Modifier.size(132.dp).graphicsLayer { rotationZ = -8f; shadowElevation = 40.dp.toPx(); this.shape = RoundedCornerShape(36.dp) })
     }
 }

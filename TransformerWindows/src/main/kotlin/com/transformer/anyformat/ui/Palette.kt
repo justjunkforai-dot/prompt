@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.transformer.anyformat.ui
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,6 +32,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +55,11 @@ object Palette {
     var isOpen by mutableStateOf(false); private set
     fun toggle() { isOpen = !isOpen }
     fun close() { isOpen = false }
+    /** Where the mouse was when something was typed. */
+    private var mouse: java.awt.Point? = null
+    private val now get() = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+    internal fun lies() { mouse = now }
+    internal val isMoved get() = now != mouse
 }
 
 /** One line of it. */
@@ -146,6 +155,7 @@ object Searches {
     val text = typed.text
     LaunchedEffect(text) {
         at = 0
+        Palette.lies()
         val clean = text.trim()
         if (clean.length < 2 || clean.startsWith("http", true) || Offline.isOn) { online = null; isLooking = false; return@LaunchedEffect }
         isLooking = true
@@ -164,6 +174,7 @@ object Searches {
             .dropShadow(shape, Shadow(60.dp, Color.Black, offset = DpOffset(0.dp, 24.dp), alpha = 0.6f)).background(Color(0xF517181C), shape).border(0.7.dp, Theme.edge, shape).clickable(nothing, null) {}
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                Palette.lies()
                 when (e.key) {
                     Key.Escape -> { if (text.isEmpty()) Palette.close() else typed = TextFieldValue(); true }
                     Key.DirectionDown, Key.Tab -> { if (all.isNotEmpty()) at = (at + 1) % all.size; true }
@@ -195,9 +206,9 @@ object Searches {
 @Composable private fun OfferLine(offer: Offer, isOn: Boolean, point: () -> Unit, take: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    // The mouse and the arrows move the same light.
-    LaunchedEffect(hovered) { if (hovered) point() }
-    Row(Modifier.fillMaxWidth().hoverable(source).background(if (isOn) Color.White.copy(0.11f) else Color.Transparent, RoundedCornerShape(12.dp)).clickable(source, null, onClick = take).semantics { selected = isOn }.testTag("offer-" + offer.title).heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
+    // The mouse and the arrows move the same light. A mouse that only lies there, while lines come and go under it, wants nothing.
+    LaunchedEffect(hovered) { if (hovered && Palette.isMoved) point() }
+    Row(Modifier.fillMaxWidth().hoverable(source).onPointerEvent(PointerEventType.Move) { if (Palette.isMoved) point() }.background(if (isOn) Color.White.copy(0.11f) else Color.Transparent, RoundedCornerShape(12.dp)).clickable(source, null, onClick = take).semantics { selected = isOn }.testTag("offer-" + offer.title).heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
         Box(Modifier.size(38.dp), Alignment.Center) {
             if (offer.tune != null) CoverView(offer.tune, Modifier.fillMaxSize(), 7.dp)
             else if (offer.list != null) PlaylistCover(offer.list.tunes, Modifier.fillMaxSize(), 7.dp, offer.list.picture)

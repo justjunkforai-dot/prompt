@@ -92,11 +92,11 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable fun Frame(title: String, leave: () -> Unit, modifier: Modifier = Modifier, word: String = "Back", about: String? = null, isBare: Boolean = false, end: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Box(modifier.fillMaxSize()) {
     val source = rememberGlassSource()
     val top = headerHeight()
-    Box(Modifier.fillMaxSize().glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = LocalBars.current + 16.dp)) }
+    Box(Modifier.fillMaxSize().glassSource(source).padding(frameRoom())) { content(PaddingValues(top = top + 4.dp, bottom = LocalBars.current + 16.dp)) }
     AnimatedVisibility(!isBare, enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut() + slideOutVertically { -it / 2 }) {
         Spacer(Modifier.fillMaxWidth().height(top + 22.dp).background(Brush.verticalGradient(listOf(Theme.ink.copy(0.92f), Theme.ink.copy(0.75f), Color.Transparent))))
         CompositionLocalProvider(LocalGlass provides source) {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(frameBar()), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 GlassIcon(if (word == "Back") Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Close, word, onTap = leave)
                 Column(Modifier.weight(1f)) {
                     Text(title, Modifier.semantics { heading() }, style = Type.headline, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)

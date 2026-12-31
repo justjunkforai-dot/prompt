@@ -122,7 +122,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     val name = page?.title?.ifEmpty { null } ?: title
     val cover = remember(art, page, name) { Tune(art?.kind ?: "playlist", "page", art?.key ?: name, name, art = page?.art ?: art?.art) }
     // Lying down, the name and the play button should still be on the screen.
-    val hero = if (maxWidth > maxHeight) maxOf(200.dp, maxHeight * 0.7f) else minOf(460.dp, maxWidth * 1.08f)
+    val hero = if (maxWidth > maxHeight) (maxHeight * 0.7f).coerceIn(200.dp, 520.dp) else minOf(460.dp, maxWidth * 1.08f)
     val side = minOf(256.dp, maxHeight * 0.52f)
     val list = rememberLazyListState()
     val pull = rememberPull(list)
@@ -183,7 +183,7 @@ private fun folderOf(page: MusicPage, name: String) = listOfNotNull(page.artist,
         Text(name, Modifier.semantics { heading() }, style = headTitle, textAlign = HEAD, maxLines = 3, overflow = TextOverflow.Ellipsis)
         page?.artist?.let { artist ->
             val id = page.artistId
-            Text(artist, (if (id != null) Modifier.tap { Go.to(MusicRoute.Page(Tune("artist", "youtube", id, artist))) } else Modifier).padding(horizontal = if (HEAD == HEAD) 12.dp else 0.dp, vertical = if (id != null) 8.dp else 2.dp), style = Type.headline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.82f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(artist, (if (id != null) Modifier.tap { Go.to(MusicRoute.Page(Tune("artist", "youtube", id, artist))) } else Modifier).padding(horizontal = if (HEAD == TextAlign.Center) 12.dp else 0.dp, vertical = if (id != null) 8.dp else 2.dp), style = Type.headline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.82f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         (page?.detail ?: art?.detail)?.let { Text(it, style = Type.footnote, color = Theme.second, textAlign = HEAD) }
     }) {

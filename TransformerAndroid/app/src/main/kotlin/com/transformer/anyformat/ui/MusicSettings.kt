@@ -109,7 +109,7 @@ import kotlinx.coroutines.withContext
         Row(Modifier.fillMaxWidth().padding(start = if (page == SettingsPage.main) 20.dp else 8.dp, end = 12.dp, top = 2.dp, bottom = 8.dp).heightIn(min = 44.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             if (page != SettingsPage.main) IconTap(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { page = SettingsPage.main }
             Text(page.title, Modifier.weight(1f).semantics { heading() }, style = Type.title2)
-            Box(Modifier.tap(onTap = close).heightIn(min = 44.dp).padding(horizontal = 10.dp), Alignment.Center) { Text("Done", style = Type.headline) }
+            DoneWord(close)
         }
         AnimatedContent(page, transitionSpec = {
             val way = if (targetState == SettingsPage.main) -1 else 1
@@ -192,8 +192,7 @@ import kotlinx.coroutines.withContext
     Line()
     SwitchRow("Show frames per second", "A small number at the top of the screen.", Frames.isCounting, "frame-meter-switch") { Frames.isCounting = it }
     Line()
-    SettingRow("A button didn't answer?", Modifier.testTag("touch-report"), "Send what became of your last touches: where they were and how long, not what was on the screen.", onTap = { Feel.tap(); Share.text(TouchLog.report()) }) {}
-    Line()
+    if (TouchLog.isUseful) { SettingRow("A button didn't answer?", Modifier.testTag("touch-report"), "Send what became of your last touches: where they were and how long, not what was on the screen.", onTap = { Feel.tap(); Share.text(TouchLog.report()) }) {}; Line() }
     SwitchRow("Covers as records", "Or hold the cover in the player for a moment. Turn a record with a finger to wind the song.", Prefs.bool("vinyl"), "vinyl-switch") { Prefs.set("vinyl", it) }
 }
 

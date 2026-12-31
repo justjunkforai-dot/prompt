@@ -12,6 +12,8 @@ import kotlin.math.roundToInt
  * times but nothing that's written on the screen, and leaves the phone only when its owner sends it.
  */
 internal object TouchLog {
+    /** With a mouse nobody asks. */
+    val isUseful get() = true
     private class Touch(val start: Long, val at: Offset, val page: String) { var long = 0L; var far = 0f; var what = "" }
     private const val MOST = 120
     private val all = ArrayDeque<Touch>()

@@ -5,7 +5,7 @@ val gather = tasks.register<Sync>("gather") {
     description = "Puts the engines, the shell library, the browser window and Python where the packaged app expects them."
     into(layout.buildDirectory.dir("app/windows"))
     from(layout.buildDirectory.dir("native/windows")) { include("*.dll", "*.exe") }
-    from(layout.buildDirectory.dir("web")) { include("**/*.exe", "**/*.dll") }
+    from(layout.buildDirectory.dir("web")) { include("**/*.exe", "**/*.dll", "*LICENSE*") }
     from(layout.buildDirectory.dir("python/windows")) { into("python") }
     from("packaging/icon.ico", "packaging/icon.png")
 }

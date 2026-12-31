@@ -56,7 +56,7 @@ val LocalBars = compositionLocalOf { 0.dp }
     Box(Modifier.fillMaxSize().glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = maxOf(LocalBars.current, with(density) { lowest.toDp() }) + 16.dp)) }
     Spacer(Modifier.fillMaxWidth().height(top + 22.dp).graphicsLayer { alpha = solid() }.background(Brush.verticalGradient(listOf(Theme.ink.copy(0.92f), Theme.ink.copy(0.75f), Color.Transparent))))
     CompositionLocalProvider(LocalGlass provides source) {
-        Row(Modifier.fillMaxWidth().shield().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().shield(through = true).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (begin != null) begin() else if (back) GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onTap = Go::back)
             Text(title, Modifier.weight(1f).graphicsLayer { alpha = solid() }.semantics { heading() }, style = if (back) Type.headline else Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             end()

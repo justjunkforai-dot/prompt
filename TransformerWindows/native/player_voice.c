@@ -873,10 +873,15 @@ SPEAKER(jlong, voiceNew, jobject ear) {
 SPEAKER(void, voiceEnd, jlong v_) { FROM(Voice, v); atomic_store(&v->stop, 1); atomic_store(&v->wants, 0); bell_ring(&v->bell); voice_drop(v); }
 
 static void begin_again(Voice *v) {
+    // The loudspeaker mustn't be in the middle of noticing the end of what was there.
+    hold(v);
     atomic_store(&v->primed, 0);
     atomic_store(&v->whole, 0);
     atomic_store(&v->pass, -1);
+    atomic_store(&v->held, 0);
+    atomic_store(&v->done, -1);
     atomic_store(&v->skip, atomic_load(&v->w));
+    let(v);
     v->resume = 0;
     v->turn++;
 }

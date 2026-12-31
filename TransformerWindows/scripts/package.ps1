@@ -10,15 +10,25 @@ $out = New-Item -ItemType Directory -Force "$here/build/out"
 $wanted = 'Transformer.exe', 'runtime/bin/server/jvm.dll', 'app/resources/transformer.dll', 'app/resources/shell.dll', 'app/resources/TransformerOpen.exe', 'app/resources/TransformerWeb.exe', 'app/resources/python/pythonw.exe'
 $missing = $wanted | Where-Object { -not (Test-Path "$Image/$_") }
 if ($missing) { throw "The app isn't complete, this is missing: $($missing -join ', ')" }
-# Java's prepared classes: made while the app was tried out. Whatever changes a file's time (unpacking a zip does) makes them useless, so Java may renew them.
+# Java notes down which classes the app loads (app.jsa) and starts twice as fast with that. The notes only work in the folder where they were made,
+# and Java never replaces ones that don't fit. So none come along: the installer lets the app make its own (--prepare), and the folder that runs from anywhere does it the first time.
 $settings = "$Image/app/Transformer.cfg"
-if (Test-Path "$Image/app/app.jsa") {
-    if (-not (Select-String -Quiet 'AutoCreateSharedArchive' $settings)) { Add-Content $settings 'java-options=-XX:+AutoCreateSharedArchive' }
-} else { Write-Host 'CHECKED no prepared classes (app.jsa): the app will start slower' }
+Remove-Item -Force -ErrorAction Ignore "$Image/app/app.jsa"
+$lines = @(Get-Content $settings | Where-Object { $_ -notmatch 'AutoCreateSharedArchive|SharedArchiveFile' })
+Set-Content $settings ($lines + 'java-options=-XX:SharedArchiveFile=$APPDIR/app.jsa' + 'java-options=-XX:+AutoCreateSharedArchive')
 Get-Content $settings
 
 $version = (Get-Item "$Image/Transformer.exe").VersionInfo.ProductVersion.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Strange version: '$version'" }
+
+# The starter hands paths to Java in the old letters of the PC. For somebody called Łukasz on an English PC the app would never start. With UTF-8 every alphabet fits.
+$tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction Ignore | Sort-Object FullName | Select-Object -Last 1
+if (-not $tool) { throw "There's no mt.exe on this machine. It comes with the Windows SDK." }
+$letters = "$([IO.Path]::GetTempPath())letters.manifest"
+Set-Content $letters '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><asmv3:application xmlns:asmv3="urn:schemas-microsoft-com:asm.v3"><asmv3:windowsSettings><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></asmv3:windowsSettings></asmv3:application></assembly>'
+Set-ItemProperty "$Image/Transformer.exe" IsReadOnly $false
+& $tool.FullName -nologo "-inputresource:$Image\Transformer.exe;#1" -manifest $letters "-outputresource:$Image\Transformer.exe;#1"
+if ($LASTEXITCODE) { throw 'The starter could not get its new letters.' }
 
 # Dark installers need Inno Setup 6.7. An older one may be on this machine already.
 $inno = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"

@@ -21,7 +21,7 @@ OutputBaseFilename=Transformer-Setup
 Compression=lzma2/ultra64
 LZMAUseSeparateProcess=yes
 SolidCompression=yes
-; Java's archive of prepared classes is only good for files with exactly these times.
+; Java's notes about the app are only good for files with exactly these times.
 TimeStampsInUTC=yes
 TimeStampRounding=0
 SetupIconFile=icon.ico
@@ -92,6 +92,8 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueNam
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Transformer"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
+; Once where nobody sees it: from then on it starts twice as fast.
+Filename: "{app}\{#Name}.exe"; Parameters: "--prepare"; StatusMsg: "Getting ready for a quick start..."
 Filename: "{app}\app\resources\TransformerOpen.exe"; Parameters: "--explorer on"; Tasks: explorer; Flags: runhidden
 Filename: "{app}\{#Name}.exe"; Description: "Open Transformer"; Flags: postinstall nowait skipifsilent
 
@@ -99,7 +101,7 @@ Filename: "{app}\{#Name}.exe"; Description: "Open Transformer"; Flags: postinsta
 Filename: "{app}\app\resources\TransformerOpen.exe"; Parameters: "--forget"; Flags: runhidden; RunOnceId: "forget"
 
 [UninstallDelete]
-; Java may have renewed its archive of prepared classes.
+; Java writes its notes in here.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: dirifempty; Name: "{app}"

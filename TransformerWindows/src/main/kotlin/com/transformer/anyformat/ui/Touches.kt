@@ -66,14 +66,14 @@ fun Modifier.knows(place: Place): Modifier = this then PlaceElement(place)
 }
 
 /** Opens a menu with the right button. */
-fun Modifier.rightClick(held: Held): Modifier = pointerInput(held) {
+fun Modifier.rightClick(held: Held, open: () -> Unit = held::open): Modifier = pointerInput(held) {
     awaitEachGesture {
         // The innermost one that has a menu gets it.
         val event = awaitPointerEvent(PointerEventPass.Main)
         if (event.type != PointerEventType.Press || !event.buttons.isSecondaryPressed || event.changes.any { it.isConsumed }) return@awaitEachGesture
         event.changes.forEach { it.consume() }
         held.finger = event.changes.first().position
-        held.open()
+        open()
     }
 }
 

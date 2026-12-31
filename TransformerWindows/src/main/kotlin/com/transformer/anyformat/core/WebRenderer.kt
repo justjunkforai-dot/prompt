@@ -121,15 +121,34 @@ object WebRenderer {
         bitmap.takeUnless(::isEmpty)
     }.getOrNull()
 
-    private val plain = setOf("svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs", "linearGradient", "radialGradient", "stop", "title", "desc", "metadata")
-    private val styled = Regex("var\\(|calc\\(|url\\(['\"]?(?!#)|currentColor|context-|mix-blend|filter|mask|animation|transform\\s*:|marker|!important|[0-9](em|rem|ex|ch|vw|vh)\\b", RegexOption.IGNORE_CASE)
-    /** Whether Skia knows everything in it. What it doesn't know it leaves out without a word. */
-    internal fun isPlain(node: XNode): Boolean = when {
-        node.name == XNode.TEXT -> true
-        // What drawing programs write down for themselves isn't drawn.
-        ':' in node.name && !node.name.startsWith("svg:") || node.name == "metadata" -> true
-        node.name !in plain -> false
-        node.attributes.any { (name, value) -> name in setOf("class", "filter", "mask", "transform-origin", "marker-start", "marker-mid", "marker-end", "mix-blend-mode", "paint-order", "vector-effect", "dx", "textPath", "systemLanguage", "requiredFeatures", "pathLength", "data") || styled.containsMatchIn(value) } -> false
-        else -> node.children.all(::isPlain)
+    private val plain = setOf("g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs", "linearGradient", "radialGradient", "stop", "title", "desc")
+    private val drawnBy = setOf("d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "points", "viewBox", "transform", "gradientTransform", "gradientUnits", "spreadMethod", "offset", "href", "xlink:href",
+        "fill-rule", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "display")
+    /** These say something about words, other programs or nothing at all. */
+    private val idle = Regex("id|xmlns.*|xml:.*|version|baseProfile|enable-background|role|focusable|tabindex|font.*|text.*|letter-spacing|word-spacing|line-height|white-space|writing-mode|direction|aria-.*|data-.*|clip-rule|(inkscape|sodipodi|sketch|serif|i|x):.*|-.*|isolation|overflow|shape-rendering|color-rendering|image-rendering|solid-.*|pointer-events|cursor")
+    private val colour = Regex("none|inherit|#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|rgb\\( *[0-9]+ *, *[0-9]+ *, *[0-9]+ *\\)|rgba\\( *[0-9]+ *, *[0-9]+ *, *[0-9]+ *, *[0-9.]+ *\\)|[a-z]+")
+    private val unknownColour = setOf("transparent", "rebeccapurple", "currentcolor", "initial", "unset", "revert")
+    private val unit = Regex("[0-9.](em|rem|ex|ch|vw|vh|mm|cm|in|pt|pc|q|deg|rad|turn)\\b|\\([^)]*\\(|calc|var|!", RegexOption.IGNORE_CASE)
+    /** Whether Skia knows everything in it, and in the same way. What it doesn't know it leaves out or paints black without a word, so this is a list of what was compared. */
+    internal fun isPlain(root: XNode): Boolean {
+        val names = HashSet<String>()
+        fun collect(node: XNode) { if (node.name.endsWith("Gradient")) node["id"]?.let { names += it }; node.children.forEach(::collect) }
+        collect(root)
+        fun isFine(name: String, value: String): Boolean = when {
+            name == "fill" || name == "stroke" || name == "stop-color" -> value.trim().let { v -> if (v.startsWith("url(#") && v.endsWith(")")) v.substring(5, v.length - 1) in names else colour.matches(v) && v !in unknownColour }
+            name == "style" -> value.split(';').all { part -> part.isBlank() || ':' in part && isFine(part.substringBefore(':').trim(), part.substringAfter(':').trim()) }
+            name == "preserveAspectRatio" -> value.trim() in setOf("xMidYMid", "xMidYMid meet")
+            name == "display" -> value.trim() in setOf("none", "inline", "block", "inherit")
+            name in drawnBy -> !(name.endsWith("opacity") && '%' in value) && !(name in setOf("width", "height", "r", "rx", "ry") && value.trim().let { it.startsWith("-") || it == "auto" }) && (name == "d" || !unit.containsMatchIn(value)) && (!name.endsWith("href") || value.startsWith("#") && value.drop(1) in names)
+            else -> idle.matches(name)
+        }
+        fun isFine(node: XNode): Boolean = when {
+            node.name == XNode.TEXT -> true
+            // What drawing programs write down for themselves isn't drawn.
+            ':' in node.name && !node.name.startsWith("svg:") || node.name == "metadata" -> true
+            node.name !in plain && node !== root -> false
+            else -> node.attributes.all { (name, value) -> node === root && name in setOf("width", "height", "x", "y") || isFine(name, value) } && node.children.all { isFine(it) }
+        }
+        return isFine(root)
     }
 }

@@ -108,6 +108,9 @@ class View:
         if what == 'Fetch.requestPaused':
             address = more['request']['url']
             data = self.file(address)
+            if more['resourceType'] == 'Document' and not address.startswith((DOCUMENT, 'data:')):
+                # Nobody leads a document somewhere else.
+                return engine.send('Fetch.failRequest', self.session, requestId=more['requestId'], errorReason='Aborted')
             if address.startswith('data:'):
                 return engine.send('Fetch.continueRequest', self.session, requestId=more['requestId'])
             type = mimetypes.guess_type(address.split('?')[0])[0] or 'application/octet-stream'

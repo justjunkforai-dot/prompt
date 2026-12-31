@@ -53,7 +53,7 @@ import com.transformer.anyformat.pc.Back
     PrivateWindow()
     PlayerSheets()
     Questions()
-    if (Settings.isOpen) Sheet({ Settings.isOpen = false }) { MusicSettingsSheet { Settings.isOpen = false } }
+    if (Settings.isOpen) BareSheet({ Settings.isOpen = false }) { leave -> Spacer(Modifier.height(16.dp)); MusicSettingsSheet(leave) }
     if (Keys.showsAll) KeysSheet { Keys.showsAll = false }
 }
 

@@ -1,0 +1,154 @@
+@file:OptIn(ExperimentalComposeUiApi::class, androidx.compose.runtime.tooling.ComposeToolingApi::class)
+
+package com.transformer.anyformat.pc
+
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import com.transformer.anyformat.core.App
+import com.transformer.anyformat.MusicSamples
+import com.transformer.anyformat.music.ForYou
+import com.transformer.anyformat.music.LocalMusic
+import com.transformer.anyformat.music.Taste
+import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.ui.*
+import java.awt.Rectangle
+import java.awt.Robot
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.io.File
+import javax.imageio.ImageIO
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Walks through the app like somebody with a mouse and a keyboard, and takes pictures: "Transformer.exe --walk folder", with -Dtransformer.samples=samples.
+ * Everything is real, from the window to the clicks. Only the internet stays out of it.
+ */
+internal object Walk {
+    private lateinit var window: ComposeWindow
+    private lateinit var folder: File
+    private val robot by lazy { Robot().apply { autoDelay = 12 } }
+    private val problems = ArrayList<String>()
+    private var count = 0
+
+    fun start(window: ComposeWindow, folder: String, end: (Int) -> Unit) {
+        this.window = window; this.folder = File(folder).apply { mkdirs() }
+        App.scope.launch {
+            try { delay(1500); walk() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += e.toString(); e.printStackTrace(); shot("problem") }
+            File(this@Walk.folder, "walk.txt").writeText((if (problems.isEmpty()) "everything worked" else problems.joinToString("\n")) + "\n$count pictures\n")
+            println("WALK " + if (problems.isEmpty()) "ok, $count pictures" else problems.joinToString(" | "))
+            end(if (problems.isEmpty()) 0 else 1)
+        }
+    }
+    /** Only shows the most important things, so that Java knows what will be needed. */
+    fun learn(window: ComposeWindow, end: () -> Unit) {
+        App.scope.launch {
+            try {
+                delay(2500)
+                for (route in listOf(MusicRoute.Search, MusicRoute.Liked, MusicRoute.Recent, null)) { Library.music = listOfNotNull(route); delay(700) }
+                Library.tab = Library.Tab.files; delay(900); Library.tab = Library.Tab.music
+                Settings.isOpen = true; delay(900); Settings.isOpen = false
+                Palette.toggle(); delay(700); Palette.toggle(); delay(500)
+            } finally { end() }
+        }
+    }
+
+    // MARK: Hands and eyes
+
+    private fun nodes(): List<SemanticsNode> = window.semanticsOwners.flatMap { owner -> ArrayList<SemanticsNode>().also { all -> fun add(node: SemanticsNode) { all += node; node.children.forEach(::add) }; add(owner.unmergedRootSemanticsNode) } }
+    private fun SemanticsNode.isCalled(name: String): Boolean = config.getOrNull(SemanticsProperties.TestTag) == name || config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == name } == true || config.getOrNull(SemanticsProperties.Text)?.any { it.text == name } == true
+    private fun see(name: String): Rect? = nodes().filter { it.isCalled(name) }.map { it.boundsInWindow }.firstOrNull { it.width > 1 && it.height > 1 }
+    private suspend fun find(name: String, seconds: Int = 8): Rect {
+        // It has to have arrived where it belongs.
+        var last: Rect? = null
+        repeat(seconds * 10) { val at = see(name); if (at != null && at == last) return at; last = at; delay(100) }
+        last?.let { return it }
+        throw IllegalStateException("“$name” isn't there")
+    }
+    /** Turns the wheel. */
+    private suspend fun roll(times: Int) { repeat(times) { robot.mouseWheel(3); delay(60) }; delay(900) }
+    private suspend fun gone(name: String) { repeat(50) { if (see(name) == null) return; delay(100) }; problems += "“$name” didn't go away" }
+    private val scale get() = window.graphicsConfiguration.defaultTransform.scaleX
+    private suspend fun point(at: Rect, x: Float = 0.5f, y: Float = 0.5f) {
+        val from = window.contentPane.locationOnScreen
+        robot.mouseMove((from.x + (at.left + at.width * x) / scale).toInt(), (from.y + (at.top + at.height * y) / scale).toInt()); delay(90)
+    }
+    private suspend fun click(name: String, button: Int = InputEvent.BUTTON1_DOWN_MASK) { point(find(name)); robot.mousePress(button); delay(40); robot.mouseRelease(button); delay(550) }
+    private suspend fun press(vararg keys: Int) { keys.forEach(robot::keyPress); keys.reversed().forEach(robot::keyRelease); delay(550) }
+    private suspend fun type(text: String) { for (c in text) { val key = KeyEvent.getExtendedKeyCodeForChar(c.code); if (c.isUpperCase()) robot.keyPress(KeyEvent.VK_SHIFT); robot.keyPress(key); robot.keyRelease(key); if (c.isUpperCase()) robot.keyRelease(KeyEvent.VK_SHIFT) }; delay(400) }
+    private suspend fun rest() { point(Rect(0f, 0f, window.width.toFloat(), 4f), 0.55f); delay(500) }
+    private suspend fun shot(name: String) {
+        delay(250)
+        val at = window.locationOnScreen
+        ImageIO.write(robot.createMultiResolutionScreenCapture(Rectangle(at.x, at.y, window.width, window.height)).let { all -> all.resolutionVariants.maxBy { it.getWidth(null) } as java.awt.image.BufferedImage }, "png", File(folder, "%02d %s.png".format(++count, name)))
+        println("SHOT $count $name")
+    }
+    private suspend fun check(what: String, holds: () -> Boolean) { repeat(40) { if (holds()) return; delay(100) }; problems += what; println("WRONG $what"); shot("wrong") }
+    /** -Dtransformer.walk=home,files: only these. */
+    private val only = System.getProperty("transformer.walk").orEmpty().split(',').filter { it.isNotEmpty() }
+    private suspend fun part(name: String, steps: suspend () -> Unit) {
+        if (only.isNotEmpty() && name !in only) return
+        try { steps() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += "$name: ${e.message}"; println("WRONG $name: ${e.message}"); runCatching { shot("wrong $name") } }
+        // Whatever is still open goes away.
+        repeat(4) { if (Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Player.isOpen) press(KeyEvent.VK_ESCAPE) }
+    }
+
+    // MARK: The way
+
+    /** Everything that comes from the internet, with songs that don't exist. */
+    private suspend fun online() {
+        pretend()
+        part("front") { find("front"); delay(1800); rest(); shot("front"); point(Rect(700f, 600f, 710f, 610f)); repeat(7) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front below"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front further below") }
+        part("album") { Library.music = listOf(MusicRoute.Page(MusicSamples.album(4))); delay(2200); shot("album") }
+        part("artist") { Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); delay(2200); shot("artist") }
+        part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found") }
+        part("many") { click("side-liked-songs"); delay(1500); shot("many songs"); repeat(8) { robot.mouseWheel(3); delay(60) }; delay(700); shot("many songs below") }
+        part("mix") { Library.music = listOf(MusicRoute.MixOf("daily1")); delay(1800); shot("mix") }
+    }
+
+    /** A site that doesn't exist, with everything that's on a real one. */
+    private fun pretend() {
+        com.transformer.anyformat.ui.Covers.stub = MusicSamples::cover
+        com.transformer.anyformat.core.Downloader.stub = { name, about -> MusicSamples.site(name, about.toString()) }
+        MusicFront.replace(MusicSamples.front)
+        val time = java.time.ZonedDateTime.now()
+        val week = time.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + time.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        val page = ForYou.Page("${time.year * 10000 + time.monthValue * 100 + time.dayOfMonth}", "$week", 100, MusicSamples.mixes.take(2) + MusicSamples.mixes.drop(4), MusicSamples.mixes[2], MusicSamples.mixes[3], MusicSamples.songs(16, 2), Taste.moment(System.currentTimeMillis()), listOf(MusicSamples.because))
+        val field = ForYou.javaClass.getDeclaredField("page\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (field.get(ForYou) as androidx.compose.runtime.MutableState<ForYou.Page>).value = page
+        MusicStore.replace(MusicStore.Contents(liked = MusicSamples.songs(41), recent = MusicSamples.songs(18, 5), saved = List(4) { MusicSamples.album(it) } + MusicSamples.artist(2) + MusicSamples.list(3), playlists = listOf("Late night drive" to 3, "Sunday kitchen" to 9, "Focus" to 14, "Gym" to 20, "Rainy days" to 6, "Best of 2026" to 11).mapIndexed { n, (name, from) -> MusicStore.Playlist("p$n", name, MusicSamples.songs(9 + n * 3, from)) }))
+    }
+
+    private suspend fun walk() {
+        // Nobody has touched anything yet. Without a click, not every desktop gives a new window the keyboard.
+        window.toFront(); window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300)
+        if ("online" in com.transformer.anyformat.core.Wished.all) return online()
+        val songs = LocalMusic.known.values.sortedBy { it.title }
+        if (songs.isNotEmpty() && MusicStore.all.playlists.isEmpty()) {
+            MusicStore.like(songs); songs.forEach(MusicStore::played)
+            MusicStore.makePlaylist("Night drive", songs); MusicStore.makePlaylist("Sunday morning", songs.reversed()); MusicStore.makePlaylist("Focus")
+        }
+        part("home") { find("front"); delay(1200); rest(); shot("home") }
+        part("liked") { click("side-liked-songs"); find("tune-Harbour"); shot("liked"); click("tune-Harbour"); check("a click on a song plays it") { Player.tune?.title == "Harbour" && Player.isPlaying }; delay(1200); shot("playing"); val before = Player.now; delay(1500); check("the song goes on") { Player.now > before + 0.7 } }
+        part("menu") { click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); check("a right click opens a menu") { Sheets.menus > 0 }; shot("menu"); press(KeyEvent.VK_ESCAPE) }
+        part("panel") { press(KeyEvent.VK_Q); find("panel"); delay(600); shot("queue"); press(KeyEvent.VK_Y); delay(900); shot("lyrics beside"); press(KeyEvent.VK_Y); gone("panel") }
+        part("player") { press(KeyEvent.VK_F); delay(1500); shot("player"); press(KeyEvent.VK_Y); delay(1500); shot("player lyrics"); press(KeyEvent.VK_Q); delay(1300); shot("player queue"); press(KeyEvent.VK_Q); press(KeyEvent.VK_ESCAPE); check("Esc closes the player") { !Player.isOpen } }
+        part("keys") { press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
+        part("palette") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); delay(300); shot("palette"); type("night"); delay(500); shot("palette typed"); press(KeyEvent.VK_ENTER); check("Enter goes to the playlist") { Library.music.lastOrNull() is MusicRoute.Playlist }; delay(900); shot("playlist") }
+        part("mini") { if (Player.tune == null) { Player.play(songs); check("it plays") { Player.isPlaying } }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_M); check("the mini player opens") { MiniWindow.isOpen }; delay(1200); shot("mini"); MiniWindow.isOpen = false; delay(300); window.toFront(); window.requestFocus() }
+        part("back") { click("side-liked-songs"); click("Night drive"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); check("Alt and the arrow go back") { Library.music.lastOrNull() == MusicRoute.Liked }; click("side-home"); delay(700); shot("home again") }
+        part("search") { click("side-search"); delay(800); shot("search") }
+        part("replay") { click("side-replay"); delay(1500); shot("replay") }
+        part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }
+        part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings")); repeat(40) { if (see("widgets") == null) { robot.mouseWheel(2); delay(80) } }; delay(500); click("widgets"); delay(800); shot("on this pc") }
+        part("shortcuts") { press(KeyEvent.VK_F1); delay(700); shot("keys") }
+        part("narrow") { val old = window.size; click("side-home"); window.setSize(860, 640); delay(1200); rest(); shot("small window"); window.size = old; delay(600) }
+        CardState.side = CardState.Side.cover
+    }
+}

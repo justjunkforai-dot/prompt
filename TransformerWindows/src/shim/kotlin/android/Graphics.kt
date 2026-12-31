@@ -240,6 +240,7 @@ open class Paint(flags: Int = 0) {
     var maskFilter: BlurMaskFilter? = null; set(value) { field = value; brush.maskFilter = value?.skia }
     var textSize = 12f
     var textAlign = Align.LEFT
+    var isFakeBoldText = false
     var typeface: Typeface? = null
     var hinting = 0
     private val brush: SkPaint by lazy { SkPaint() }
@@ -327,6 +328,7 @@ class LinearGradient(private val x0: Float, private val y0: Float, private val x
     override fun make(local: Matrix33) = SkShader.makeLinearGradient(x0, y0, x1, y1, gradient(colors, places, tile), local)
 }
 class RadialGradient(private val x: Float, private val y: Float, private val r: Float, private val colors: IntArray, private val places: FloatArray?, private val tile: TileMode) : Shader() {
+    constructor(x: Float, y: Float, r: Float, middle: Int, edge: Int, tile: TileMode) : this(x, y, r, intArrayOf(middle, edge), null, tile)
     override fun awt(alpha: Float) = if (r <= 0) null else java.awt.RadialGradientPaint(x, y, r, spread(colors, places), faint(colors, alpha))
     override fun make(local: Matrix33) = SkShader.makeRadialGradient(x, y, r, gradient(colors, places, tile), local)
 }

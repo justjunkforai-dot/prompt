@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
@@ -135,14 +136,25 @@ class PressTest {
 
     /** Beside a button in the header lies the list, which used to take the touch. */
     @Test fun headersComeFirst() {
+        val list = LazyListState()
         show { Page("Music", back = false, end = { GlassIcon(Icons.Rounded.Search, "Search") { hit("search") }; GlassIcon(Icons.Rounded.Tune, "Settings") { hit("settings") } }) {
-            LazyColumn(Modifier.fillMaxSize()) { items(40) { Spacer(Modifier.tap { hit("row") }.fillMaxWidth().height(60.dp)) } }
+            LazyColumn(Modifier.fillMaxSize(), list) { items(40) { Spacer(Modifier.tap { hit("row") }.fillMaxWidth().height(60.dp)) } }
         } }
         // 42 wide each, 10 between them, 14 from the edge.
         val settings = Offset(400f - 14 - 21, 28f); val search = settings - Offset(52f, 0f)
         around(settings, 50f) { finger(it) }; around(search, 50f) { finger(it) }
         assertEquals(mapOf("settings" to 121, "search" to 121), taps)
         finger(Offset(100f, 200f)); assertEquals(1, got("row"))
+        // Nothing behind the name of the page can be tapped, but the list can be pushed from there, from a button too.
+        finger(Offset(100f, 28f)); assertEquals(1, got("row"))
+        for (from in listOf(Offset(100f, 28f), search)) {
+            val before = list.firstVisibleItemIndex
+            rule.onRoot().performTouchInput { down(from + Offset(0f, 300f)); repeat(20) { moveBy(Offset(0f, -14f)) }; advanceEventTime(300); up() }; rule.waitForIdle()
+            val far = list.firstVisibleItemIndex; assertTrue("up from the page", far > before)
+            rule.onRoot().performTouchInput { down(from); repeat(20) { moveBy(Offset(0f, 14f)) }; advanceEventTime(300); up() }; rule.waitForIdle()
+            assertTrue("down from the header at $from", list.firstVisibleItemIndex < far)
+        }
+        assertEquals(mapOf("settings" to 121, "search" to 121, "row" to 1), taps)
     }
 
     @Test fun holding() {

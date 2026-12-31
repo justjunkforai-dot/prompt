@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 }
 
 /** On a big screen pages don't slide from edge to edge. They come a little closer, and when one goes back, from a little nearer. */
-private fun turns(back: Boolean, zoomed: Boolean): ContentTransform {
+internal fun turns(back: Boolean, zoomed: Boolean): ContentTransform {
     if (Frames.still) return fadeIn(tween(120)) togetherWith fadeOut(tween(90))
     if (zoomed) return fadeIn(tween(240, 30)) togetherWith fadeOut(tween(170))
     return (fadeIn(tween(230, 50)) + scaleIn(tween(320, 30, LinearOutSlowInEasing), if (back) 1.014f else 0.984f)) togetherWith fadeOut(tween(100))

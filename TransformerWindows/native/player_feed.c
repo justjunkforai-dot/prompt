@@ -323,8 +323,9 @@ static int begin(Feed *f, double begins) {
     int r = feed_open(f, &zero);
     pthread_mutex_lock(&f->lock);
     // Whoever unpacks it was told once what the file calls its beginning, and that stays so.
-    if (!f->begun) { f->zero = zero - begins; f->begun = r >= 0; }
-    f->shift = f->zero - (zero - begins);
+    if (!f->begun) { f->zero = zero - begins; f->shift = 0; f->begun = r >= 0; }
+    // Parts are cut where a picture allows it, not to the sample. The clock inside of them is the better one, as long as it's still the same.
+    else if (fabs(f->zero - f->shift - (zero - begins)) > 0.1) f->shift = f->zero - (zero - begins);
     if (r < 0) f->error = r;
     pthread_mutex_unlock(&f->lock);
     return r;

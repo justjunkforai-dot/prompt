@@ -93,6 +93,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         if (clean.isEmpty()) return
         text = clean
         asked = clean
+        words = emptyList()
         MusicStore.searched(clean)
     }
     suspend fun suggest() {
@@ -137,6 +138,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         // A busy phone may not listen the first time.
         for (attempt in 1..3) { if (isUp.value) break; runCatching { focus.requestFocus() }; letters?.show(); delay(300) }
     }
+    SearchWish(ask = state::ask)
     LaunchedEffect(state.text) { state.suggest() }
     LaunchedEffect(state.question) { state.answer() }
     // The keyboard makes room for whoever looks around.
@@ -166,6 +168,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
                         Icon(Icons.Rounded.NorthWest, null, Modifier.size(16.dp), Theme.third)
                     }
                 }
+                if (past) searchIdle()
                 return@LazyColumn
             }
             if (page == null) { item("waiting") { Waiting(state.problem, SkeletonKind.rows) { state.attempt++ } }; return@LazyColumn }
@@ -186,7 +189,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         }
         // The results go by behind this, so they mustn't shine through.
         Column(Modifier.fillMaxWidth().onSizeChanged { bar = it.height }) {
-            Column(Modifier.fillMaxWidth().background(Theme.ink.copy(0.96f)).padding(top = pad.calculateTopPadding())) {
+            Column(Modifier.fillMaxWidth().searchBar().padding(top = pad.calculateTopPadding())) {
                 val sides = PaddingValues(0.dp).withSides(isUnderHeader = false)
                 Field(state.text, { state.text = it }, "Songs, artists, albums or a link", Modifier.padding(start = 16.dp + sides.calculateStart(), end = 16.dp + sides.calculateEnd()).focusRequester(focus).onFocusChanged { isTyping = it.isFocused; if (it.isFocused) letters?.show() }.testTag("music-field"), Icons.Rounded.Search,
                     KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search), KeyboardActions(onSearch = { ask(state.text) }), end = { ClearField(state.text.isNotEmpty()) { state.text = ""; focus.requestFocus() } })
@@ -194,7 +197,7 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
                     items(filters, { it.first }) { (key, name) -> Pill(name, state.filter == key, Modifier.testTag("filter-$key")) { state.filter = key; if (state.text.isNotBlank()) ask(state.text) } }
                 }
             }
-            Spacer(Modifier.fillMaxWidth().height(14.dp).background(Brush.verticalGradient(listOf(Theme.ink.copy(0.96f), Color.Transparent))))
+            Spacer(Modifier.fillMaxWidth().height(14.dp).searchFade())
         }
     }
 }

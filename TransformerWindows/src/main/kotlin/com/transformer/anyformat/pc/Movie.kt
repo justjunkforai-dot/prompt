@@ -53,6 +53,36 @@ import org.jetbrains.skia.Shader
 // MARK: One picture
 
 /**
+ * Which of Skia's kinds of images hold two bytes for a dot. They're found by trying: the names for them in Skiko are off by one or two places, because Skia
+ * got new ones in between, and that may change with every version.
+ */
+private object Dots {
+    /** One number of two bytes. */
+    val deep: ColorType
+    /** Which part of the colour it's in. */
+    val deepPart: String
+    /** Two numbers of one byte. */
+    val two: ColorType
+
+    init {
+        val effect = RuntimeEffect.makeForShader("uniform shader p; uniform float4 k; half4 main(float2 c) { return half4(half3(half(dot(float4(p.eval(c)), k))), 1); }")
+        fun seen(type: ColorType, bytes: Int, part: Int): Int = Image.makeRaster(ImageInfo(16, 16, type, ColorAlphaType.PREMUL), ByteArray(512) { (bytes shr (it % 2 * 8)).toByte() }, 32).use { image ->
+            RuntimeShaderBuilder(effect).use { b ->
+                b.uniform("k", if (part == 0) 1f else 0f, if (part == 1) 1f else 0f, 0f, if (part == 3) 1f else 0f)
+                b.child("p", image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null))
+                Bitmap().use { out -> out.allocPixels(ImageInfo.makeN32Premul(16, 16)); Canvas(out).drawRect(Rect.makeWH(16f, 16f), Paint().apply { shader = b.makeShader() }); out.getColor(8, 8) and 255 }
+            }
+        }
+        // Everything before number 17 is where it belongs, and nothing of it is of use here.
+        val kinds = ColorType.entries.filter { it.ordinal > ColorType.RGBA_F16.ordinal }.filter { type -> runCatching { Image.makeRaster(ImageInfo(16, 16, type, ColorAlphaType.PREMUL), ByteArray(512), 32).close() }.isSuccess }
+        val found = kinds.firstNotNullOfOrNull { type -> listOf(3, 0).firstOrNull { part -> seen(type, 0x4000, part) in 63..65 && seen(type, 0x8000, part) in 127..129 && seen(type, 0x40, part) == 0 }?.let { type to it } }
+        deep = found?.first ?: ColorType.A16_UNORM
+        deepPart = if (found?.second == 0) "r" else "a"
+        two = kinds.firstOrNull { type -> seen(type, 0x8040, 0) in 63..65 && seen(type, 0x8040, 1) in 127..129 } ?: ColorType.R8G8_UNORM
+    }
+}
+
+/**
  * One picture of a film. Its bytes stay where the decoder put them; the graphics card gets them from there and makes red, green and blue of them. That way
  * nothing is copied in here and nothing calculated, however sharp the film is.
  */
@@ -73,15 +103,16 @@ private class Shot(private val frame: Long, info: DoubleArray) {
     init {
         val deep = a[11] != 0.0
         when (a[10].toInt()) {
-            0 -> plane(0, width, height, ColorType.BGRA_8888)
-            1 -> { plane(0, width, height, if (deep) ColorType.A16_UNORM else ColorType.GRAY_8); plane(1, a[8].toInt(), a[9].toInt(), if (deep) ColorType.R16G16_UNORM else ColorType.R8G8_UNORM) }
-            else -> { plane(0, width, height, if (deep) ColorType.A16_UNORM else ColorType.GRAY_8); for (n in 1..2) plane(n, a[8].toInt(), a[9].toInt(), if (deep) ColorType.A16_UNORM else ColorType.GRAY_8) }
+            0 -> plane(0, width, height, ColorType.BGRA_8888, 4)
+            1 -> { plane(0, width, height, if (deep) Dots.deep else ColorType.GRAY_8, if (deep) 2 else 1); plane(1, a[8].toInt(), a[9].toInt(), if (deep) ColorType.RGBA_8888 else Dots.two, if (deep) 4 else 2) }
+            else -> { plane(0, width, height, if (deep) Dots.deep else ColorType.GRAY_8, if (deep) 2 else 1); for (n in 1..2) plane(n, a[8].toInt(), a[9].toInt(), if (deep) Dots.deep else ColorType.GRAY_8, if (deep) 2 else 1) }
         }
     }
-    private fun plane(n: Int, width: Int, height: Int, type: ColorType) {
-        val info = ImageInfo(width, height, type, if (type == ColorType.A16_UNORM) ColorAlphaType.PREMUL else ColorAlphaType.OPAQUE)
+    private fun plane(n: Int, width: Int, height: Int, type: ColorType, bytes: Int) {
+        // Premultiplied means here: the numbers are taken as they are.
+        val info = ImageInfo(width, height, type, if (type == ColorType.GRAY_8 || type == ColorType.BGRA_8888) ColorAlphaType.OPAQUE else ColorAlphaType.PREMUL)
         val line = a[3 + n].toInt()
-        val data = Data.makeWithoutCopy(a[n].toLong(), line * (height - 1) + width * type.bytesPerPixel, nobody)
+        val data = Data.makeWithoutCopy(a[n].toLong(), line * (height - 1) + width * bytes, nobody)
         parts += data
         images += Image.makeRaster(info, data, line)
     }
@@ -137,10 +168,11 @@ private class Shot(private val frame: Long, info: DoubleArray) {
         private val nobody = Data.makeEmpty()
         private val effects = HashMap<Int, RuntimeEffect>()
         private fun code(kind: Int, deep: Boolean): String {
-            val one = if (deep) "a" else "r"
+            val one = if (deep) Dots.deepPart else "r"
             val head = "uniform shader p0; uniform shader p1; uniform shader p2; uniform float tap;\n".let { if (kind == 0) it.replace(" uniform shader p1; uniform shader p2;", "") else if (kind == 1) it.replace(" uniform shader p2;", "") else it }
             if (kind == 0) return head + "half4 main(float2 p) { if (tap <= 0) return half4(p0.eval(p).rgb, 1); return half4((p0.eval(p + float2(-tap, -tap)).rgb + p0.eval(p + float2(tap, -tap)).rgb + p0.eval(p + float2(-tap, tap)).rgb + p0.eval(p + float2(tap, tap)).rgb) * 0.25, 1); }"
-            val colours = if (kind == 1) "p1.eval(p).rg" else "float2(p1.eval(p).$one, p2.eval(p).$one)"
+            // Two numbers of two bytes each are read as four of one byte, and put together again.
+            val colours = if (kind == 1 && deep) "float2(dot(float2(p1.eval(p).rg), float2(1, 256)), dot(float2(p1.eval(p).ba), float2(1, 256))) / 257" else if (kind == 1) "p1.eval(p).rg" else "float2(p1.eval(p).$one, p2.eval(p).$one)"
             return head + """
                 uniform float top; uniform float3 off; uniform float3 way0; uniform float3 way1; uniform float3 way2; uniform float light; uniform float wide;
                 float3 bright(float3 v) {
@@ -409,7 +441,7 @@ private fun drawn(shot: Shot, most: Int): Bitmap {
         soundNow = max(0, soundNumbers.indexOf(supply.sound.sound))
         words = words + look.tracks.filter { it.kind == "text" }.mapIndexed { n, it -> Words(it.title.ifEmpty { language(it.language) ?: "Subtitles ${n + 1}" }, it.number, null) }
     }
-    private fun language(code: String) = code.takeIf { it.isNotEmpty() && it != "und" }?.let { old[it] ?: it }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH).takeIf { name -> name.isNotEmpty() && name != it } }
+    private fun language(code: String) = code.takeIf { it.isNotEmpty() && it != "und" }?.let { short[it] ?: it }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH).takeIf { name -> name.isNotEmpty() && name != it } }
     /** A file with subtitles that lies beside the film. */
     private fun read(from: File): Words {
         val name = from.nameWithoutExtension.removePrefix(file?.nameWithoutExtension.orEmpty()).trim('.', ' ', '-', '_')
@@ -417,8 +449,8 @@ private fun drawn(shot: Shot, most: Int): Bitmap {
         return Words(name.ifEmpty { "Subtitles" }, -1, all.chunked(3).filter { it.size == 3 }.map { Line(it[0].toDouble(), it[1].toDouble(), it[2].replace('\u001F', '\n')) }.sortedBy { it.from })
     }
     companion object {
-        /** Matroska has names of its own for some languages, which Java doesn't know. */
-        private val old = "alb sq arm hy baq eu bur my chi zh cze cs dut nl fre fr geo ka ger de gre el ice is mac mk mao mi may ms per fa rum ro slo sk tib bo wel cy".split(' ').chunked(2).associate { (a, b) -> a to b }
+        /** Files write languages with three letters, Java knows them by two. Some have two names with three. */
+        private val short by lazy { Locale.getISOLanguages().associateBy { Locale.of(it).isO3Language } + "alb sq arm hy baq eu bur my chi zh cze cs dut nl fre fr geo ka ger de gre el ice is mac mk mao mi may ms per fa rum ro slo sk tib bo wel cy".split(' ').chunked(2).associate { (a, b) -> a to b } }
     }
     /** Looks which words belong to this moment. [MovieView] does it with every picture. */
     fun look() {

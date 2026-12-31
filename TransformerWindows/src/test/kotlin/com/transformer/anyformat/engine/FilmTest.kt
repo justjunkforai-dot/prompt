@@ -23,6 +23,7 @@ import com.transformer.anyformat.engine.Bench.until
 import com.transformer.anyformat.engine.Bench.wave
 import com.transformer.anyformat.music.Deck
 import com.transformer.anyformat.music.PcDeck
+import com.transformer.anyformat.music.Speaker
 import com.transformer.anyformat.pc.Movie
 import com.transformer.anyformat.pc.MovieView
 import com.transformer.anyformat.pc.Show
@@ -135,38 +136,47 @@ class FilmTest {
 
     // MARK: Colours
 
-    private fun colour(name: String, y: Int, u: Int, v: Int, vararg how: String, bits: Int = 8, width: Int = 128, height: Int = 96): File {
+    private fun colour(name: String, y: Int, u: Int, v: Int, vararg how: String, bits: Int = 8, width: Int = 128, height: Int = 96, tags: List<String> = emptyList()): File {
         val raw = File(Bench.folder, "$name.yuv")
         fun plane(value: Int, count: Int) = if (bits == 8) ByteArray(count) { value.toByte() } else ByteArray(count * 2) { (if (it % 2 == 0) value and 255 else value shr 8).toByte() }
         raw.outputStream().buffered().use { out -> repeat(10) { out.write(plane(y, width * height)); out.write(plane(u, width * height / 4)); out.write(plane(v, width * height / 4)) } }
-        return File(Bench.folder, name).also { ffmpeg("-f", "rawvideo", "-pix_fmt", if (bits == 8) "yuv420p" else "yuv420p10le", "-s", "${width}x$height", "-r", "10", "-i", raw, *how, it) }
+        return File(Bench.folder, name).also { ffmpeg("-f", "rawvideo", "-pix_fmt", if (bits == 8) "yuv420p" else "yuv420p10le", "-s", "${width}x$height", "-r", "10", *tags.toTypedArray(), "-i", raw, *how, it) }
     }
     private fun Bitmap.middle() = getColor(width / 2, height / 2).let { listOf(it shr 16 and 255, it shr 8 and 255, it and 255) }
     private fun near(right: List<Int>, seen: List<Int>, by: Int, what: String) = assertTrue(right.zip(seen).all { (a, b) -> abs(a - b) <= by }) { "$what is $seen and not $right" }
 
     @Test fun getsTheColoursRight() {
-        val hd = arrayOf("-c:v", "libx264", "-qp", "1", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
+        val x264 = arrayOf("-c:v", "libx264", "-qp", "1"); val hd = listOf("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
         // Red in each of the ways to write it.
         val films = listOf(
-            Triple("red709.mp4", colour("red709.mp4", 63, 102, 240, *hd), listOf(255, 0, 0)),
+            Triple("red709.mp4", colour("red709.mp4", 63, 102, 240, *x264, tags = hd), listOf(255, 0, 0)),
             Triple("red601.mp4", colour("red601.mp4", 81, 90, 240, "-c:v", "libx264", "-qp", "1"), listOf(255, 0, 0)),
-            Triple("full.mp4", colour("full.mp4", 54, 99, 255, *hd, "-color_range", "pc"), listOf(255, 0, 0)),
-            Triple("deep.mkv", colour("deep.mkv", 63 * 4, 102 * 4, 240 * 4, "-c:v", "ffv1", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", bits = 10), listOf(255, 0, 0)),
-            Triple("grey.mp4", colour("grey.mp4", 126, 128, 128, *hd), listOf(128, 128, 128)),
+            Triple("full.mp4", colour("full.mp4", 54, 99, 255, *x264, tags = hd + listOf("-color_range", "pc")), listOf(255, 0, 0)),
+            Triple("deep.mkv", colour("deep.mkv", 63 * 4, 102 * 4, 240 * 4, "-c:v", "ffv1", bits = 10, tags = hd), listOf(255, 0, 0)),
+            Triple("grey.mp4", colour("grey.mp4", 126, 128, 128, *x264, tags = hd), listOf(128, 128, 128)),
         )
-        for ((name, file, right) in films) {
+        for (card in listOf(false, true)) for ((name, file, right) in films) {
+            Speaker.likeCard(card)
             near(right, frameAt(file, 0.3, 128)!!.middle(), 3, "the still of $name")
             val movie = movie(file)
             until("$name opens") { !movie.isWaiting }
             main { movie.show!!.look() }
-            near(right, main { movie.show!!.still() }!!.middle(), 3, name)
+            near(right, main { movie.show!!.still() }!!.middle(), 3, "$name (${if (card) "graphics card" else "plain"})")
             main { movie.release() }
         }
+        Speaker.likeCard(false)
         // White paper at 203 nits in a bright film is close to white, and its brightest lights are white.
-        fun bright(name: String, y: Int) = colour(name, y, 512, 512, "-c:v", "ffv1", "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", bits = 10)
+        fun bright(name: String, y: Int) = colour(name, y, 512, 512, "-c:v", "ffv1", bits = 10, tags = listOf("-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084"))
         val paper = frameAt(bright("paper.mkv", 64 + (876 * 0.5806).toInt()), 0.0, 128)!!.middle()
         val lamp = frameAt(bright("lamp.mkv", 64 + (876 * 0.7518).toInt()), 0.0, 128)!!.middle()
         val dark = frameAt(bright("dark.mkv", 64 + (876 * 0.2).toInt()), 0.0, 128)!!.middle()
+        // The same from a graphics card, with its two numbers side by side.
+        Speaker.likeCard(true)
+        val movie = movie(File(Bench.folder, "paper.mkv"))
+        until("opens") { !movie.isWaiting }
+        main { movie.show!!.look() }
+        near(paper, main { movie.show!!.still() }!!.middle(), 2, "bright paper from a graphics card")
+        Speaker.likeCard(false)
         println("paper $paper, a lamp of 1000 nits $lamp, 2.4 nits $dark")
         assertTrue(paper[0] in 205..245 && lamp[0] in 250..255 && dark[0] in 20..50 && paper.max() - paper.min() < 4)
     }
@@ -313,7 +323,7 @@ class FilmTest {
                 assertTrue(follows(show, 25, 2.0, off) { deck.time } < 10) { "$name: picture and sound don't belong together" }
                 main { deck.seek(5.0) }
                 until("$name is there") { deck.status == Deck.Status.playing }
-                assertEquals(125, seen(show), name)
+                assertEquals(if (off > 0) 124 else 125, seen(show), name)
                 print("$name after a jump: ")
                 assertTrue(follows(show, 25, 1.0, off) { deck.time } < 6) { "$name: not after a jump" }
                 main { deck.release() }

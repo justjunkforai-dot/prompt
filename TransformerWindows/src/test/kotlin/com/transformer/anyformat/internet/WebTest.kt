@@ -2,14 +2,11 @@ package com.transformer.anyformat.internet
 
 import com.transformer.anyformat.core.Browser
 import com.transformer.anyformat.core.Paths
-import com.transformer.anyformat.core.Pdf
 import com.transformer.anyformat.core.WebRenderer
 import com.transformer.anyformat.core.XNode
 import com.transformer.anyformat.core.json
-import com.transformer.anyformat.pc.Places
 import com.transformer.anyformat.pc.Web
 import com.transformer.anyformat.pc.isOn
-import com.transformer.anyformat.pc.number
 import com.transformer.anyformat.pc.text
 import com.transformer.anyformat.ui.BrowserModel
 import com.transformer.anyformat.ui.addressOf
@@ -27,6 +24,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.text.PDFTextStripper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -57,20 +56,31 @@ class WebTest {
 
     // MARK: Documents
 
+    private fun pages(file: File): List<String> = PDDocument.load(file).use { pdf -> (1..pdf.numberOfPages).map { PDFTextStripper().apply { startPage = it; endPage = it }.getText(pdf).trim() } }
+
     @Test fun printsADocument() = runBlocking {
         val home = File(folder, "Grüße 😀 & more").apply { mkdirs() }
         File(home, "a picture.svg").writeText("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='#c03'/></svg>")
         val page = File(home, "Brief #1 (50 %).html").apply { writeText("\uFEFF<html><head><style>h2 { page-break-before: always }</style></head><body><h1>Quarterly report</h1><img src='a%20picture.svg'><h2>Zweite Seite: Grüße 你好</h2></body></html>") }
         val target = File(home, "Report 😀.pdf")
         WebRenderer.pdf(page, target)
-        Pdf.open(target).use { pdf ->
-            assertEquals(2, pdf.doc.numberOfPages)
-            assertEquals("Quarterly report", pdf.lines(0).first().text); assertTrue(pdf.lines(1).any { "Zweite Seite: Grüße" in it.text }, "${pdf.lines(1)}")
-        }
+        val pages = pages(target)
+        assertEquals(2, pages.size); assertTrue(pages[0].startsWith("Quarterly report")); assertTrue("Zweite Seite: Grüße" in pages[1], "$pages")
         // The picture next to the document is in it: a big red place.
         val view = WebRenderer.open(page, 800, 600)
         try { val picture = WebRenderer.picture(view, false); val dot = org.jetbrains.skia.Bitmap.makeFromImage(picture); assertTrue((0 until picture.height).any { y -> dot.getColor(100, y) == 0xFFCC0033.toInt() }) } finally { view.close() }
         println("CHECKED printed: ${target.length()} bytes with ${Web.version}")
+    }
+
+    /** Windows used to allow only 260 letters. */
+    @Test fun deepFolders() = runBlocking {
+        var home = folder; while (home.path.length < 300) home = File(home, "a folder with a rather long name"); home.mkdirs()
+        File(home, "picture.svg").writeText("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='200' height='100' fill='#c03'/></svg>")
+        val page = File(home, "page.html").apply { writeText("<body style='margin:0'><img src='picture.svg'><p>Deep down</p></body>") }; val target = File(home, "page.pdf")
+        val view = WebRenderer.open(page, 400, 300)
+        try { assertEquals(0xFFCC0033.toInt(), org.jetbrains.skia.Bitmap.makeFromImage(WebRenderer.picture(view, false)).getColor(50, 50), "the picture next to it is missing") } finally { view.close() }
+        WebRenderer.pdf(page, target); assertEquals(listOf("Deep down"), pages(target))
+        println("CHECKED a document with a path of ${page.path.length} letters")
     }
 
     @Test fun nothingGetsInOrOut() = runBlocking {
@@ -94,7 +104,7 @@ class WebTest {
 
     @Test fun manyDocumentsAtOnce() = runBlocking {
         val targets = (1..8).map { n -> async(Dispatchers.IO) { File(folder, "$n.pdf").also { WebRenderer.pdf("<html><body><h1>Document number $n</h1></body></html>", it) } } }.awaitAll()
-        for ((n, target) in targets.withIndex()) Pdf.open(target).use { assertEquals("Document number ${n + 1}", it.lines(0).first().text) }
+        for ((n, target) in targets.withIndex()) assertEquals(listOf("Document number ${n + 1}"), pages(target))
     }
 
     // MARK: Drawings
@@ -121,14 +131,18 @@ class WebTest {
         for ((name, inside) in plain) {
             val data = drawing("$name.svg", inside).readBytes(); val root = XNode.parse(data)!!
             assertTrue(WebRenderer.isPlain(root), name)
-            val quick = WebRenderer.drawn(root, data, 800, 400); assertNotNull(quick, name)
+            val quick = WebRenderer.drawn(root, data, 2048, 1024); assertNotNull(quick, name)
             // One more element that Skia doesn't know, and the engine does it.
             val slow = WebRenderer.svg(drawing("$name-2.svg", "$inside<style>.x { fill: red }</style>"))
             val small = android.graphics.Bitmap.createScaledBitmap(slow, 200, 100, true); val other = android.graphics.Bitmap.createScaledBitmap(quick!!, 200, 100, true)
             var far = 0; for (y in 0 until 100) for (x in 0 until 200) { val a = small.getPixel(x, y); val b = other.getPixel(x, y); if ((0..24 step 8).maxOf { abs((a ushr it and 255) - (b ushr it and 255)) } > 40) far++ }
             println("CHECKED drawing $name: $far of 20000 points differ")
-            assertTrue(far < 200, "$name: $far points are different")
+            assertTrue(far < 40, "$name: $far points are different")
         }
+        // What Skia would get wrong must not count as plain.
+        for (inside in listOf("fill=\"transparent\"", "fill=\"#f00a\"", "fill=\"hsl(120, 80%, 40%)\"", "fill=\"RED\"", "fill=\"rgb(20 90 200 / 50%)\"", "opacity=\"50%\"", "x=\"2mm\"", "style=\"fill:var(--a)\"", "class=\"a\"", "fill=\"url(#nowhere)\"", "visibility=\"hidden\"", "clip-path=\"url(#a)\"", "something-new=\"1\""))
+            assertFalse(WebRenderer.isPlain(XNode.parse("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\"><rect width=\"9\" height=\"9\" $inside/></svg>")!!), inside)
+        assertFalse(WebRenderer.isPlain(XNode.parse("<svg viewBox=\"0 0 9 9\"><image href=\"a.png\"/></svg>")!!))
     }
 
     // MARK: Browsing

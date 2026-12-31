@@ -58,8 +58,7 @@ internal fun LazyListScope.offlineParts(saved: List<Tune>, files: List<Tune>) {
                     Text(if (all.isEmpty()) "No songs are on this phone yet." else if (all.size == 1) "1 song plays without internet." else "${all.size} songs play without internet.", style = Type.subheadline, color = Theme.second)
                 }
             }
-            if (all.isNotEmpty()) SilverButton("Shuffle everything", Modifier.fillMaxWidth().testTag("offline-shuffle"), Icons.Rounded.Shuffle) { Feel.tap(); Player.play(Flow.offline(300, all, emptyList(), ForYou.taste, ForYou.profile).map { it.tune }) }
-            if (Offline.isChosen) GlassButton("Turn offline mode off", Modifier.fillMaxWidth().testTag("go-online")) { Feel.tap(); Offline.isChosen = false }
+            OfflineButtons(if (all.isEmpty()) null else ({ Feel.tap(); Player.play(Flow.offline(300, all, emptyList(), ForYou.taste, ForYou.profile).map { it.tune }) }), if (Offline.isChosen) ({ Feel.tap(); Offline.isChosen = false }) else null)
         }
     }
     val lists = Offline.lists

@@ -25,7 +25,7 @@ import kotlin.math.sin
 /** What the tests of the engine have in common: songs that are made here, and a loudspeaker that only counts. */
 internal object Bench {
     const val RATE = 48000
-    val folder: File = kotlin.io.path.createTempDirectory("engine").toFile().also { made -> Runtime.getRuntime().addShutdownHook(Thread { made.deleteRecursively() }) }
+    val folder: File = File(System.getProperty("java.io.tmpdir"), "engine-${System.nanoTime()}").also { made -> made.mkdirs(); Runtime.getRuntime().addShutdownHook(Thread { made.deleteRecursively() }) }
 
     /** Where the app would be: on the main thread. */
     fun <T> main(work: () -> T): T {

@@ -34,8 +34,11 @@ object Shell {
      * Has to come before the first window, or the taskbar takes it for just another Java program.
      */
     fun first(arguments: Array<String>): Boolean {
-        // While the app is built, it runs once so that Java can remember what it loads. That one bothers nobody.
-        val alone = System.getProperty("compose.aot.training-run") != "true" && "--walk" !in arguments && "--alone" !in arguments
+        words = arguments.toSet()
+        val alone = !isPreparing && "--walk" !in arguments && "--alone" !in arguments
+        // Whatever happens: the installer waits for it.
+        if (isPreparing) Thread({ Thread.sleep(40_000); System.exit(0) }, "enough").apply { isDaemon = true }.start()
+        refreshNotes()
         ShellNative.ask(Unit) { identity(ID.raw) }
         val full = arguments.map { a -> if (a.startsWith("-") || ':' in a.drop(2).take(12)) a else File(a).let { if (it.exists()) it.absolutePath else a } }
         if (!ShellNative.ask(true) { first(full.raw, alone) }) return false
@@ -52,6 +55,25 @@ object Shell {
         SwingUtilities.invokeLater { hear(full) }
         return true
     }
+
+    private var words = emptySet<String>()
+    /** The installer lets the app run once where nobody sees it. Java notes down what it loads, and from then on the app starts about twice as fast. It ends by itself. */
+    val isPreparing: Boolean get() = "--prepare" in words || System.getProperty("compose.aot.training-run") == "true"
+    /** For the window: whether it's there from the beginning. Windows starts the app without one, see [startsWithWindows]. */
+    val showsWindow: Boolean get() = "--hidden" !in words && "--prepare" !in words
+    /**
+     * Java's notes (app.jsa) are only good for the folder they were made in and for exactly these parts of the app, and Java never replaces notes that don't fit.
+     * So old ones have to go when somebody has moved the app or put a newer one over it. When it ends, Java writes new ones.
+     */
+    private fun refreshNotes() = Thread({
+        runCatching {
+            val app = File(System.getProperty("compose.application.resources.dir") ?: return@runCatching).parentFile
+            val notes = File(app, "app.jsa"); val about = File(app, "app.jsa.txt"); val parts = System.getProperty("java.class.path")
+            val now = parts + "\n" + (parts.split(File.pathSeparator).maxOfOrNull { File(it).lastModified() } ?: 0)
+            if (about.isFile && about.readText() == now) return@runCatching
+            notes.delete(); if (!notes.exists()) about.writeText(now)
+        }
+    }, "notes").apply { isDaemon = true }.start()
 
     // Explorer starts a program for every single file, so files that come shortly after each other belong together.
     private val waiting = ArrayList<String>()
@@ -71,7 +93,7 @@ object Shell {
     internal fun read(words: List<String>): Wish {
         val rest = words.filterIndexed { i, w -> !w.startsWith("--") && words.getOrNull(i - 1) != "--walk" }
         val links = rest.filter { w -> listOf("transformer:", "https://", "http://").any { w.startsWith(it, ignoreCase = true) } }
-        return Wish((rest - links.toSet()).map(::File).filter { it.exists() }.distinct(), links, "--convert" in words, "--hidden" in words)
+        return Wish((rest - links.toSet()).map(::File).filter { it.exists() }.distinct(), links, "--convert" in words, "--hidden" in words || "--prepare" in words)
     }
 
     /** How Windows looks and behaves, as chosen in its settings. */

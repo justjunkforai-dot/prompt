@@ -122,7 +122,8 @@ class NetTest {
 
     private fun lists(name: String, seconds: Int, vararg how: String): File {
         val folder = File(Bench.folder, name).apply { mkdirs() }
-        ffmpeg("-i", clicks("$name.wav", seconds), "-c:a", "aac", "-b:a", "128k", "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", *how, "-hls_segment_filename", File(folder, if ("single_file" in how) "part.ts" else if ("fmp4" in how) "part%d.m4s" else "part%d.ts"), File(folder, "list.m3u8"))
+        // FFmpeg looks for "/" to find the folder, on Windows too.
+        ffmpeg("-i", clicks("$name.wav", seconds), "-c:a", "aac", "-b:a", "128k", "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", *how, "-hls_segment_filename", File(folder, if ("single_file" in how) "part.ts" else if ("fmp4" in how) "part%d.m4s" else "part%d.ts").invariantSeparatorsPath, File(folder, "list.m3u8").invariantSeparatorsPath)
         return folder
     }
     private fun serve(folder: File) = Bench.Site { ex, path -> val file = File(folder, path.substringAfterLast('/').substringBefore('?')); if (file.isFile) send(ex, file.readBytes(), if (path.endsWith("m3u8")) "application/vnd.apple.mpegurl" else "video/mp2t") else ex.sendResponseHeaders(404, -1) }

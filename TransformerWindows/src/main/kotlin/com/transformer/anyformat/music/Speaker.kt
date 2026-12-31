@@ -57,6 +57,8 @@ object Speaker {
     external fun pictureEnd(picture: Long)
     external fun pictureTake(picture: Long, at: Double, out: DoubleArray): Long
     external fun pictureFree(frame: Long)
+    /** For tests: pictures come as graphics cards give them. */
+    external fun likeCard(on: Boolean)
     external fun pictureHow(picture: Long, out: IntArray)
 
     external fun still(path: ByteArray, seconds: Double, width: Int, height: Int, exact: Boolean, out: DoubleArray): Long

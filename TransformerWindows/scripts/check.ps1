@@ -55,8 +55,8 @@ function Close-It([string]$name) {
 }
 
 if ($Part -eq 'walk') {
-    # A folder with a space and an umlaut in it, as many people have.
-    $folder = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\Jürgens PC").FullName
+    # A folder with a space and with letters that this Windows doesn't know in its old alphabet. (Java itself can't start from a folder with an emoji in its name.)
+    $folder = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\Łukasz und Zoë").FullName
     & 7z x -y -bso0 "-o$folder" "$From\Transformer.zip"; if ($LASTEXITCODE) { throw 'the zip is broken' }
     $program = "$folder\Transformer\Transformer.exe"; $helper = "$folder\Transformer\app\resources\TransformerOpen.exe"
     Open-And-Look $program 'folder'
@@ -68,6 +68,9 @@ if ($Part -eq 'walk') {
     Check 'the helper hands a link over quickly' { $clock = [Diagnostics.Stopwatch]::StartNew(); $helped = Start-Process $helper 'transformer:liked' -PassThru -Wait; if ($helped.ExitCode) { throw "answer $($helped.ExitCode)" }; '{0:N0} ms' -f $clock.ElapsedMilliseconds }
     Start-Sleep 2; Picture 'folder-liked'
     Close-It 'folder'
+    Check 'Java has made its notes for a quick start' { if (-not (Until 20 { Test-Path "$folder\Transformer\app\app.jsa" })) { throw 'there are none' }; $true }
+    Open-And-Look $program 'folder-again'
+    Close-It 'folder-again'
     # A robot goes through the app and takes its own pictures.
     $walked = (New-Item -ItemType Directory -Force "$Pictures\walk").FullName
     $walk = Start-Process $program '--walk', "`"$walked`"" -PassThru; [void]$walk.Handle
@@ -97,7 +100,7 @@ if ($Part -eq 'install') {
     Check 'installs over itself while it is running' { Install 'second'; if (Running) { throw 'the old one still runs' }; Test-Path "$place\Transformer.exe" }
     Open-And-Look "$place\Transformer.exe" 'updated'
     Close-It 'updated'
-    Check 'the prepared classes of Java are used' { $file = Get-Item "$place\app\app.jsa" -ErrorAction Ignore; if (-not $file) { return 'there are none' }; if ($file.LastWriteTime -gt (Get-Date).AddMinutes(-3)) { 'no, they had to be made anew' } else { 'yes, {0:N0} MB' -f ($file.Length / 1MB) } }
+    Check 'Java has its notes for a quick start' { $file = Get-Item "$place\app\app.jsa"; '{0:N0} MB' -f ($file.Length / 1MB) }
     Check 'goes away without leaving anything behind' {
         Start-Process "$place\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
         [void](Until 30 { -not (Test-Path $place) })

@@ -17,15 +17,17 @@ kotlin {
 val shared = tasks.register("shareCode") {
     val words = file("words.txt")
     val out = layout.buildDirectory.dir("shared")
+    val samples = phone.resolve("../../test/kotlin/com/transformer/anyformat/MusicSamples.kt").normalize()
     val from = phone; val without = phoneOnly.toSet()
-    inputs.dir(from).withPathSensitivity(PathSensitivity.RELATIVE); inputs.files(words, "phone-only.txt"); outputs.dir(out)
+    inputs.dir(from).withPathSensitivity(PathSensitivity.RELATIVE); inputs.files(words, "phone-only.txt", samples); outputs.dir(out)
     doLast {
         val pairs = words.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.substringBefore(" => ") to it.substringAfter(" => ") }
         val found = HashSet<String>()
         val home = out.get().asFile
         val made = HashSet<File>()
-        from.walk().filter { it.extension == "kt" }.forEach { file ->
-            val path = file.relativeTo(from).invariantSeparatorsPath
+        // The songs that don't exist are there for the walk through the app, see pc/Walk.kt.
+        (from.walk().filter { it.extension == "kt" } + samples).forEach { file ->
+            val path = if (file == samples) "com/transformer/anyformat/${file.name}" else file.relativeTo(from).invariantSeparatorsPath
             if (path in without || path.removePrefix("com/transformer/anyformat/") in without) return@forEach
             var text = file.readText()
             for ((old, new) in pairs) if (old in text) { found += old; text = text.replace(old, new) }

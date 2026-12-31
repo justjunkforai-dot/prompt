@@ -87,6 +87,9 @@ private val dark = Color(0xFF141518)
     content()
 }
 
+/** For content with a header of its own. */
+@Composable internal fun BareSheet(close: () -> Unit, content: @Composable ColumnScope.(leave: () -> Unit) -> Unit) = Floating(close, 640.dp, content = content)
+
 /** On a phone this is for the robot that walks through the app. */
 fun Modifier.named(): Modifier = this
 
