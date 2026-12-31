@@ -475,6 +475,34 @@ final class Library: ObservableObject {
         }
     }
 
+    // MARK: Pictures
+
+    func edit(_ url: URL, _ edit: PictureEdit, over: Bool) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Saving \(name)", name: name) { _ in
+            let made = try await edit.save(url, into: try Paths.temporary())
+            return Made(urls: over ? [try Self.replace(url, with: made)] : try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    /// Puts something new where a file was. That one goes into the trash, or away when it's private.
+    nonisolated static func replace(_ url: URL, with made: URL) throws -> URL {
+        let fm = FileManager.default, folder = url.deletingLastPathComponent()
+        if Vault.holds(url) {
+            // First the new one, so that there's never none.
+            let target = Paths.unique(made.lastPathComponent, in: folder)
+            try fm.moveItem(at: made, to: target)
+            try fm.removeItem(at: url)
+            let own = folder.appendingPathComponent(made.lastPathComponent)
+            guard target != own, !fm.fileExists(atPath: own.path) else { return target }
+            try fm.moveItem(at: target, to: own)
+            return own
+        }
+        let old = try Trash.shared.put(url), target = Paths.unique(made.lastPathComponent, in: folder)
+        do { try fm.moveItem(at: made, to: target) } catch { _ = try? Trash.shared.restore(old); throw error }
+        return target
+    }
+
     // MARK: At the top
 
     func isPinned(_ url: URL) -> Bool { Paths.inside(url, Paths.documents).map(pins.contains) ?? false }

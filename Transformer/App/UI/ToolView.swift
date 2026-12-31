@@ -14,6 +14,7 @@ struct ToolView: View {
     @ViewBuilder private var content: some View {
         switch tool {
         case .cut(let url): CutView(url: url)
+        case .edit(let url): EditView(url: url)
         default: EmptyView()
         }
     }

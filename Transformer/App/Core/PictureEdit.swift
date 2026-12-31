@@ -103,7 +103,9 @@ struct PictureEdit: Equatable {
     func result(_ size: CGSize) -> CGSize {
         let cut = area(size).size
         guard let width, width > 0 else { return cut }
-        return CGSize(width: CGFloat(width), height: max(1, (cut.height * CGFloat(width) / cut.width).rounded()))
+        // Making it larger ends where the memory of a phone does.
+        let most = max(cut.width, (CGFloat(80_000_000) * cut.width / cut.height).squareRoot().rounded()), wide = min(CGFloat(width), most)
+        return CGSize(width: wide, height: max(1, (cut.height * wide / cut.width).rounded()))
     }
 
     // MARK: Doing it

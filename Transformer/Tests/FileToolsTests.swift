@@ -202,4 +202,139 @@ final class FileToolsTests: XCTestCase {
             XCTAssertEqual(picture.width, 320, "at \(time)")
         }
     }
+
+    // MARK: Pictures
+
+    func testCropMaths() throws {
+        let photo = CGSize(width: 4000, height: 3000)
+        var edit = PictureEdit()
+        XCTAssertFalse(edit.changesPicture)
+        XCTAssertEqual(edit.result(photo), photo)
+        // Frames lie down on wide pictures and stand on tall ones.
+        edit.fit(PictureEdit.ratio(.wide, in: photo))
+        XCTAssertEqual(edit.result(photo), CGSize(width: 4000, height: 2250))
+        XCTAssertEqual(edit.crop.midY, 0.5, accuracy: 0.0001)
+        edit.fit(PictureEdit.ratio(.wide, in: CGSize(width: 3000, height: 4000)))
+        XCTAssertEqual(edit.result(CGSize(width: 3000, height: 4000)), CGSize(width: 2250, height: 4000))
+        edit.fit(PictureEdit.ratio(.square, in: photo))
+        XCTAssertEqual(edit.result(photo), CGSize(width: 3000, height: 3000))
+        // A corner keeps the shape, and stays in the picture.
+        let ratio = try XCTUnwrap(PictureEdit.ratio(.square, in: photo))
+        edit.drag(.bottomRight, to: CGPoint(x: 0.5, y: 0.2), ratio: ratio)
+        XCTAssertEqual(edit.crop.width / edit.crop.height, ratio, accuracy: 0.0001)
+        XCTAssertEqual(edit.crop.minX, 0.125, accuracy: 0.0001)
+        edit.drag(.topLeft, to: CGPoint(x: -3, y: -3), ratio: ratio)
+        XCTAssertGreaterThanOrEqual(edit.crop.minX, -0.0001)
+        XCTAssertGreaterThanOrEqual(edit.crop.minY, -0.0001)
+        XCTAssertEqual(edit.crop.width / edit.crop.height, ratio, accuracy: 0.0001)
+        edit.drag(.topLeft, to: CGPoint(x: 5, y: 5), ratio: nil)
+        XCTAssertEqual(edit.crop.width, PictureEdit.least, accuracy: 0.0001, "never smaller than a finger can hold")
+        edit.slide(CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5), by: CGSize(width: 9, height: -9))
+        XCTAssertEqual(edit.crop, CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+        // Turned, the frame shows the same part of the picture.
+        edit.turn()
+        XCTAssertEqual(edit.crop, CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
+        XCTAssertEqual(edit.result(photo), CGSize(width: 1500, height: 2000))
+        for _ in 0..<3 { edit.turn() }
+        XCTAssertEqual(edit.quarter, 0)
+        XCTAssertEqual(edit.crop, CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+        edit.mirror()
+        XCTAssertEqual(edit.crop.minX, 0)
+        edit.mirror()
+        XCTAssertEqual(edit.crop.minX, 0.5)
+        edit.width = 500
+        XCTAssertEqual(edit.result(photo), CGSize(width: 500, height: 375))
+        edit.width = 1_000_000
+        XCTAssertLessThan(edit.result(photo).width, 12_000)
+        // Tilted by 45 degrees, a square needs its diagonal.
+        edit.tilt = 45
+        XCTAssertEqual(edit.growth(CGSize(width: 100, height: 100)), CGFloat(2).squareRoot(), accuracy: 0.0001)
+    }
+
+    /// Red, green, blue and white in the corners, so that it's clear which way is up.
+    private func corners() throws -> CGImage {
+        let image = Images.draw(400, 200, true) { c in
+            for (n, colour) in [UIColor.red, .green, .blue, .white].enumerated() {
+                c.setFillColor(colour.cgColor)
+                // Counted from the bottom.
+                c.fill(CGRect(x: n % 2 * 200, y: n < 2 ? 100 : 0, width: 200, height: 100))
+            }
+        }
+        return try XCTUnwrap(image)
+    }
+    /// The colours in the corners, line by line: "RGBW".
+    private func look(_ image: CGImage) throws -> String {
+        let data = try XCTUnwrap(Images.draw(image.width, image.height, true) { $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)) }), bytes = try XCTUnwrap(data.dataProvider?.data as Data?)
+        return [(0.1, 0.1), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9)].map { (x, y) -> String in
+            let place = Int(Double(data.height) * y) * data.bytesPerRow + Int(Double(data.width) * x) * 4, start = bytes.startIndex + place
+            let (r, g, b) = (bytes[start] > 128, bytes[start + 1] > 128, bytes[start + 2] > 128)
+            return r && g && b ? "W" : r ? "R" : g ? "G" : b ? "B" : "?"
+        }.joined()
+    }
+
+    func testEditedPictures() async throws {
+        let image = try corners()
+        XCTAssertEqual(try look(image), "RGBW")
+        var edit = PictureEdit()
+        edit.turn()
+        var made = try XCTUnwrap(edit.draw(image))
+        XCTAssertEqual([made.width, made.height], [200, 400])
+        XCTAssertEqual(try look(made), "BRWG", "a quarter turn clockwise")
+        edit.mirror()
+        made = try XCTUnwrap(edit.draw(image))
+        XCTAssertEqual(try look(made), "RBGW", "left and right change places as they are on the screen")
+        edit = PictureEdit()
+        edit.crop = CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5)
+        made = try XCTUnwrap(edit.draw(image))
+        XCTAssertEqual([made.width, made.height], [200, 100])
+        XCTAssertEqual(try look(made), "GGGG")
+        edit = PictureEdit()
+        edit.tilt = 10
+        edit.width = 100
+        made = try XCTUnwrap(edit.draw(image))
+        XCTAssertEqual([made.width, made.height], [100, 50])
+        XCTAssertEqual(try look(made), "RGBW")
+    }
+
+    func testPlaceAndCameraAreRemoved() async throws {
+        let folder = try Paths.temporary(), photo = folder.appendingPathComponent("photo.jpg")
+        let details: [CFString: Any] = [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 52.5, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 13.4, kCGImagePropertyGPSLongitudeRef: "E"],
+                                        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test camera"]]
+        try await Images.write(try corners(), to: photo, ext: "jpg", quality: .best, details: details)
+        XCTAssertTrue(PictureEdit.tells(photo).place)
+        XCTAssertEqual(PictureEdit.tells(photo).camera, "Test camera")
+        // Other changes keep them.
+        var edit = PictureEdit()
+        edit.turn()
+        let turned = try await edit.save(photo, into: try Paths.temporary())
+        XCTAssertTrue(PictureEdit.tells(turned).place)
+        XCTAssertEqual(PictureEdit.tells(turned).camera, "Test camera")
+        let read = try await Images.load(turned)[0]
+        XCTAssertEqual([read.width, read.height], [200, 400])
+        for changes in [false, true] {
+            var clean = PictureEdit()
+            clean.isClean = true
+            if changes { clean.width = 100 }
+            let made = try await clean.save(photo, into: try Paths.temporary())
+            XCTAssertFalse(PictureEdit.tells(made).place)
+            XCTAssertNil(PictureEdit.tells(made).camera)
+            let read = try await Images.load(made)[0]
+            XCTAssertEqual(read.width, changes ? 100 : 400)
+            print("CHECKED clean picture, changed: \(changes), \(Archive.fileSize(photo)) -> \(Archive.fileSize(made)) bytes")
+        }
+    }
+
+    func testSavingOverAFile() throws {
+        for isPrivate in [false, true] {
+            if isPrivate { Vault.prepare() }
+            let folder = isPrivate ? Vault.home : Paths.documents, file = try write("old", to: folder.appendingPathComponent("Replace test.txt"))
+            let before = Trash.shared.items().count
+            let made = try Library.replace(file, with: try write("new", to: try Paths.temporary().appendingPathComponent("Replace test.txt")))
+            XCTAssertEqual(made.lastPathComponent, "Replace test.txt")
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
+            XCTAssertEqual(Trash.shared.items().count, before + (isPrivate ? 0 : 1))
+            try fm.removeItem(at: file)
+        }
+        Trash.shared.remove(Trash.shared.items().filter { $0.name == "Replace test.txt" })
+    }
 }

@@ -307,6 +307,7 @@ struct FileTools: View {
     var body: some View {
         switch kind {
         case .video, .audio: Button { library.tool = .cut(url) } label: { Label("Cut…", systemImage: "scissors") }
+        case .image: Button { library.tool = .edit(url) } label: { Label("Edit…", systemImage: "crop.rotate") }
         default: EmptyView()
         }
     }
