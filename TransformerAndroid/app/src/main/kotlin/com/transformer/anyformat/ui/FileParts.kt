@@ -113,7 +113,7 @@ import kotlinx.coroutines.flow.collectLatest
 /** A glass button in a header: words where there's room for them, otherwise only the picture. */
 @Composable fun GlassPill(text: String, icon: ImageVector, isShort: Boolean, onTap: () -> Unit) {
     if (isShort) return GlassIcon(icon, text, onTap = onTap)
-    Box(Modifier.height(42.dp).glass(21.dp).tap(onTap = onTap).padding(horizontal = 16.dp), Alignment.Center) { Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
+    Box(Modifier.height(42.dp).glass(21.dp).tap(onTap = onTap).semantics { contentDescription = text }.padding(horizontal = 16.dp), Alignment.Center) { Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
 }
 
 /** What a list keeps free: [sides] left and right (more next to a camera), and above and below what the page says. */
@@ -212,11 +212,6 @@ import kotlinx.coroutines.flow.collectLatest
     val moving by rememberUpdatedState(isMoving)
     LaunchedEffect(Unit) { snapshotFlow { moving() }.collectLatest { on -> if (on) light.animateTo(1f, tween(140)) else { if (light.value == 0f) light.snapTo(1f); delay(1600); light.animateTo(0f, Motion.fade()) } } }
     Text(text, Modifier.align(Alignment.BottomCenter).padding(bottom = room.calculateBottomPadding()).graphicsLayer { alpha = light.value }.background(Color(0xE6191A1D), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), style = Type.footnote.copy(fontWeight = FontWeight.SemiBold))
-}
-
-/** A line of small round choices. */
-@Composable fun Chip(text: String, isChosen: Boolean, modifier: Modifier = Modifier, onTap: () -> Unit) = Box(modifier.tap(onTap = onTap).background(if (isChosen) Color.White else Color.White.copy(0.09f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).widthIn(min = 24.dp), Alignment.Center) {
-    Text(text, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = if (isChosen) Color.Black else Color.White, maxLines = 1)
 }
 
 /** For something that went wrong or isn't there. */

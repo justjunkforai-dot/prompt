@@ -58,6 +58,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.transformer.anyformat.core.Converter
+import com.transformer.anyformat.core.FileKind
+import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Tables
+import com.transformer.anyformat.core.decodeText
+import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -66,49 +72,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One sheet. The first row is the header. */
-class Grid(val name: String, val rows: List<Array<String>>, val isCut: Boolean = false) {
+/** One sheet, ready to be drawn. The first row is the header. */
+class Grid(val name: String, val rows: List<List<String>>, val isCut: Boolean = false) {
     val columns: Int = rows.maxOfOrNull { it.size } ?: 0
     /** The longest text of every column, in letters. The beginning tells enough. */
     val letters = IntArray(columns).also { most -> for (row in rows.subList(0, min(rows.size, 400))) for ((n, cell) in row.withIndex()) most[n] = max(most[n], cell.lineSequence().maxOfOrNull { it.length } ?: 0) }
     /** Numbers stand on the right, below each other. */
     val isNumber = BooleanArray(columns) { n ->
-        var numbers = 0
-        var others = 0
-        for (row in rows.subList(min(1, rows.size), min(rows.size, 200))) { val cell = row.getOrNull(n)?.trim().orEmpty(); if (cell.isNotEmpty()) if (looksLikeNumber(cell)) numbers++ else others++ }
-        numbers > 0 && numbers >= others * 4
+        val cells = rows.subList(min(1, rows.size), min(rows.size, 200)).mapNotNull { row -> row.getOrNull(n)?.trim()?.takeIf { it.isNotEmpty() } }
+        cells.isNotEmpty() && cells.count(::looksLikeNumber) * 5 >= cells.size * 4
     }
+    private fun looksLikeNumber(cell: String) = cell.length < 24 && cell.any(Char::isDigit) && cell.all { it.isDigit() || it in " .,-+%€$£()\u00A0eE" }
 
     companion object {
-        private const val MOST = 2_000_000
-        private fun looksLikeNumber(cell: String) = cell.any(Char::isDigit) && cell.length < 24 && cell.all { it.isDigit() || it in " .,-+%€$£()\u00A0eE" }
-
-        /** Whatever separates the first line best is what separates all of them. */
-        fun separator(text: String): Char {
-            val line = text.lineSequence().firstOrNull().orEmpty()
-            return listOf(',', ';', '\t', '|').maxBy { sign -> line.count { it == sign } }
-        }
-        fun parse(name: String, text: String, separator: Char = separator(text)): Grid {
-            val rows = ArrayList<Array<String>>()
-            var row = ArrayList<String>()
-            val cell = StringBuilder()
-            var isQuoted = false
-            var cells = 0
-            var at = 0
-            fun endCell() { row.add(cell.toString()); cell.setLength(0); cells++ }
-            fun endRow() { endCell(); if (row.size > 1 || row[0].isNotEmpty()) rows.add(row.toTypedArray()); row = ArrayList(row.size) }
-            while (at < text.length && cells < MOST) {
-                val c = text[at++]
-                when {
-                    isQuoted -> if (c != '"') cell.append(c) else if (at < text.length && text[at] == '"') { cell.append('"'); at++ } else isQuoted = false
-                    c == '"' && cell.isEmpty() -> isQuoted = true
-                    c == separator -> endCell()
-                    c == '\n' -> endRow()
-                    c != '\r' -> cell.append(c)
-                }
-            }
-            if (cell.isNotEmpty() || row.isNotEmpty()) endRow()
-            return Grid(name, rows, at < text.length)
+        /** Bigger text tables are only read this far. */
+        private const val LIMIT = 24 shl 20
+        /** Not on the main thread. */
+        suspend fun read(file: File, kind: FileKind): List<Grid> {
+            if (file.extension.lowercase() !in setOf("csv", "tsv") || file.length() <= LIMIT) return Converter.sheets(file, kind).orEmpty().map { sheet -> Grid(sheet.name, sheet.rows.filter { it.isNotEmpty() }) }
+            val text = decodeText(FileKind.readHead(file, LIMIT))
+            return listOf(Grid(Paths.stem(file.name), Tables.parseDelimited(text.substringBeforeLast('\n')), true))
         }
     }
 }
@@ -126,7 +109,7 @@ class Grid(val name: String, val rows: List<Array<String>>, val isCut: Boolean =
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(top = room.calculateTopPadding() + top)) {
             if (sheets.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(room.with(14.dp).let { PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 8.dp) }), Arrangement.spacedBy(8.dp)) {
-                for ((n, sheet) in sheets.withIndex()) Chip(sheet.name, n == chosen) { chosen = n }
+                for ((n, sheet) in sheets.withIndex()) Pill(sheet.name, n == chosen) { chosen = n }
             }
             val sheet = sheets[chosen.coerceAtMost(sheets.lastIndex)]
             if (sheet.rows.isEmpty()) Notice(Icons.Rounded.TableChart, "This table is empty") else GridView(sheet, finder, PaddingValues(bottom = room.calculateBottomPadding()))

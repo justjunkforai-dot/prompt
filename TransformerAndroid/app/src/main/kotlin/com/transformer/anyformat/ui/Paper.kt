@@ -22,6 +22,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.AppError
+import com.transformer.anyformat.core.Images
 import com.transformer.anyformat.core.NeedsPassword
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.WrongPassword
@@ -112,6 +113,24 @@ class PicturePaper private constructor(private val file: File, size: IntSize, pr
             if (drawable is BitmapDrawable) PicturePaper(file, size, drawable.bitmap, null) else PicturePaper(file, size, null, drawable)
         }
     }
+}
+
+/** Pictures the phone doesn't know, which the engine reads. Some TIFFs have many pages: they're only read when they come into sight. */
+class EnginePaper private constructor(private val file: Images.Pages, private val first: Bitmap) : Paper {
+    override val pages = List(file.count) { IntSize(first.width, first.height) }
+    override fun finest(n: Int) = first.width
+    override suspend fun part(n: Int, part: Rect, width: Int, height: Int): Bitmap? = null
+    override suspend fun page(n: Int, width: Int): Bitmap? = if (n == 0) first else withContext(Dispatchers.IO) {
+        val page = file.open(n)
+        if (page.width == first.width && page.height == first.height) return@withContext page
+        // All pages have the same place, so one of another shape stands in the middle of it.
+        val scale = min(first.width.toFloat() / page.width, first.height.toFloat() / page.height)
+        val out = Bitmap.createBitmap(first.width, first.height, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(page, Matrix().apply { setScale(scale, scale); postTranslate((out.width - page.width * scale) / 2, (out.height - page.height * scale) / 2) }, Paint(Paint.FILTER_BITMAP_FLAG))
+        out
+    }
+    override fun close() {}
+    companion object { suspend fun open(file: File): EnginePaper = withContext(Dispatchers.IO) { val pages = Images.pages(file); EnginePaper(pages, pages.open(0)) } }
 }
 
 /** The phone draws PDFs itself. What it can't open, because it's locked or damaged, goes through PDFBox. */

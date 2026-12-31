@@ -3,7 +3,6 @@ package com.transformer.anyformat.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color as Paint
-import android.graphics.Typeface
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.Fonts
 import java.io.File
 
 /** What to show in a web view: finished HTML, or a page on the phone with whatever lies next to it. */
@@ -86,12 +86,12 @@ sealed interface WebPageOf { data class Text(val html: String, /** Transparent, 
 internal fun outside(link: Uri) { runCatching { App.context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Library.fail("There's no app on this phone for this link.") } }
 
 /** All the letters of a font, and how they look in a text. A file can have several of them. */
-@Composable fun FontPreview(faces: List<Typeface>, name: String, room: PaddingValues) = SelectionContainer {
+@Composable fun FontPreview(fonts: List<Fonts.Font>, room: PaddingValues) = SelectionContainer {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room.with(22.dp, top = 8.dp)), Arrangement.spacedBy(44.dp), Alignment.CenterHorizontally) {
-        for ((n, face) in faces.withIndex()) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-            val family = remember(face) { FontFamily(face) }
+        for (font in fonts) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+            val family = remember(font) { FontFamily(font.face) }
             @Composable fun Line(text: String, size: Int) = Text(text, style = TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.4f).sp))
-            Text(if (faces.size == 1) name else "$name, ${n + 1} of ${faces.size}", style = Type.footnote, color = Theme.second)
+            Text(font.name, style = Type.footnote, color = Theme.second)
             Line("Aa Bb Cc", 66)
             Line("ABCDEFGHIJKLM\nNOPQRSTUVWXYZ\nabcdefghijklm\nnopqrstuvwxyz\n0123456789 !?&@#%()", 26)
             for (size in listOf(12, 16, 20, 28, 40)) Line("The quick brown fox jumps over the lazy dog", size)

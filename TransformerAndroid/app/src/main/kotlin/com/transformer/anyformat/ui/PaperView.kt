@@ -144,6 +144,7 @@ import kotlinx.coroutines.launch
         return if (way.x > 0) x < nearestX(Float.MAX_VALUE, zoom) - 1 else x > nearestX(-Float.MAX_VALUE, zoom) + 1
     }
 
+    fun reset() { motion?.cancel(); isMoving = false; zoom = 1f; x = middle(1f); y = ceiling(1f) }
     fun grab() { motion?.cancel(); isMoving = true }
     /** Beyond the edges everything gets heavier. */
     fun transform(centre: Offset, pan: Offset, factor: Float) {

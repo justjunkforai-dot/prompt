@@ -37,6 +37,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.transformer.anyformat.core.Converter
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.decodeText
 import java.io.File
@@ -154,18 +155,6 @@ fun marked(line: String, words: String, chosen: Int = -1): AnnotatedString {
     }
 }
 
-/** "00000010  48 65 6c 6c 6f …  Hello" */
-fun hexRow(data: ByteArray, offset: Int, width: Int, address: Long = offset.toLong()): String {
-    val count = min(width, data.size - offset)
-    return buildString(12 + width * 4) {
-        append(address.toString(16).padStart(8, '0')).append("  ")
-        for (n in 0 until width) if (n < count) { val byte = data[offset + n].toInt() and 255; append(DIGITS[byte shr 4]).append(DIGITS[byte and 15]).append(' ') } else append("   ")
-        append(' ')
-        for (n in 0 until count) { val byte = data[offset + n].toInt() and 255; append(if (byte in 32..126) byte.toChar() else '.') }
-    }
-}
-private const val DIGITS = "0123456789abcdef"
-
 /** Any file as bytes, however big: only the pieces around the screen are read. */
 @Composable fun HexPreview(file: File, room: PaddingValues) {
     val size = remember(file) { file.length() }
@@ -197,7 +186,7 @@ private const val DIGITS = "0123456789abcdef"
                     val at = n.toLong() * width
                     val block = blocks[(at / BLOCK).toInt()]
                     val text = remember(block, n, width) {
-                        val row = if (block == null) " ".repeat(11 + width * 4) else hexRow(block, (at % BLOCK).toInt(), width, at)
+                        val row = if (block == null) " ".repeat(11 + width * 4) else (at % BLOCK).toInt().let { from -> Converter.hexRow(block.copyOfRange(from, min(from + width, block.size)), at, width) }
                         buildAnnotatedString { withStyle(SpanStyle(Theme.third)) { append(row, 0, min(8, row.length)) }; append(row, 8, 11 + width * 3); withStyle(SpanStyle(Color(0xFFA9B4C6))) { append(row, 11 + width * 3, row.length) } }
                     }
                     Text(text, style = style, maxLines = 1, softWrap = false)

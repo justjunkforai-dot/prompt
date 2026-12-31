@@ -186,7 +186,7 @@ private sealed interface Inside { data class Level(val path: String) : Inside; c
                     val bytes = remember(tree, folder) { if (isStart) tree.files.sumOf { max(0, it.size) } else all.sumOf { max(0, it.size) } }
                     Text((if (isStart) countText(tree.files.size) else countText(all.size)) + if (bytes > 0) " · ${sizeText(bytes)}" else "", Modifier.weight(1f).padding(start = 4.dp), style = Type.footnote, color = Theme.second)
                     if (!state.isNested && all.isNotEmpty()) {
-                        if (isStart) SilverButton("Extract", icon = Icons.Rounded.FolderZip) { state.extract(null) }
+                        if (isStart) SilverButton("Extract", Modifier.semantics { contentDescription = "Extract" }, icon = Icons.Rounded.FolderZip) { state.extract(null) }
                         else tree.list(folder.substringBeforeLast('/', "")).firstOrNull { it.path == folder }?.let { node -> GlassButton("Extract this folder") { state.extract(node) } }
                     }
                 }
