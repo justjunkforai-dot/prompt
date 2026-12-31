@@ -298,8 +298,8 @@ final class FileToolsTests: XCTestCase {
 
     func testPlaceAndCameraAreRemoved() async throws {
         let folder = try Paths.temporary(), photo = folder.appendingPathComponent("photo.jpg")
-        let details: [CFString: Any] = [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 52.5, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 13.4, kCGImagePropertyGPSLongitudeRef: "E"],
-                                        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test camera"]]
+        let details: [CFString: Any] = [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 52.5, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 13.4, kCGImagePropertyGPSLongitudeRef: "E"] as [CFString: Any],
+                                        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test camera"] as [CFString: Any]]
         try await Images.write(try corners(), to: photo, ext: "jpg", quality: .best, details: details)
         XCTAssertTrue(PictureEdit.tells(photo).place)
         XCTAssertEqual(PictureEdit.tells(photo).camera, "Test camera")

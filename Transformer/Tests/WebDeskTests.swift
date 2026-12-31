@@ -7,6 +7,7 @@ final class WebDeskTests: XCTestCase {
     private var desk: WebDesk!
     private var home = URL(string: "http://127.0.0.1")!
     private var browser: URLSession!
+    private var cookie: String?
     private let events = Events()
 
     private final class Events: @unchecked Sendable {
@@ -46,10 +47,14 @@ final class WebDeskTests: XCTestCase {
     private func ask(_ path: String, _ method: String = "GET", body: Data? = nil, fields: [String: String] = [:]) async throws -> (status: Int, data: Data, answer: HTTPURLResponse) {
         var request = URLRequest(url: try XCTUnwrap(URL(string: home.absoluteString + path), path))
         request.httpMethod = method
+        // Like a browser does it. When exactly iOS sends cookies by itself is its own secret.
+        request.httpShouldHandleCookies = false
+        if let cookie { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
         for (name, value) in fields { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response): (Data, URLResponse)
         if let body { (data, response) = try await browser.upload(for: request, from: body) } else { (data, response) = try await browser.data(for: request) }
         let answer = try XCTUnwrap(response as? HTTPURLResponse)
+        if let new = answer.value(forHTTPHeaderField: "Set-Cookie") { cookie = new.components(separatedBy: ";")[0] }
         return (answer.statusCode, data, answer)
     }
     private func enter(_ code: String) async throws -> Int { try await ask("/code", "POST", body: Data(code.utf8)).status }
@@ -104,10 +109,11 @@ final class WebDeskTests: XCTestCase {
         XCTAssertTrue(head.data.isEmpty)
         XCTAssertEqual(head.answer.value(forHTTPHeaderField: "Content-Length"), "5")
         // No way out of the folder.
-        for path in ["/file/..%2F..%2Fetc%2Fpasswd", "/list/..%2F..", "/file/.trash/1/gone.txt", "/file/%2Etrash/1/gone.txt", "/list/.trash", "/list/Inbox", "/file/Inbox/new.txt", "/list/link", "/zip/link", "/file/Music", "/file/a%00b"] {
+        for path in ["/file/..%2F..%2Fetc%2Fpasswd", "/list/..%2F..", "/file/.trash/1/gone.txt", "/file/%2Etrash/1/gone.txt", "/list/.trash", "/list/Inbox", "/file/Inbox/new.txt", "/list/link", "/zip/link", "/file/Music"] {
             let status = try await ask(path).status
             XCTAssertEqual(status, 404, path)
         }
+        XCTAssertNil(desk.place(["a\0b"]))
         let delete = try await ask("/file/Notes%20%231.txt", "DELETE").status
         XCTAssertEqual(delete, 405)
     }

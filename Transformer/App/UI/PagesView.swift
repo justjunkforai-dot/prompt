@@ -65,6 +65,7 @@ final class PagesModel: ObservableObject {
                 try await work.value
                 let new = try await source.add(joined)
                 stack.add(new.count, from: new.source)
+            } catch AppError.needsPassword { problem = "That PDF is locked. Open it with “Pages…” and remove its password first."
             } catch { problem = error.localizedDescription }
             isAdding = false
         }
@@ -241,28 +242,34 @@ private struct PageTile: View {
     let number: Int
     @State private var picture: UIImage?
 
+    private var isChosen: Bool { model.selection.contains(page.id) }
+
     var body: some View {
-        let isChosen = model.selection.contains(page.id)
-        Button { model.toggle(page.id) } label: {
-            VStack(spacing: 6) {
-                ZStack {
-                    if let picture { Image(uiImage: picture).resizable().scaledToFit().rotationEffect(.degrees(Double(page.turns) * 90)) } else { ProgressView() }
-                }
-                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                Text(verbatim: "\(number)").font(.caption.monospacedDigit()).foregroundStyle(isChosen ? Color.white : Color.secondary)
+        let traits: AccessibilityTraits = isChosen ? [.isButton, .isSelected] : [.isButton]
+        // Not a button: that one keeps the finger to itself, and then nothing can be dragged.
+        face
+            .onTapGesture { model.toggle(page.id) }
+            .onDrag { model.dragged = page.id; return NSItemProvider(object: page.id.uuidString as NSString) }
+            .onDrop(of: [.text], delegate: PageDrop(target: page.id, model: model))
+            .task { picture = await model.picture(page) }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Page \(number)").accessibilityIdentifier("page \(number)").accessibilityAddTraits(traits)
+            .accessibilityAction { model.toggle(page.id) }
+            .accessibilityAction(named: Text("Move earlier")) { model.move(page.id, by: -1) }
+            .accessibilityAction(named: Text("Move later")) { model.move(page.id, by: 1) }
+    }
+
+    private var face: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                if let picture { Image(uiImage: picture).resizable().scaledToFit().rotationEffect(.degrees(Double(page.turns) * 90)) } else { ProgressView() }
             }
-            .padding(8)
-            .overlay(alignment: .topTrailing) { if isChosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.black, .white).padding(6) } }
-            .overlay { if isChosen { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white, lineWidth: 2) } }
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+            Text(verbatim: "\(number)").font(.caption.monospacedDigit()).foregroundStyle(isChosen ? Color.white : Color.secondary)
         }
-        .buttonStyle(TileButton())
-        .onDrag { model.dragged = page.id; return NSItemProvider(object: page.id.uuidString as NSString) }
-        .onDrop(of: [.text], delegate: PageDrop(target: page.id, model: model))
-        .task { picture = await model.picture(page) }
-        .accessibilityLabel("Page \(number)").accessibilityIdentifier("page \(number)").accessibilityAddTraits(isChosen ? .isSelected : [])
-        .accessibilityAction(named: Text("Move earlier")) { model.move(page.id, by: -1) }
-        .accessibilityAction(named: Text("Move later")) { model.move(page.id, by: 1) }
+        .padding(8).pane(14)
+        .overlay(alignment: .topTrailing) { if isChosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.black, .white).padding(6) } }
+        .overlay { if isChosen { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white, lineWidth: 2) } }
+        .contentShape(Rectangle())
     }
 }
 

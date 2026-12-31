@@ -501,9 +501,7 @@ final class Library: ObservableObject {
                 progress(Double(n + 1) / Double(count) * 0.9)
             }
             try ScanPages.join(pages, to: made)
-            let kept = try Self.keep([made], name: name, in: folder)
-            try? FileManager.default.removeItem(at: home)
-            return Made(urls: kept)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
         }
     }
 
@@ -558,6 +556,8 @@ final class Library: ObservableObject {
 
     /// The app is left, which closes it: nothing from it stays on screen.
     func leavePrivate() {
+        // Paper that was meant for Private would end up outside.
+        if tool?.id == Tool.scan.id, Vault.holds(currentFolder) { tool = nil }
         if let first = path.firstIndex(where: { Vault.holds($0) }) { path.removeSubrange(first...); isSelecting = false }
         if converting?.isPrivate == true { converting = nil }
         if moving?.isPrivate == true { moving = nil }

@@ -4,8 +4,11 @@ import SwiftUI
 /// Runs the web server for as long as its screen is open, and knows what goes on there.
 @MainActor
 final class DeskModel: ObservableObject {
-    @Published private(set) var address: String?
-    @Published private(set) var port: UInt16?
+    @Published private(set) var address: String? { didSet { draw() } }
+    @Published private(set) var port: UInt16? { didSet { draw() } }
+    /// The address for a camera.
+    @Published private(set) var dots: UIImage?
+    private var drawn: String?
     @Published private(set) var code = ""
     @Published private(set) var moves: [WebDesk.Move] = []
     @Published private(set) var arrived = 0
@@ -39,7 +42,10 @@ final class DeskModel: ObservableObject {
     /// iOS takes the connection away from apps that aren't in front.
     func pause() { desk?.close() }
     func resume() { if left != 0 { desk?.open() } }
-    func look() { address = WebDesk.address() }
+    func look() {
+        let now = WebDesk.address()
+        if now != address { address = now }
+    }
 
     private func heard(_ event: WebDesk.Event) {
         switch event {
@@ -55,8 +61,13 @@ final class DeskModel: ObservableObject {
         }
     }
 
+    private func draw() {
+        guard link != drawn else { return }
+        drawn = link
+        dots = link.flatMap { Self.code(for: $0) }
+    }
     /// Black dots on white, one for each pixel.
-    static func dots(_ text: String) -> UIImage? {
+    private static func code(for text: String) -> UIImage? {
         let maker = CIFilter.qrCodeGenerator()
         maker.message = Data(text.utf8)
         maker.correctionLevel = "M"
@@ -122,7 +133,7 @@ struct SendView: View {
                 Text(isCopied ? "Copied" : link).font(.title3.monospaced().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity, minHeight: 34).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("desk-address")
-            if let dots = DeskModel.dots(link) {
+            if let dots = model.dots {
                 Image(uiImage: dots).interpolation(.none).resizable().scaledToFit().frame(width: 168, height: 168).padding(14)
                     .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityLabel("QR code with the address")
             }
