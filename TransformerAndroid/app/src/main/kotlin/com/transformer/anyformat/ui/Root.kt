@@ -132,7 +132,7 @@ val LocalBars = compositionLocalOf { 0.dp }
             CompositionLocalProvider(LocalBars provides with(density) { bars.toDp() }) {
                 holder.SaveableStateProvider(Library.tab) {
                     if (Library.tab == Library.Tab.music) Stack(Library.music, pop = { Library.music = Library.music.dropLast(1) }, root = { MusicFrontScreen() }) { MusicRouteScreen(it) }
-                    else Stack(Library.path, pop = { Library.path = Library.path.dropLast(1) }, root = { FolderScreen(Paths.documents) }) { if (it.isDirectory) FolderScreen(it) else PreviewScreen(it) }
+                    else Stack(Library.path, pop = { Library.path = Library.path.dropLast(1) }, root = { FolderScreen(Paths.documents) }) { PlaceScreen(it) }
                 }
             }
         }

@@ -155,7 +155,8 @@ object MusicStore {
         all = all.copy(downloads = all.downloads + (tune.id to Download(tune, path, format, kind.name)))
     }
     private fun inside(file: File): String? = file.path.takeIf { it.startsWith(Paths.documents.path + "/") }?.removePrefix(Paths.documents.path + "/")
-    private fun downloads(at: File): Map<String, Download> {
+    /** What's saved in this folder, or as this file. */
+    fun downloads(at: File): Map<String, Download> {
         val path = inside(at) ?: return emptyMap()
         return all.downloads.filterValues { it.path == path || it.path.startsWith("$path/") }
     }
@@ -179,6 +180,15 @@ object MusicStore {
         if (mine.isEmpty()) return
         removed += mine.keys
         all = all.copy(downloads = all.downloads - mine.keys)
+    }
+    /** Something came back out of the trash, with what [downloads] knew about it. */
+    fun restored(mine: Map<String, Download>, from: String, new: File) {
+        val to = inside(new) ?: return
+        // It may have been saved again in the meantime.
+        val back = mine.filterKeys { all.downloads[it]?.file?.isFile != true }.mapValues { it.value.copy(path = to + it.value.path.drop(from.length)) }
+        if (mine.isEmpty()) return
+        all = all.copy(downloads = all.downloads + back)
+        removed -= mine.keys
     }
     /** The saved file, if the user hasn't moved or deleted it since. */
     fun file(tune: Tune): Download? = all.downloads[tune.id]?.takeIf { it.file.isFile }

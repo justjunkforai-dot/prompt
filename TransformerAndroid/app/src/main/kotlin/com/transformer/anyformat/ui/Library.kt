@@ -16,7 +16,9 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.NeedsPassword
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.WrongPassword
+import com.transformer.anyformat.core.json
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.MusicStore
@@ -89,6 +91,8 @@ object Library {
     /** Where new files go: the folder on screen. */
     val currentFolder: File get() {
         val last = path.lastOrNull() ?: return Paths.documents
+        // Nothing new belongs into what was deleted.
+        if (last.startsWith(Trash.shared.home)) return Paths.documents
         return if (last.isDirectory) last else last.parentFile ?: Paths.documents
     }
 
@@ -339,11 +343,31 @@ object Library {
         }
     }
 
+    /** Into the trash, for 30 days. What's on a memory card or a stick goes at once. */
     fun delete(files: List<File>) {
-        for (file in files) if (file.deleteRecursively()) { MusicStore.deleted(file); tell(listOf(file)) } else fail("This couldn't be deleted.", file.name)
+        for (file in files) try {
+            if (Trash.shared.takes(file)) Trash.shared.put(file, MusicStore.downloads(file).takeIf { it.isNotEmpty() }?.let { json.encodeToString(it).encodeToByteArray() })
+            else if (!file.deleteRecursively()) throw AppError("This couldn't be deleted.")
+            MusicStore.deleted(file)
+            tell(listOf(file))
+        } catch (e: Exception) { fail(e.told, file.name) }
         if (result in files) result = null
         version++
     }
+    /** What deleting these means, for the question before it. */
+    fun fate(files: List<File>) = if (files.all(Trash.shared::takes)) "It stays in Recently deleted for 30 days." else "This can't be undone."
+
+    fun restore(items: List<Trash.Item>) {
+        for (item in items) try {
+            val file = Trash.shared.restore(item)
+            Trash.songs(item)?.let { songs -> runCatching { json.decodeFromString<Map<String, MusicStore.Download>>(songs.decodeToString()) }.getOrNull() }?.let { MusicStore.restored(it, item.path, file) }
+            tell(listOf(file))
+        } catch (e: Exception) { fail(e.told, item.name) }
+        version++
+    }
+
+    /** For good. */
+    fun empty(items: List<Trash.Item>) { App.scope.launch { withContext(Dispatchers.IO) { Trash.shared.remove(items) }; version++ } }
 
     fun rename(file: File, name: String) {
         val clean = name.trim().replace('/', '-')

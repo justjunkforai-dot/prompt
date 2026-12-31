@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
@@ -73,6 +74,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -98,6 +100,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -106,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
 import java.io.File
@@ -115,6 +119,9 @@ import kotlinx.coroutines.withContext
 
 private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to "Largest first")
 
+/** What a place in the Files tab shows. */
+@Composable fun PlaceScreen(place: File) { if (place == Trash.shared.home) TrashScreen() else if (place.isDirectory) FolderScreen(place) else PreviewScreen(place) }
+
 @Composable fun FolderScreen(folder: File) {
     val sort = Prefs.text("sort") ?: "date"
     val isTop = folder == Paths.documents
@@ -122,10 +129,13 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
     var all by remember(folder) { mutableStateOf(Folders.known(folder)) }
     var isShut by remember(folder) { mutableStateOf(false) }
     var isPulled by remember { mutableStateOf(false) }
+    /** How many things are in the trash. Only the first folder leads there. */
+    var trashed by remember { mutableIntStateOf(0) }
     LaunchedEffect(folder, sort, Library.version, isPulled) {
         val list = withContext(Dispatchers.IO) { Folders.list(folder, sort) }
         isShut = list == null
         all = list ?: emptyList()
+        if (isTop) trashed = withContext(Dispatchers.IO) { Trash.shared.items().size }
         Everywhere.look()
         // Too quick to be believed otherwise.
         if (isPulled) { delay(350); isPulled = false }
@@ -206,7 +216,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
             when {
                 all == null -> {}
                 isShut -> Notice(Icons.Rounded.Lock, "Android doesn't let any app look in here.", Modifier.padding(room))
-                all!!.isEmpty() -> Empty(isTop, room)
+                all!!.isEmpty() -> Empty(isTop, trashed, room)
                 else -> {
                     val pull = rememberPullToRefreshState()
                     PullToRefreshBox(isPulled, { isPulled = true }, Modifier.fillMaxSize(), pull, indicator = { PullToRefreshDefaults.Indicator(pull, isPulled, Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding()), containerColor = Color(0xFF26282C), color = Color.White) }) {
@@ -222,7 +232,9 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
                                 FileRow(item, doer, slides, isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
                             }
                             if (shown.isEmpty()) item("none", whole) { Text("Nothing matches “$words”", Modifier.fillMaxWidth().padding(top = 60.dp), style = Type.body, color = Theme.second, textAlign = TextAlign.Center) }
-                            if (isTop && words.isEmpty() && !isPicking) items(Everywhere.places, { "place " + it.folder.path }, { GridItemSpan(maxLineSpan) }, { "place" }) { PlaceRow(it, Modifier.animateItem()) }
+                            val showsDoors = isTop && words.isEmpty() && !isPicking
+                            if (showsDoors && trashed > 0) item("trash", whole, "place") { TrashDoor(trashed, Modifier.animateItem()) }
+                            if (showsDoors) items(Everywhere.places, { "place " + it.folder.path }, { GridItemSpan(maxLineSpan) }, { "place" }) { PlaceRow(it, Modifier.animateItem()) }
                         }
                     }
                 }
@@ -241,7 +253,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
         val done = { Library.rename(file, name) }
         Alert("Rename", null, { renaming = null }, { NameField(file.name, { name = it }) { renaming = null; done() } }, listOf(AlertButton("Rename", strong = true, enabled = name.isNotBlank()) { done() }, AlertButton("Cancel")))
     }
-    if (deleting.isNotEmpty()) Alert(if (deleting.size == 1) "Delete “${deleting[0].name}”?" else "Delete ${deleting.size} items?", "This can't be undone.", { deleting = emptyList() },
+    if (deleting.isNotEmpty()) Alert(if (deleting.size == 1) "Delete “${deleting[0].name}”?" else "Delete ${deleting.size} items?", Library.fate(deleting), { deleting = emptyList() },
         buttons = deleting.let { files -> listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(files); endPicking() }, AlertButton("Cancel")) })
     if (isAsking) Alert("Browse the whole phone", "Android shows this app only its own files. To open, convert and unpack everything else on this phone, memory cards and USB sticks right here, turn on “All files access” on the next page.\n\nNothing leaves your phone.", { isAsking = false },
         buttons = listOf(AlertButton("Open the settings", strong = true) { Everywhere.ask() }, AlertButton("Not now")))
@@ -249,7 +261,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
 }
 
 /** Words on glass, for a header. */
-@Composable private fun GlassWord(text: String, isStrong: Boolean = false, onTap: () -> Unit) = Box(Modifier.height(42.dp).glass(21.dp).tap(onTap = onTap).semantics { contentDescription = text }.padding(horizontal = 15.dp).widthIn(max = 150.dp), Alignment.Center) {
+@Composable internal fun GlassWord(text: String, isStrong: Boolean = false, onTap: () -> Unit) = Box(Modifier.height(42.dp).glass(21.dp).tap(onTap = onTap).semantics { contentDescription = text }.padding(horizontal = 15.dp).widthIn(max = 150.dp), Alignment.Center) {
     Text(text, style = Type.subheadline.copy(fontWeight = if (isStrong) FontWeight.Bold else FontWeight.Medium), maxLines = 1, autoSize = fitting(Type.subheadline))
 }
 
@@ -281,10 +293,17 @@ private fun addPhotos() = Pick.photos { Library.add(it) }
     MenuItem("Delete", Icons.Rounded.Delete, danger = true) { close(); doer.delete(item) }
 }
 
-@Composable private fun PlaceRow(place: Everywhere.Place, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().tap(scale = 0.985f) { Library.path = Library.path + place.folder }.semantics { contentDescription = place.name }.pane(18.dp).heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-    Box(Modifier.size(48.dp), Alignment.Center) { SilverIcon(if (place.isCard) Icons.Rounded.SdCard else Icons.Rounded.PhoneAndroid, 24.dp) }
-    Text(place.name, Modifier.weight(1f), style = Type.body)
+/** Ways to places that aren't folders of the user's own. */
+@Composable private fun Door(name: String, detail: String?, icon: ImageVector, place: File, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().tap(scale = 0.985f) { Library.path = Library.path + place }.semantics { contentDescription = name; detail?.let { stateDescription = it } }.pane(18.dp).heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Box(Modifier.size(48.dp, 40.dp), Alignment.Center) { SilverIcon(icon, 24.dp) }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Text(name, style = Type.body)
+        detail?.let { Text(it, style = Type.footnote, color = Theme.second) }
+    }
+    Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), Theme.third)
 }
+@Composable private fun PlaceRow(place: Everywhere.Place, modifier: Modifier = Modifier) = Door(place.name, null, if (place.isCard) Icons.Rounded.SdCard else Icons.Rounded.PhoneAndroid, place.folder, modifier)
+@Composable private fun TrashDoor(count: Int, modifier: Modifier = Modifier) { if (count > 0) Door("Recently deleted", countText(count), Icons.Rounded.Delete, Trash.shared.home, modifier.testTag("recently-deleted")) }
 
 /** What can be done with all chosen ones. It takes the place of the app's own bars. */
 @Composable private fun PickedBar(isOn: Boolean, convert: () -> Unit, move: () -> Unit, share: () -> Unit, delete: () -> Unit) = Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 560.dp).fillMaxWidth().glass(29.dp, smoked = true).padding(4.dp)) {
@@ -299,7 +318,7 @@ private fun addPhotos() = Pick.photos { Library.add(it) }
 }
 
 /** Lying down, the buttons go next to the words. On a small screen it may still not fit: then it scrolls. */
-@Composable private fun Empty(isTop: Boolean, room: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
+@Composable private fun Empty(isTop: Boolean, trashed: Int, room: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val inner = room.with(32.dp, top = 8.dp)
     val lies = maxHeight < 520.dp && maxWidth > 600.dp
     @Composable fun Words(icon: Int) {
@@ -317,7 +336,7 @@ private fun addPhotos() = Pick.photos { Library.add(it) }
             Column(Modifier.weight(1f, false), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Words(68) }
             Buttons()
         } else { Words(112); Box(Modifier.padding(top = 16.dp)) { Buttons() } }
-        if (isTop) Column(Modifier.padding(top = 10.dp).widthIn(max = 420.dp), Arrangement.spacedBy(8.dp)) { for (place in Everywhere.places) PlaceRow(place) }
+        if (isTop) Column(Modifier.padding(top = 10.dp).widthIn(max = 420.dp), Arrangement.spacedBy(8.dp)) { TrashDoor(trashed); for (place in Everywhere.places) PlaceRow(place) }
     }
 }
 

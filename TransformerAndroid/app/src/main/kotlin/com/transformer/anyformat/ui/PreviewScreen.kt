@@ -229,7 +229,7 @@ sealed interface FileLook {
             is FileLook.Failed -> Notice(Icons.Rounded.WarningAmber, now.text, Modifier.padding(inner)) { GlassButton("Show bytes") { choice = "hex" } }
         }
     }
-    if (isDeleting) Alert("Delete “${current.name}”?", "This can't be undone.", { isDeleting = false }, buttons = listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(listOf(current)) }, AlertButton("Cancel")))
+    if (isDeleting) Alert("Delete “${current.name}”?", Library.fate(listOf(current)), { isDeleting = false }, buttons = listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(listOf(current)) }, AlertButton("Cancel")))
 }
 
 @Composable private fun PicturePager(first: List<File>, start: File, isAlone: Boolean, tapped: () -> Unit, leave: () -> Unit, changed: (File) -> Unit) {
