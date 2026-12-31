@@ -212,7 +212,7 @@ struct ReplayCard: View {
         VStack(spacing: 0) {
             if let replay, !replay.isEmpty {
                 Button { Feel.tap(); library.music.append(.replay(period, 1)) } label: { face(replay) }
-                    .buttonStyle(PressedCard()).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("replay-card")
+                    .buttonStyle(PressedCard()).accessibilityIdentifier("replay-card")
             }
         }
         .padding(.horizontal, 20)

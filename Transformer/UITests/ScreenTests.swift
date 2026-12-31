@@ -347,6 +347,131 @@ extension ScreenTests {
         snap("37-files-with-player")
     }
 
+    /// Looking back, picking songs, taking something back, lines as a picture, details, a part again and again, and the queue as a playlist.
+    func testMusicTools() throws {
+        continueAfterFailure = false
+        start(["-samples", "-history", "-monday"])
+        XCTAssert(app.buttons["replay-card"].waitForExistence(timeout: 20), "on Mondays there's last week to look back at")
+        sleep(1)
+        snap("100-replay-card")
+        app.buttons["replay-card"].tap()
+        XCTAssert(app.buttons["replay-share"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["replay-all-Songs"].waitForExistence(timeout: 10), "more than five songs were heard")
+        sleep(1)
+        snap("101-replay")
+        app.buttons["replay-share"].tap()
+        XCTAssert(app.images["replay-picture"].waitForExistence(timeout: 20))
+        sleep(1)
+        snap("102-replay-picture")
+        app.buttons["Close"].firstMatch.tap()
+        sleep(1)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-Replay"].waitForExistence(timeout: 10))
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        choose("Select songs")
+        XCTAssert(app.buttons["pick-Harbour"].waitForExistence(timeout: 10))
+        app.buttons["pick-Harbour"].tap()
+        app.buttons["Select all"].tap()
+        XCTAssert(app.buttons["Select none"].waitForExistence(timeout: 5), "all of them are picked now")
+        sleep(1)
+        snap("103-picking")
+        app.buttons["picked-playlist"].tap()
+        XCTAssert(app.buttons["New playlist"].waitForExistence(timeout: 10))
+        app.buttons["New playlist"].tap()
+        XCTAssert(app.alerts.textFields.firstMatch.waitForExistence(timeout: 10))
+        app.alerts.textFields.firstMatch.tap()
+        app.alerts.textFields.firstMatch.typeText("Evening")
+        app.alerts.buttons["Create"].tap()
+        sleep(2)
+        XCTAssertFalse(app.buttons["pick-Harbour"].exists, "the picking is over")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let list = app.buttons["playlist-Evening"], song = app.buttons["tune-Harbour"]
+        XCTAssert(list.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !list.isHittable { app.swipeUp(velocity: .slow) }
+        list.tap()
+        XCTAssert(song.waitForExistence(timeout: 10))
+        sleep(1)
+        choose("Select songs", picture: "104-playlist-menu")
+        XCTAssert(app.buttons["pick-Harbour"].waitForExistence(timeout: 10))
+        for _ in 0..<3 where app.buttons["pick-Harbour"].frame.maxY > app.buttons["picked-remove"].frame.minY - 30 { app.swipeUp(velocity: .slow) }
+        app.buttons["pick-Harbour"].tap()
+        app.buttons["picked-remove"].tap()
+        XCTAssert(app.buttons["undo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(song.exists, "it was taken out")
+        snap("105-undo")
+        app.buttons["undo"].tap()
+        XCTAssert(song.waitForExistence(timeout: 5), "and it came back")
+        sleep(1)
+
+        song.tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        sleep(1)
+        app.buttons["mini-player"].tap()
+        XCTAssert(app.buttons["now-toggle"].waitForExistence(timeout: 10))
+        sleep(1)
+        // Paused, so that the lines stay where they are.
+        app.buttons["now-toggle"].tap()
+        app.buttons["now-lyrics"].tap()
+        let line = app.buttons["Over water, soft and slow"]
+        XCTAssert(line.waitForExistence(timeout: 10))
+        sleep(1)
+        line.press(forDuration: 1.2)
+        XCTAssert(app.images["lyrics-picture"].waitForExistence(timeout: 20), "holding a line opens the card")
+        app.buttons["line-Every window holds a fire"].tap()
+        sleep(1)
+        snap("106-lyrics-card")
+        app.buttons["Close"].firstMatch.tap()
+        sleep(1)
+        app.buttons["now-lyrics"].tap()
+        sleep(1)
+
+        app.buttons["now-more"].tap()
+        XCTAssert(app.buttons["Song details"].waitForExistence(timeout: 10))
+        app.buttons["Song details"].tap()
+        XCTAssert(app.descendants(matching: .any)["detail-From"].firstMatch.waitForExistence(timeout: 10))
+        sleep(4)
+        snap("107-song-details")
+        app.buttons["Done"].firstMatch.tap()
+        sleep(1)
+
+        app.buttons["now-toggle"].tap()
+        app.buttons["now-more"].tap()
+        XCTAssert(app.buttons["Repeat a part"].waitForExistence(timeout: 10))
+        app.buttons["Repeat a part"].tap()
+        XCTAssert(app.buttons["Begin here"].waitForExistence(timeout: 10))
+        app.buttons["Begin here"].tap()
+        XCTAssert(app.buttons["loop"].waitForExistence(timeout: 5))
+        sleep(4)
+        app.buttons["loop"].tap()
+        sleep(1)
+        snap("108-repeating-a-part")
+        XCTAssertEqual(app.buttons["loop"].label, "Stop repeating the part")
+        app.buttons["loop"].tap()
+
+        app.buttons["now-queue"].tap()
+        XCTAssert(app.buttons["queue-save"].waitForExistence(timeout: 10))
+        app.buttons["queue-save"].tap()
+        XCTAssert(app.buttons["Save as a new playlist…"].waitForExistence(timeout: 10))
+        app.buttons["Save as a new playlist…"].tap()
+        XCTAssert(app.alerts.buttons["Save"].waitForExistence(timeout: 10))
+        app.alerts.buttons["Save"].tap()
+        sleep(1)
+        snap("109-queue-saved")
+        app.buttons["now-close"].tap()
+    }
+
+    /// Something from the menu at the top.
+    private func choose(_ name: String, picture: String? = nil) {
+        app.navigationBars.buttons["More"].firstMatch.tap()
+        XCTAssert(app.buttons[name].waitForExistence(timeout: 10))
+        if let picture { sleep(1); snap(picture) }
+        app.buttons[name].tap()
+    }
+
     /// The real services. When one of them is down or turns this computer away, that's not the app's fault.
     func testMusicFromTheInternet() throws {
         continueAfterFailure = true
