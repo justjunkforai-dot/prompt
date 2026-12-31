@@ -16,6 +16,7 @@ struct ToolView: View {
         case .cut(let url): CutView(url: url)
         case .edit(let url): EditView(url: url)
         case .pages(let url): PagesView(url: url)
+        case .send: SendView()
         default: EmptyView()
         }
     }

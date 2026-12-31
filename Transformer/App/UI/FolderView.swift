@@ -255,6 +255,7 @@ struct FolderView: View {
                 Menu {
                     Button { editMode = .active } label: { Label("Select", systemImage: "checkmark.circle") }.disabled(items.isEmpty)
                     Button { library.newFolder() } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                    if !isPrivate { Button { library.tool = .send } label: { Label("Send to a computer", systemImage: "laptopcomputer.and.iphone") } }
                     Picker("Show as", selection: $isGrid) { Label("List", systemImage: "list.bullet").tag(false); Label("Grid", systemImage: "square.grid.2x2").tag(true) }
                     Picker("Sort by", selection: $sort) { Text("Newest first").tag("date"); Text("Name").tag("name"); Text("Largest first").tag("size") }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
