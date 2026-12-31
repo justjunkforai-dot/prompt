@@ -70,7 +70,7 @@ static LRESULT CALLBACK inner(HWND child, UINT message, WPARAM w, LPARAM l) {
 }
 
 static LRESULT CALLBACK outer(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_RUN) { struct Job { std::function<void()> work; HANDLE done; }; auto job = (Job *)l; job->work(); SetEvent(job->done); return 0; }
+    if (message == WM_RUN) { do_job(l); return 0; }
     if (taskbar_message(window, message, w, l)) return 0;
     std::unique_lock guard(lock);
     auto found = bars.find(window);
@@ -241,9 +241,25 @@ CALL(void, windowDo, jlong window, jint what) {
     else if (what == 4) { if (IsIconic(h)) ShowWindowAsync(h, SW_RESTORE); SetForegroundWindow(h); }
     else if (what == 5) PostMessageW(h, WM_CLOSE, 0, 0);
 }
+bool is_pressed() { return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000; }
+/// Windows takes the window along with the mouse, whose button is down, with everything that belongs to it: snapping, shaking, other screens.
+CALL(jboolean, grab, jlong window) {
+    HWND h = (HWND)window; { LOCKED; if (!known(h)) return false; }
+    on_window_later(h, [h] {
+        const bool down = is_pressed(); POINT p; GetCursorPos(&p);
+        if (down) { ReleaseCapture(); SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y)); GetCursorPos(&p); }
+        // Windows keeps the "let go" for itself. What was pressed in the app would stay pressed.
+        std::map<HWND, WNDPROC> inside; { LOCKED; if (auto found = bars.find(h); found != bars.end()) inside = found->second.inside; }
+        for (auto &[child, before] : inside) if (IsWindow(child)) { POINT q = p; ScreenToClient(child, &q); PostMessageW(child, WM_LBUTTONUP, 0, MAKELPARAM(q.x, q.y)); }
+    });
+    return true;
+}
 CALL(jboolean, isInFront, jlong window) { return GetForegroundWindow() == (HWND)window; }
 /// The button in the taskbar blinks until somebody looks.
 CALL(void, attention, jlong window) { FLASHWINFO f{sizeof f, (HWND)window, FLASHW_TRAY | FLASHW_TIMERNOFG, 3, 0}; FlashWindowEx(&f); }
+
+/// Pictures and videos of the screen show nothing where this window is.
+CALL(void, secretWindow, jlong window, jboolean on) { if (!SetWindowDisplayAffinity((HWND)window, on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE) && on) SetWindowDisplayAffinity((HWND)window, WDA_MONITOR); } // black instead of nothing before Windows 10 2004
 
 /// Above all others, also above the taskbar, for a small player.
 CALL(void, alwaysOnTop, jlong window, jboolean on) { SetWindowPos((HWND)window, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER); }
@@ -258,7 +274,7 @@ CALL(jdouble, refreshRate, jlong window) {
         if (!QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, path.data(), &modes, mode.data(), nullptr)) for (UINT32 i = 0; i < paths; i++) {
             DISPLAYCONFIG_SOURCE_DEVICE_NAME name{}; name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof name, path[i].sourceInfo.adapterId, path[i].sourceInfo.id};
             auto &rate = path[i].targetInfo.refreshRate;
-            if (!DisplayConfigGetDeviceInfo(&name.header) && !wcscmp(name.viewGdiDeviceName, screen.szDevice) && rate.Denominator) return (double)rate.Numerator / rate.Denominator;
+            if (!DisplayConfigGetDeviceInfo(&name.header) && !wcscmp(name.viewGdiDeviceName, screen.szDevice) && rate.Denominator && rate.Numerator) return (double)rate.Numerator / rate.Denominator;
         }
     }
     DEVMODEW now{}; now.dmSize = sizeof now;

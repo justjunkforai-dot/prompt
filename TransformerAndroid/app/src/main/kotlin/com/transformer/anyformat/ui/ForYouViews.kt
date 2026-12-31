@@ -2,8 +2,6 @@ package com.transformer.anyformat.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +66,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -107,7 +106,7 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
                 }
             }
             val list = rememberLazyListState()
-            LazyRow(Modifier.fillMaxWidth(), list, PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), flingBehavior = rememberSnapFlingBehavior(list, SnapPosition.Start)) {
+            LazyRow(Modifier.fillMaxWidth(), list, PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), flingBehavior = rememberGlide(list)) {
                 itemsIndexed(cards, { _, mix -> mix.id }, { _, _ -> "mix" }) { n, mix -> MixCard(mix, (if (n < 4) Modifier.comes(1 + n, 22.dp) else Modifier).recedes(list, n)) }
             }
         }
@@ -160,7 +159,7 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
         val gone = with(LocalDensity.current) { side.toPx() }
         val soft = with(LocalDensity.current) { 48.dp.toPx() }
         val keys = remember(mix.tunes) { keysOf(mix.tunes) }
-        val rows = if (mix.isReleases) rememberRows(mix.tunes, maxWidth) else emptyList()
+        val rows = if (mix.isReleases) rememberRows(mix.tunes, roomOf(maxWidth)) else emptyList()
         val picking = rememberPicking()
         PageGlow(remember(mix.tunes) { mix.tunes.firstOrNull { it.art != null } })
         Page(mix.title, solid = { ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, mix.tunes) }) else null, low = { PickingBar(picking, mix.tunes, mix.title) }, end = {
@@ -175,10 +174,12 @@ internal fun LazyListScope.forYouParts(pick: () -> Unit) {
         }) { pad ->
             LazyColumn(Modifier.fillMaxSize().pulled(pull), list, pad.withSides(8.dp)) {
                 item("head", "head") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = if (mix.isReleases) 22.dp else 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-                        LivelyCover(side, pull) { MixCover(mix, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp)) }
-                        Text(mix.detail, style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
-                        if (picking.isOn) return@Column
+                    PageHead(side, pull, { MixCover(mix, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp)) }, {
+                        // On a phone the cover says it.
+                        if (HEAD != TextAlign.Center) Text(mix.title, Modifier.semantics { heading() }, style = headTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(mix.detail, style = Type.subheadline, color = Theme.second, textAlign = HEAD)
+                    }) {
+                        if (picking.isOn) return@PageHead
                         if (!mix.isReleases) {
                             PlayButtons(mix.tunes, Modifier.widthIn(max = 420.dp))
                             KeepButtons(mix.tunes, mix.title, mix.title)

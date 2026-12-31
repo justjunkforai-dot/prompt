@@ -130,7 +130,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     // From where on the name isn't on the page any more, but in its header.
     val gone = with(density) { (if (isArtist) hero - 150.dp else side + 20.dp).toPx() }
     val soft = with(density) { 48.dp.toPx() }
-    val width = maxWidth
+    val width = roomOf(maxWidth)
     // Songs under a heading lie in shelves. What can be picked are the rows of the page itself.
     val songs = remember(page) { page?.shelves.orEmpty().filter { it.title.isEmpty() }.flatMap { it.items }.filter { it.plays } }
     val picking = rememberPicking()
@@ -177,19 +177,19 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
 }
 private fun folderOf(page: MusicPage, name: String) = listOfNotNull(page.artist, name).joinToString(" - ")
 
-@Composable private fun Head(name: String, cover: Tune, art: Tune?, page: MusicPage?, side: Dp, pull: Pull, hasButtons: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-    LivelyCover(side, pull) { CoverView(cover, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, art) }
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-        Text(name, Modifier.semantics { heading() }, style = Type.title2, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+@Composable private fun Head(name: String, cover: Tune, art: Tune?, page: MusicPage?, side: Dp, pull: Pull, hasButtons: Boolean) {
+    val songs = page?.songs.orEmpty()
+    PageHead(side, pull, { CoverView(cover, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, art) }, {
+        Text(name, Modifier.semantics { heading() }, style = headTitle, textAlign = HEAD, maxLines = 3, overflow = TextOverflow.Ellipsis)
         page?.artist?.let { artist ->
             val id = page.artistId
-            Text(artist, (if (id != null) Modifier.tap { Go.to(MusicRoute.Page(Tune("artist", "youtube", id, artist))) } else Modifier).padding(horizontal = 12.dp, vertical = if (id != null) 8.dp else 2.dp), style = Type.headline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.82f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(artist, (if (id != null) Modifier.tap { Go.to(MusicRoute.Page(Tune("artist", "youtube", id, artist))) } else Modifier).padding(horizontal = if (HEAD == HEAD) 12.dp else 0.dp, vertical = if (id != null) 8.dp else 2.dp), style = Type.headline.copy(fontWeight = FontWeight.Medium), color = Color.White.copy(0.82f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        (page?.detail ?: art?.detail)?.let { Text(it, style = Type.footnote, color = Theme.second, textAlign = TextAlign.Center) }
+        (page?.detail ?: art?.detail)?.let { Text(it, style = Type.footnote, color = Theme.second, textAlign = HEAD) }
+    }) {
+        if (songs.isNotEmpty() && hasButtons) PlayButtons(songs, Modifier.widthIn(max = 420.dp))
+        if (page != null && songs.size > 1 && hasButtons) KeepButtons(songs, folderOf(page, name), name) { Transfer.resume(again = true) }
     }
-    val songs = page?.songs.orEmpty()
-    if (songs.isNotEmpty() && hasButtons) PlayButtons(songs, Modifier.widthIn(max = 420.dp))
-    if (page != null && songs.size > 1 && hasButtons) KeepButtons(songs, folderOf(page, name), name) { Transfer.resume(again = true) }
 }
 
 /** Download, and save as a playlist: quieter than playing. */

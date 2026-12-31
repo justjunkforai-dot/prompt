@@ -1,15 +1,11 @@
 package com.transformer.anyformat.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -38,12 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -101,7 +95,7 @@ object Motion {
         surfaceVariant = Color(0xFF26282C), onSurfaceVariant = Color(0xFFC9CBD0), surfaceContainer = Color(0xFF1B1C1F), surfaceContainerHigh = Color(0xFF232529), surfaceContainerHighest = Color(0xFF2B2D32), outline = Color(0xFF54565C))
     MaterialTheme(colors, typography = Typography(bodyLarge = Type.body, bodyMedium = Type.subheadline, bodySmall = Type.caption, titleLarge = Type.title2, titleMedium = Type.headline, labelLarge = Type.headline)) {
         val usual = LocalOverscrollFactory.current
-        CompositionLocalProvider(LocalContentColor provides Color.White, LocalOverscrollFactory provides remember(usual) { usual as? LightStretch ?: usual?.let(::LightStretch) }, content = content)
+        CompositionLocalProvider(LocalContentColor provides Color.White, LocalOverscrollFactory provides remember(usual) { usual as? LightStretch ?: usual?.let(::LightStretch) }) { Fingers(content) }
     }
 }
 
@@ -116,15 +110,6 @@ object Motion {
 fun Modifier.pane(radius: Dp = 16.dp, pressed: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius)
     return clip(shape).background(Color.White.copy(if (pressed) 0.16f else 0.065f)).border(0.6.dp, Theme.edge, shape)
-}
-
-/** Everything that can be tapped gives way a little under the finger. No ripples. */
-fun Modifier.tap(enabled: Boolean = true, scale: Float = 0.965f, label: String? = null, role: Role? = Role.Button, onTap: () -> Unit): Modifier = composed {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val size by animateFloatAsState(if (pressed) scale else 1f, if (pressed) tween(120) else Motion.bouncy(), label = "tap")
-    graphicsLayer { scaleX = size; scaleY = size; alpha = if (enabled) 1f - (1f - size) * 5f else 0.4f }
-        .clickable(source, null, enabled, label, role, onTap)
 }
 
 /** The one loud thing on screen: a silver pill with black text. */

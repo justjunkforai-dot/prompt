@@ -91,6 +91,27 @@ class App:
         return AES.new(key, AES.MODE_CBC, iv).decrypt(data)
 
 
+def together():
+    """gallery-dl gets to know its hundreds of sites one after the other, while it looks for the right one. Two links at once would trip over each other there, so they go on together."""
+    from gallery_dl import extractor
+    lock = threading.Lock()
+
+    def classes():
+        at = 0
+        while True:
+            if at >= len(extractor._cache):
+                with lock:
+                    while at >= len(extractor._cache):
+                        module = next(extractor._module_iter, None)
+                        if module is None:
+                            return
+                        extractor.add_module(module)
+            yield extractor._cache[at]
+            at += 1
+
+    extractor._list_classes = classes
+
+
 def load(updates):
     """grab.py with the newest packages there are. A broken update must not take the downloader with it."""
     if updates and os.path.isdir(updates):
@@ -133,6 +154,10 @@ def main():
     def begin():
         try:
             grab, updated = load(os.environ.get('TRANSFORMER_UPDATES'))
+            try:
+                together()
+            except Exception:
+                traceback.print_exc()
             engine.append(grab)
             app.send(ready=sys.version.split()[0], updated=updated)
         except BaseException:

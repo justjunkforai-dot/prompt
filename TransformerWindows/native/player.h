@@ -75,6 +75,10 @@ typedef struct Feed {
     int timed;
     /// It never ends.
     int live;
+    /// Behind its end there may be another part, with a clock of its own. `shift` puts that behind this one, in the units that the first one had.
+    int parts, begun;
+    double shift;
+    AVRational units[2];
     /// Keep much of it ready.
     int far;
     AVFormatContext *in;
@@ -99,6 +103,8 @@ typedef struct Feed {
     char *about;
     /// How many samples of a song are really music, when the file knows.
     int64_t samples;
+    /// Its packets say to the sample how long they are.
+    int exact;
 } Feed;
 
 Feed *feed_keep(Feed *f);
@@ -106,17 +112,23 @@ void feed_drop(Feed *f);
 /// Goes on somewhere else. Returns the number that the packets from there carry.
 int feed_seek(Feed *f, double seconds, int rough);
 enum { FEED_PACKET, FEED_WAIT, FEED_END, FEED_STALE, FEED_BROKEN };
-/// The next packet of the sound or the picture.
+/// The next packet of the sound or the picture. Free it.
 int feed_take(Feed *f, int picture, int serial, AVPacket **out);
 /// What it is. NULL when there's none. Free it.
 AVCodecParameters *feed_kind(Feed *f, int picture);
+/// Whether there's a film in it.
+int feed_shows(Feed *f);
 /// Seconds that are ready but not taken yet.
 double feed_ahead(Feed *f);
 
 // MARK: What voices tell
 
+Voice *voice_keep(Voice *v);
+void voice_drop(Voice *v);
 /// Where the sound of this item is right now, in seconds. Below 0 when nothing of it was heard since the last jump.
 double voice_place(Voice *v, int item);
+/// For tests: whether it could give that many frames now, or has nothing more to give.
+int voice_has(Voice *v, int frames);
 
 // MARK: JNI
 

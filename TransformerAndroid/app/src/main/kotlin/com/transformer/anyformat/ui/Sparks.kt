@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
@@ -110,10 +111,15 @@ internal object Air {
 private object Watch : ModifierNodeElement<Watch.Node>() {
     class Node : Modifier.Node(), PointerInputModifierNode {
         override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-            if (pass != PointerEventPass.Initial) return
-            for (change in pointerEvent.changes) if (change.pressed && !change.previousPressed) Air.touch = change.position + Air.origin
+            if (pass == PointerEventPass.Main) return
+            for (change in pointerEvent.changes) {
+                val isDown = change.pressed && !change.previousPressed
+                if (pass == PointerEventPass.Initial) { if (isDown) { Air.touch = change.position + Air.origin; TouchLog.down(change.uptimeMillis, change.position, TouchLog.page()) } }
+                else if (change.changedToUpIgnoreConsumed()) TouchLog.up(change.uptimeMillis, change.isConsumed)
+                else if (!isDown) TouchLog.move(change.position, change.isConsumed)
+            }
         }
-        override fun onCancelPointerInput() {}
+        override fun onCancelPointerInput() = TouchLog.lost()
         override fun sharePointerInputWithSiblings() = true
     }
     override fun create() = Node()

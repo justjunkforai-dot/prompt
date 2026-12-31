@@ -3,15 +3,16 @@
 // The app can't do that itself, because it's written in Java, and a page that goes wrong shouldn't take the app with it. So this is a program of its own.
 // The app starts it, writes one line of JSON for everything it wants, and reads one for everything that happens. When the app is gone, this ends.
 //
+//   TransformerWeb.exe version           says which web engine there is, and ends
 //   TransformerWeb.exe browse FOLDER     pages from the internet, with cookies kept in the folder
 //   TransformerWeb.exe paper  FOLDER     documents on this PC: nothing comes from the internet, no scripts run, nothing is kept
 //
 //   the app   {"do":"open","view":1,"parent":"HWND","x":0,"y":0,"w":800,"h":600}     inside the app's window, in pixels of the parent
 //             {"do":"open","view":1,"w":800,"h":600,"scale":2,"folder":"C:\\…"}      not to be seen. Files of the folder are at https://document.transformer/
-//             {"do":"place","view":1,"x":0,"y":0,"w":800,"h":600,"shown":true}       go (address), back, forward, reload, stop, focus, blur, close
+//             {"do":"place","view":1,"x":0,"y":0,"w":800,"h":600,"shown":true}       (or "scale" for one that isn't seen)   go (address), back, forward, reload, stop, focus, blur, close
 //             {"do":"run","id":5,"view":1,"code":"…"}      a script of the app's own; the answer is its value as JSON
 //             {"do":"picture","id":6,"view":1,"kind":"png"}    print (target, w, h, margin in inches)    cookies    forget
-//   here      {"event":"hello","version":"143.0.3650.80","agent":"…"}  or  {"event":"missing"}
+//   here      {"event":"hello","version":"160.0.4443.33"}  or  {"event":"missing"}
 //             {"answer":5,"result":…}  or  {"answer":5,"error":"…"}
 //             {"event":"ready","view":1}   apart (it has a window of its own)   start (address)   page (address, title, back, forward)   shown   loaded
 //             finish (ok, problem, status)   media (address, type)   film (on)   key (name)   focused   gone   closed
@@ -44,9 +45,24 @@ static void place(View &view, int x, int y, int w, int h) {
     if (view.root && !view.isApart) {
         POINT corner{x, y}; MapWindowPoints(view.parent, view.root, &corner, 1);
         SetWindowPos(view.window, HWND_TOP, corner.x, corner.y, w, h, SWP_NOACTIVATE | (view.isShown && view.hasPage ? SWP_SHOWWINDOW : 0));
-    } else if (!view.root) SetWindowPos(view.window, nullptr, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
+    } else if (!view.isSeen()) SetWindowPos(view.window, nullptr, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
     fit(view);
     if (view.control) view.control->NotifyParentWindowPositionChanged();
+}
+
+/** The app's window hides a small one that all its keys go through. Nobody tells which, so it's looked up while it still has them. */
+static void rememberKeys(View &view) {
+    GUITHREADINFO now{sizeof now}; DWORD app = 0, owner = 0;
+    if (!view.root || !GetGUIThreadInfo(GetWindowThreadProcessId(view.root, &app), &now) || !now.hwndFocus) return;
+    GetWindowThreadProcessId(now.hwndFocus, &owner); if (owner == app) view.keys = now.hwndFocus;
+}
+static void giveKeys(View &view) { rememberKeys(view); if (view.control) view.control->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
+/** The keys belong to the app again. A window inside of another one shares its line of keys, so this is allowed. */
+static void takeKeys(View &view) {
+    HWND to = view.keys && IsWindow(view.keys) ? view.keys : view.root;
+    if (SetFocus(to) || GetFocus() == to) return;
+    DWORD here = GetCurrentThreadId(), there = GetWindowThreadProcessId(view.root, nullptr);
+    if (AttachThreadInput(here, there, TRUE)) { SetFocus(to); AttachThreadInput(here, there, FALSE); }
 }
 void fit(View &view) { RECT room; if (view.control && GetClientRect(view.window, &room)) view.control->put_Bounds(room); }
 
@@ -74,7 +90,7 @@ static HWND ownWindow(HWND root, int w, int h) {
 static LRESULT CALLBACK happens(HWND window, UINT what, WPARAM a, LPARAM b) {
     auto view = reinterpret_cast<View *>(GetWindowLongPtrW(window, GWLP_USERDATA));
     switch (what) {
-        case WM_SIZE: if (view && (view->isApart || !view->root)) { fit(*view); if (view->control && view->isApart) view->control->put_IsVisible(a != SIZE_MINIMIZED); } return 0;
+        case WM_SIZE: if (view && (view->isApart || !view->isSeen())) { fit(*view); if (view->control && view->isApart) view->control->put_IsVisible(a != SIZE_MINIMIZED); } return 0;
         case WM_MOVE: if (view && view->control) view->control->NotifyParentWindowPositionChanged(); return 0;
         case WM_SETFOCUS: if (view && view->control) view->control->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
         case WM_DPICHANGED: { auto better = reinterpret_cast<RECT *>(b); SetWindowPos(window, nullptr, better->left, better->top, better->right - better->left, better->bottom - better->top, SWP_NOZORDER | SWP_NOACTIVATE); return 0; }
@@ -137,7 +153,7 @@ static void furnish(std::shared_ptr<View> view) {
     page->add_ContentLoading(when<ICoreWebView2ContentLoadingEventHandler>([number](ICoreWebView2 *, ICoreWebView2ContentLoadingEventArgs *) {
         auto view = find(number); if (!view) return;
         // Until now there was only white. The app shows something better in its place.
-        if (!view->hasPage) { view->hasPage = true; if (view->root && view->isShown) { ShowWindow(view->window, SW_SHOWNA); if (view->wantsFocus) view->control->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); } }
+        if (!view->hasPage) { view->hasPage = true; if (view->isSeen() && view->isShown) { ShowWindow(view->window, SW_SHOWNA); if (view->wantsFocus) giveKeys(*view); } }
         say(Line("shown", number)); tellPage(*view);
     }), &t);
     page->add_SourceChanged(when<ICoreWebView2SourceChangedEventHandler>([number](ICoreWebView2 *, ICoreWebView2SourceChangedEventArgs *) { if (auto view = find(number)) tellPage(*view); }), &t);
@@ -220,7 +236,7 @@ static void fill(std::shared_ptr<View> view, std::function<void()> then) {
         view->control = control;
         if (ComPtr<ICoreWebView2Controller3> newer; SUCCEEDED(view->control.As(&newer))) {
             newer->put_BoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS);
-            if (!view->root) { newer->put_ShouldDetectMonitorScaleChanges(FALSE); newer->put_RasterizationScale(view->scale); }
+            if (!view->isSeen()) { newer->put_ShouldDetectMonitorScaleChanges(FALSE); newer->put_RasterizationScale(view->scale); }
         }
         if (ComPtr<ICoreWebView2Controller2> newer; SUCCEEDED(view->control.As(&newer))) newer->put_DefaultBackgroundColor(view->isClear ? COREWEBVIEW2_COLOR{0, 0, 0, 0} : COREWEBVIEW2_COLOR{255, 255, 255, 255});
         fit(*view);
@@ -267,21 +283,24 @@ static void open(Message &m) {
     auto view = std::make_shared<View>(); view->number = number;
     int w = std::clamp(m.number("w", 800), 1, 16000), h = std::clamp(m.number("h", 600), 1, 16000);
     view->isClear = m.is("clear"); view->scale = std::clamp(m.real("scale", 1), 0.1, 8.0); view->folder = m.text("folder"); view->isShown = true; view->wantsFocus = m.is("focus");
-    if (HWND parent = reinterpret_cast<HWND>(static_cast<uintptr_t>(strtoull(m["parent"].c_str(), nullptr, 10))); parent && IsWindow(parent)) {
-        view->parent = parent; view->root = GetAncestor(parent, GA_ROOT);
+    HWND parent = reinterpret_cast<HWND>(static_cast<uintptr_t>(strtoull(m["parent"].c_str(), nullptr, 10)));
+    if (parent && IsWindow(parent)) {
+        view->parent = parent; view->root = GetAncestor(parent, GA_ROOT); rememberKeys(*view);
         // Windows only puts a window into another one when both see the size of the screen the same way.
         DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(view->root));
         POINT corner{m.number("x"), m.number("y")}; MapWindowPoints(parent, view->root, &corner, 1);
         if (!m.is("apart")) view->window = CreateWindowExW(0, L"TransformerWeb", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, corner.x, corner.y, w, h, view->root, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (view->window) SetWindowPos(view->window, HWND_TOP, corner.x, corner.y, w, h, SWP_NOACTIVATE);
-        else { view->isApart = true; view->window = ownWindow(view->root, w, h); if (view->window) { ShowWindow(view->window, SW_SHOW); say(Line("apart", number)); } }
+        else { view->isApart = true; view->window = ownWindow(view->root, w, h); }
         if (before) SetThreadDpiAwarenessContext(before);
-    } else {
+    } else if (m.has("parent")) { view->isApart = true; view->window = ownWindow(nullptr, w, h); }
+    else {
         // It has to be "visible", or nothing is drawn. So it is, where nobody can see it.
         view->window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"TransformerWeb", L"", WS_POPUP | WS_CLIPCHILDREN, -30000, -30000, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (view->window) ShowWindow(view->window, SW_SHOWNOACTIVATE);
     }
     if (!view->window) { say(Line("failed", number)("error", problem(HRESULT_FROM_WIN32(GetLastError())))); return; }
+    if (view->isApart) { ShowWindow(view->window, SW_SHOW); say(Line("apart", number)); }
     SetWindowLongPtrW(view->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(view.get()));
     views[number] = view;
     fill(view, nullptr);
@@ -360,11 +379,11 @@ void obey(Message &m) {
     else if (what == "place") {
         bool isShown = !m.has("shown") || m.is("shown");
         if (isShown != view->isShown) { view->isShown = isShown; view->control->put_IsVisible(isShown); if (view->root && !view->isApart && !isShown) ShowWindow(view->window, SW_HIDE); }
+        if (m.has("scale") && !view->isSeen()) { view->scale = std::clamp(m.real("scale", 1), 0.1, 8.0); if (ComPtr<ICoreWebView2Controller3> newer; SUCCEEDED(view->control.As(&newer))) newer->put_RasterizationScale(view->scale); }
         if (view->isApart) { if (isShown) ShowWindow(view->window, SW_SHOWNA); } else place(*view, m.number("x"), m.number("y"), std::clamp(m.number("w", 1), 1, 16000), std::clamp(m.number("h", 1), 1, 16000));
     }
-    else if (what == "focus") { view->wantsFocus = true; if (view->isApart) SetForegroundWindow(view->window); if (view->hasPage) view->control->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
-    // The keys belong to the app again. It's the same line of keys for both windows, so this is allowed.
-    else if (what == "blur") { view->wantsFocus = false; if (view->root) SetFocus(view->root); }
+    else if (what == "focus") { view->wantsFocus = true; if (view->isApart) SetForegroundWindow(view->window); if (view->hasPage) giveKeys(*view); }
+    else if (what == "blur") { view->wantsFocus = false; if (view->root && !view->isApart) takeKeys(*view); }
     else if (what == "run") {
         HRESULT begun = page->ExecuteScript(m.text("code").c_str(), when<ICoreWebView2ExecuteScriptCompletedHandler>([id](HRESULT result, LPCWSTR json) { if (FAILED(result)) refuse(id, problem(result)); else answer(id, json && *json ? utf8(json) : "null"); }));
         if (FAILED(begun)) refuse(id, problem(begun));
@@ -377,6 +396,8 @@ void obey(Message &m) {
 }
 
 // MARK: Beginning and end
+
+void makeCookie();
 
 static DWORD WINAPI listen(void *) {
     std::string line; char part[65536]; DWORD got = 0; HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
@@ -397,7 +418,10 @@ static LRESULT CALLBACK hears(HWND window, UINT what, WPARAM a, LPARAM b) {
 }
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
+    makeCookie();
     int count = 0; LPWSTR *said = CommandLineToArgvW(GetCommandLineW(), &count);
+    Text version; bool isThere = SUCCEEDED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &version)) && version.p;
+    if (count == 2 && std::wstring(said[1]) == L"version") { say(isThere ? Line("hello")("version", version.str()) : Line("missing")); return isThere ? 0 : 3; }
     if (count < 3) { MessageBoxW(nullptr, L"This is a part of Transformer. Please open Transformer instead.", L"Transformer", MB_ICONINFORMATION); return 2; }
     isPaper = std::wstring(said[1]) == L"paper"; folder = said[2];
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -406,8 +430,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
     WNDCLASSEXW quiet{sizeof quiet}; quiet.lpfnWndProc = hears; quiet.hInstance = self; quiet.lpszClassName = L"TransformerWebEars"; RegisterClassExW(&quiet);
     ears = CreateWindowExW(0, L"TransformerWebEars", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
 
-    Text version;
-    if (FAILED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &version)) || !version.p) { say(Line("missing")); return 3; }
+    if (!isThere) { say(Line("missing")); return 3; }
     auto options = new Options;  // lives as long as this program
     // Whatever the rules in "serve" should miss: no names are found, and the only way out leads nowhere. And a window that's never seen is drawn all the same.
     if (isPaper) options->arguments = L"--host-resolver-rules=\"MAP * ~NOTFOUND\" --proxy-server=\"127.0.0.1:9\" --proxy-bypass-list=\"<-loopback>\" --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-networking";

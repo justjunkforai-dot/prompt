@@ -156,7 +156,7 @@ private fun Path.rounded(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, 
     val down by source.collectIsPressedAsState()
     val part by animateFloatAsState(if (down) 1f else 0f, if (down) tween(130) else Springs.of(0.44f, 0.58f, 0.001f), label = "glow")
     if (pressed != null) LaunchedEffect(down) { pressed(down) }
-    Box(modifier.size(size).clickable(source, null, enabled, label, Role.Button, onTap).semantics { contentDescription = label }.drawBehind {
+    Box(modifier.size(size).press(source, enabled, label, onTap = onTap).semantics { contentDescription = label }.drawBehind {
         val light = part.coerceIn(0f, 1f) * 0.17f
         if (light > 0.002f) drawCircle(Color.White, this.size.minDimension / 2 * mix(1.16f, 0.96f, part), alpha = light)
     }.graphicsLayer { scaleX = 1 - 0.18f * part; scaleY = scaleX; alpha = if (enabled) 1f else 0.4f }, Alignment.Center, content = content)

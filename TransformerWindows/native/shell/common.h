@@ -1,6 +1,8 @@
 // What the parts of shell.dll share. Everything here answers with "didn't work" instead of falling over: Windows is asked for favours, and it may say no.
 #pragma once
 #define NOMINMAX
+// The toolchain's header describes this one twice under C++, because its "boolean" is a byte too.
+#define ____FIReference_1_BYTE_INTERFACE_DEFINED__
 #define STRICT_TYPED_ITEMIDS
 #include <windows.h>
 #include <windowsx.h>
@@ -17,6 +19,7 @@
 #include <inspectable.h>
 #include <asyncinfo.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -69,6 +72,12 @@ void on_shell(const std::function<void()> &work);
 void on_shell_later(std::function<void()> work);
 /// Does it on the thread the window belongs to, and waits.
 bool on_window(HWND window, const std::function<void()> &work);
+/// The main button of the mouse, whichever that is.
+bool is_pressed();
+void on_window_later(HWND window, std::function<void()> work);
+/// Something to do, posted to a window. Whoever waits owns it; nobody waits when there's no "done".
+struct Job { std::function<void()> work; HANDLE done; };
+void do_job(LPARAM job);
 constexpr UINT WM_RUN = WM_APP + 71, WM_TRAY = WM_APP + 72;
 
 /// COM for the length of a call, on threads that belong to Java.
@@ -95,12 +104,12 @@ template <class T> ComPtr<T> make(const wchar_t *name) { ComPtr<IInspectable> an
 /// Waits for something that takes a while. Only on a thread of its own.
 template <class T> bool wait(T *operation, DWORD limit) {
     ComPtr<IAsyncInfo> info; AsyncStatus status = Started;
-    if (!operation || FAILED(operation->QueryInterface(IID_IAsyncInfo, (void **)info.GetAddressOf()))) return false;
+    if (!operation || FAILED(operation->QueryInterface(__uuidof(IAsyncInfo), (void **)info.GetAddressOf()))) return false;
     for (ULONGLONG start = GetTickCount64(); SUCCEEDED(info->get_Status(&status)) && status == Started; Sleep(5)) if (GetTickCount64() - start > limit) { info->Cancel(); return false; }
     return status == Completed;
 }
 /// Turns a function into something Windows can call when an event happens.
-template <class I, class A, class B, class F> struct Listener : I {
+template <class I, class A, class B, class F> struct Listener final : I {
     std::atomic<ULONG> count{1}; F work;
     explicit Listener(F f) : work(std::move(f)) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {

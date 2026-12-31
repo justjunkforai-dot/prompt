@@ -166,9 +166,9 @@ private const val SEARCH_PAGE = "https://duckduckgo.com"
     }
 
     state.browsing?.let { start ->
-        Dialog({ state.browsing = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Dialog({ state.browsing = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Fingers {
             BrowserScreen(start, { state.browsing = null }) { url, media, title -> state.browsing = null; state.address = url; state.look(media, title) }
-        }
+        } }
     }
     DownloaderAlerts()
 }

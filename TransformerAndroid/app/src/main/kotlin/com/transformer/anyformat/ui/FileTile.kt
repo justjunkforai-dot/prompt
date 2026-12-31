@@ -50,7 +50,7 @@ import com.transformer.anyformat.core.FileKind
     Box(modifier.drags(item, held, doer)
         .then(if (item.kind == FileKind.FOLDER) Modifier.takes({ isOver = it }) { files -> Library.move(files, item.file); Feel.success() } else Modifier)
         .testTag(item.name)
-        .combinedClickable(source, null, onLongClickLabel = "More", onLongClick = { if (!isPicking) { Feel.hold(); held.open() } }) { doer.open(item) }
+        .press(source, role = null, onHold = { if (!isPicking) { Feel.hold(); held.open() } }) { doer.open(item) }
         .semantics { contentDescription = item.name; stateDescription = if (isPinned) "Pinned, ${item.detail}" else item.detail; if (isPicking) selected = isPicked }
         .pane(18.dp, pressed || isPicked || isOver).then(if (focused || isOver) Modifier.border(1.6.dp, Color.White.copy(0.75f), RoundedCornerShape(18.dp)) else Modifier)) {
         Column(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {

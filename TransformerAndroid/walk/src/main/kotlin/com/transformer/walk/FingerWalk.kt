@@ -1,0 +1,157 @@
+package com.transformer.walk
+
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import java.lang.Thread.sleep
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Taps like a person: the finger trembles, rolls a little, comes down near the edge, and comes too early. UiAutomator's own taps lie perfectly
+ * still in the middle and wait until nothing moves any more, so they never notice a button that only answers most of the time.
+ */
+class FingerWalk : Walk() {
+    private enum class Way { short, drifts, sideways, jitters, long, edge }
+    private val chance = Random(7)
+    private val density by lazy { InstrumentationRegistry.getInstrumentation().context.resources.displayMetrics.density }
+    private var taps = 0
+    private val lost = ArrayList<String>()
+
+    private fun send(what: Int, down: Long, at: Long, x: Float, y: Float, pressure: Float, size: Float) {
+        val wait = at - SystemClock.uptimeMillis()
+        if (wait > 0) sleep(wait)
+        val finger = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        val place = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; this.pressure = pressure; this.size = size }
+        val event = MotionEvent.obtain(down, at, what, 1, arrayOf(finger), arrayOf(place), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.injectInputEvent(event, false)
+        event.recycle()
+    }
+    private fun touch(place: Rect, way: Way) {
+        val (time, far) = when (way) { Way.short -> 45L to 2f; Way.drifts -> 90L to 5f; Way.sideways -> 110L to 6f; Way.jitters -> 150L to 2f; Way.long -> 180L to 3f; Way.edge -> 100L to 5f }
+        val angle = when (way) { Way.drifts -> PI / 2; Way.sideways -> 0.0; else -> chance.nextDouble(2 * PI) }
+        var x = place.exactCenterX(); var y = place.exactCenterY()
+        if (way == Way.edge) { x += cos(angle).toFloat() * (place.width() / 2 - 4 * density); y += sin(angle).toFloat() * (place.height() / 2 - 4 * density) }
+        val down = SystemClock.uptimeMillis()
+        send(MotionEvent.ACTION_DOWN, down, down, x, y, 0.4f, 0.1f)
+        var past = 0L
+        while (past < time - 8) {
+            past += chance.nextLong(4, 9)
+            val part = past.toFloat() / time
+            val away = far * density * if (way == Way.jitters) sin(part * 6 * PI).toFloat() else part
+            send(MotionEvent.ACTION_MOVE, down, down + past, x + away * cos(angle).toFloat(), y + away * sin(angle).toFloat(), 0.4f + 0.3f * part, 0.1f + 0.1f * part)
+        }
+        send(MotionEvent.ACTION_UP, down, down + time, x + (if (way == Way.jitters) 0f else far * density * cos(angle).toFloat()), y + (if (way == Way.jitters) 0f else far * density * sin(angle).toFloat()), 0.2f, 0.1f)
+    }
+    /** Touches it once. [works] has to become true soon; if not, the tap is written down as lost and done again the usual way, so that the walk goes on. */
+    private fun answers(name: String, what: BySelector, way: Way, works: () -> Boolean) {
+        val place = find(what).visibleBounds
+        taps++
+        touch(place, way)
+        val end = SystemClock.uptimeMillis() + 5000
+        while (SystemClock.uptimeMillis() < end) { if (works()) return; sleep(80) }
+        lost += "$name ($way)"
+        say("finger: $name didn't answer, $way at $place")
+        snap("finger-lost-${lost.size}")
+        phone.findObject(what)?.click(); sleep(1500)
+    }
+    private fun done(what: String) {
+        say("finger: $what, ${lost.size} of $taps taps lost${if (lost.isEmpty()) "" else ": " + lost.joinToString()}")
+        assertTrue("taps without an answer: $lost", lost.isEmpty())
+    }
+    private fun songs() {
+        find(tag("music-search"))
+        tap(By.desc("Library")); sleep(800)
+        seek(tag("library-On this phone")).click()
+        find(tag("tune-Harbour"), 40)
+    }
+
+    @Test fun buttons() {
+        start()
+        songs()
+        tap(tag("tune-Harbour"))
+        find(tag("mini-player"))
+        sleep(1500)
+        for (way in Way.entries) {
+            answers("the small player", tag("mini-player"), way) { has(tag("now-close")) }
+            sleep(900)
+            for (name in listOf("now-queue", "now-lyrics")) for (on in listOf(true, false)) { answers(if (on) name else "$name again", tag(name), way) { phone.findObject(tag(name))?.isSelected == on }; sleep(700) }
+            val before = find(tag("now-toggle")).contentDescription
+            answers("pause", tag("now-toggle"), way) { phone.findObject(tag("now-toggle"))?.contentDescription.let { it != null && it != before } }
+            sleep(400)
+            answers("play", tag("now-toggle"), way) { phone.findObject(tag("now-toggle"))?.contentDescription == before }
+            answers("the song's menu", tag("now-more"), way) { has(By.text("Equalizer")) }
+            phone.pressBack(); goes(By.text("Equalizer")); sleep(400)
+            answers("the arrow down", tag("now-close"), way) { has(tag("mini-player")) }
+            sleep(900)
+            answers("the tab Files", By.desc("Files"), way) { has(By.desc("Songs")) }
+            answers("the tab Music", By.desc("Music"), way) { has(tag("tune-Harbour")) }
+            answers("the way back", By.desc("Back"), way) { has(By.desc("Music settings")) }
+            sleep(700)
+            answers("Discover", By.desc("Discover"), way) { !has(tag("library-On this phone")) }
+            answers("the search bar", tag("music-search"), way) { has(tag("music-field")) }
+            sleep(900)
+            answers("the way back from the search", By.desc("Back"), way) { has(tag("music-search")) }
+            sleep(700)
+            answers("the settings", By.desc("Music settings"), way) { !has(tag("music-search")) }
+            sleep(600); phone.pressBack(); find(tag("music-search")); sleep(600)
+            answers("Library", By.desc("Library"), way) { has(tag("library-Liked songs")) }
+            seek(tag("library-On this phone"))
+            answers("a tile", tag("library-On this phone"), way) { has(tag("tune-Harbour")) }
+            sleep(700)
+        }
+        done("all buttons")
+    }
+
+    /** People don't wait until everything has come to rest. */
+    @Test fun tooEarly() {
+        start()
+        songs()
+        tap(tag("tune-Harbour"))
+        sleep(2500)
+        val small = find(tag("mini-player")).visibleBounds
+        fun open() { find(tag("mini-player"), 10); sleep(1200); phone.findObject(tag("mini-player"))?.click(); find(tag("now-close")); sleep(1500) }
+        for (wait in listOf(900L, 700, 500, 400, 300)) {
+            open()
+            val arrow = find(tag("now-close")).visibleBounds
+            touch(arrow, Way.drifts); sleep(wait); touch(small, Way.drifts); taps++
+            sleep(1800)
+            if (!has(tag("now-close"))) { lost += "the small player, $wait ms after the big one was closed"; say("finger: the small player didn't answer $wait ms after the big one was closed") } else { tap(tag("now-close")); sleep(1500) }
+        }
+        tap(By.desc("Back")); sleep(1500)
+        val search = find(tag("music-search")).visibleBounds
+        for (wait in listOf(900L, 600, 400)) {
+            tap(By.desc("Music settings")); sleep(1800)
+            phone.pressBack(); sleep(wait); touch(search, Way.drifts); taps++
+            if (!has(tag("music-field"), 4)) { lost += "the search bar, $wait ms after the settings were closed"; say("finger: the search bar didn't answer $wait ms after the settings were closed") } else { tap(By.desc("Back")); sleep(1500) }
+        }
+        done("too early")
+    }
+
+    /** The app was taken away by the system and comes back while its music goes on. */
+    @Test fun afterRestart() {
+        start()
+        songs()
+        tap(tag("tune-Harbour")); find(tag("mini-player")); sleep(1500)
+        repeat(3) {
+            phone.pressHome(); sleep(800)
+            open()
+            find(tag("mini-player"))
+            answers("the small player after a new start", tag("mini-player"), Way.drifts) { has(tag("now-close")) }
+            sleep(900)
+            answers("the arrow down after a new start", tag("now-close"), Way.sideways) { has(tag("mini-player")) }
+            sleep(900)
+            answers("the tab Files after a new start", By.desc("Files"), Way.jitters) { has(By.desc("Songs")) }
+            answers("the tab Music after a new start", By.desc("Music"), Way.edge) { has(By.desc("Music settings")) || has(tag("tune-Harbour")) }
+        }
+        done("after a new start")
+    }
+}

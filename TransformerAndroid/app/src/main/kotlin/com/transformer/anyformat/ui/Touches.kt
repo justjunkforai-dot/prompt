@@ -84,13 +84,13 @@ fun Modifier.tapOrHold(held: Held, scale: Float = 0.945f, lights: Boolean = fals
     val pressed by source.collectIsPressedAsState()
     val down = animateFloatAsState(if (pressed) 1f else 0f, if (pressed) tween(120) else Motion.bouncy(), label = "press")
     pointerInput(held) { awaitEachGesture { held.finger = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position } }
+        .press(source, onHold = { Feel.hold(); held.open() }, onTap = onTap)
         .graphicsLayer { val size = 1f - (1f - scale) * down.value; scaleX = size; scaleY = size; if (!lights) alpha = 1f - 0.22f * down.value }
         .drawBehind {
             if (!lights || down.value <= 0.01f) return@drawBehind
             val x = 7.dp.toPx(); val y = 1.dp.toPx()
             drawRoundRect(Color.White, Offset(-x, -y), Size(size.width + 2 * x, size.height + 2 * y), CornerRadius(12.dp.toPx()), alpha = 0.09f * down.value.coerceIn(0f, 1f))
         }
-        .combinedClickable(source, null, role = Role.Button, onLongClickLabel = "More", onLongClick = { Feel.hold(); held.open() }, onClick = onTap)
 }
 
 /** A row that's pushed aside: to the right it plays next, to the left it goes to the end of the queue. */

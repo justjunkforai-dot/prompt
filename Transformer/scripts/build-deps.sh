@@ -129,6 +129,9 @@ text = open(sys.argv[1]).read()
 for name in "get_current_codepage", "get_current_oemcp":
     text, count = re.subn(r"(\nstatic unsigned\n" + name + r"\(void\)\n\{\n)", r"\1#if 1\n\treturn (CP_UTF8);\n#endif\n", text)
     assert count == 2, name
+# Windows refuses this mark for UTF-8, and names came out empty.
+text, count = re.subn(r"(sc->from_cp,\n\t\t    )MB_PRECOMPOSED", r"\1sc->from_cp == CP_UTF8 ? 0 : MB_PRECOMPOSED", text)
+assert count == 2, "MB_PRECOMPOSED"
 open(sys.argv[1], "w").write(text)
 PYTHON
   [ $? -eq 0 ] || exit 1
@@ -321,7 +324,7 @@ case $PLATFORM in iphone*) ;; *)
 esac
 package xz-5.6.4 build_xz
 package zstd-1.5.7 build_zstd
-if [ "$PLATFORM" = windows ]; then package libarchive-3.8.1-2 build_libarchive; else package libarchive-3.8.1 build_libarchive; fi
+if [ "$PLATFORM" = windows ]; then package libarchive-3.8.1-3 build_libarchive; else package libarchive-3.8.1 build_libarchive; fi
 package sevenzip-24.09-2 build_sevenzip
 package lame-3.100 build_lame
 package opus-1.5.2 build_opus

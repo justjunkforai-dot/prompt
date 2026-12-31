@@ -116,6 +116,8 @@ AVCodecParameters *feed_kind(Feed *f, int picture) {
     return out;
 }
 
+int feed_shows(Feed *f) { pthread_mutex_lock(&f->lock); int shows = f->picture >= 0; pthread_mutex_unlock(&f->lock); return shows; }
+
 double feed_ahead(Feed *f) {
     pthread_mutex_lock(&f->lock);
     Queue *q = f->sound >= 0 ? &f->sounds : &f->pictures;
@@ -128,7 +130,7 @@ double feed_ahead(Feed *f) {
 
 static int stopped(void *who) { return atomic_load(&((Feed *)who)->stop); }
 
-static struct { jmethodID read, size, seek, length; } tap;
+static struct { jmethodID kind, read, size, seek, length; } tap;
 
 static int tap_read(void *who, uint8_t *buffer, int size) {
     Feed *f = who;
@@ -187,6 +189,7 @@ static void choose(Feed *f, int sound) {
     if (sound < 0) return;
     AVStream *s = f->in->streams[sound];
     s->discard = AVDISCARD_DEFAULT;
+    f->exact = av_match_name("mp4", f->in->iformat->name) && s->time_base.num == 1 && s->time_base.den == s->codecpar->sample_rate;
     if ((f->kinds[0] = avcodec_parameters_alloc())) avcodec_parameters_copy(f->kinds[0], s->codecpar);
     // What iTunes writes about the silence at both ends. FFmpeg only looks at the one in front.
     AVDictionaryEntry *e = av_dict_get(f->in->metadata, "iTunSMPB", NULL, 0);
@@ -196,8 +199,8 @@ static void choose(Feed *f, int sound) {
     if (e && f->picture < 0 && sscanf(e->value, "%*x %x %x %llx", &before, &after, &count) == 3 && before < 16384 && count > 0) f->samples = (int64_t)count;
 }
 
-/// Finds out what's in it. 0, or what went wrong.
-static int feed_open(Feed *f) {
+/// Finds out what's in it, and which second it begins with. 0, or what went wrong.
+static int feed_open(Feed *f, double *zero) {
     AVFormatContext *in = avformat_alloc_context();
     AVDictionary *options = NULL;
     int r;
@@ -212,8 +215,9 @@ static int feed_open(Feed *f) {
         in->pb->seekable = f->timed || f->live ? 0 : AVIO_SEEKABLE_NORMAL;
         // Reading a whole song only to find a second in it takes too long from far away.
         in->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_FAST_SEEK;
-        in->max_analyze_duration = 3 * AV_TIME_BASE;
-        if (f->live || f->timed) in->probesize = 1 << 18;
+        in->max_analyze_duration = f->live ? AV_TIME_BASE : 3 * AV_TIME_BASE;
+        // The sound of a sharp film may only begin behind its first picture, which is big.
+        if (f->live || f->timed) in->probesize = f->live && !f->parts ? 1 << 18 : 1 << 22;
     }
     AVIOContext *io = in->pb;
     r = avformat_open_input(&in, f->tap ? NULL : f->path, NULL, &options);
@@ -240,10 +244,10 @@ static int feed_open(Feed *f) {
     f->picture = picture;
     choose(f, sound);
     avcodec_parameters_free(&f->kinds[1]);
-    if (picture >= 0 && (f->kinds[1] = avcodec_parameters_alloc())) avcodec_parameters_copy(f->kinds[1], in->streams[picture]->codecpar);
+    if (picture >= 0 && (f->kinds[1] = avcodec_parameters_alloc())) { avcodec_parameters_copy(f->kinds[1], in->streams[picture]->codecpar); f->kinds[1]->sample_aspect_ratio = av_guess_sample_aspect_ratio(in, in->streams[picture], NULL); }
     // Sound that begins before its own beginning is only there to warm the decoder up.
-    f->zero = in->start_time == AV_NOPTS_VALUE || (in->start_time < 0 && picture < 0) ? 0 : in->start_time / (double)AV_TIME_BASE;
-    f->length = in->duration > 0 && !f->live ? in->duration / (double)AV_TIME_BASE : 0;
+    *zero = in->start_time == AV_NOPTS_VALUE || in->start_time < 0 ? 0 : in->start_time / (double)AV_TIME_BASE;
+    if (!f->timed) f->length = in->duration > 0 && !f->live ? in->duration / (double)AV_TIME_BASE : 0;
     pthread_mutex_unlock(&f->lock);
     return picture < 0 && sound < 0 ? AVERROR_STREAM_NOT_FOUND : 0;
 }
@@ -294,7 +298,7 @@ static void read_text(Feed *f, AVPacket *p) {
     double base = av_q2d(f->in->streams[p->stream_index]->time_base);
     if (p->pts == AV_NOPTS_VALUE || avcodec_decode_subtitle2(f->texts[p->stream_index], &s, &got, p) < 0 || !got) return;
     char *text = plain(&s);
-    double from = p->pts * base - f->zero + s.start_display_time / 1000.0;
+    double from = p->pts * base - f->zero + f->shift + s.start_display_time / 1000.0;
     double length = p->duration > 0 ? p->duration * base : s.end_display_time && s.end_display_time != UINT32_MAX ? (s.end_display_time - s.start_display_time) / 1000.0 : 4;
     if (text) add_cue(f, p->stream_index, from, from + length, text);
     avsubtitle_free(&s);
@@ -312,24 +316,37 @@ static int is_full(Feed *f) {
     return (f->sound < 0 || f->sounds.to - f->sounds.from > seconds) && (f->picture < 0 || f->pictures.to - f->pictures.from > seconds);
 }
 
+/// Opens it, maybe once more, at this place of a feed that comes in parts.
+static int begin(Feed *f, double begins) {
+    double zero = 0;
+    f->place = 0;
+    int r = feed_open(f, &zero);
+    pthread_mutex_lock(&f->lock);
+    // Whoever unpacks it was told once what the file calls its beginning, and that stays so.
+    if (!f->begun) { f->zero = zero - begins; f->begun = r >= 0; }
+    f->shift = f->zero - (zero - begins);
+    if (r < 0) f->error = r;
+    pthread_mutex_unlock(&f->lock);
+    return r;
+}
+
 /// Goes to another place in the file.
 static void jump(Feed *f, double seconds) {
-    AVFormatContext *in = f->in;
     if (f->timed) {
         // The part that this second is in. What comes from there is a file of its own.
         double begins = (*f->env)->CallDoubleMethod(f->env, f->tap, tap.seek, seconds);
         if ((*f->env)->ExceptionCheck(f->env)) { (*f->env)->ExceptionClear(f->env); begins = 0; }
         feed_close(f);
-        f->place = 0;
-        int r = feed_open(f);
+        begin(f, begins);
+        double length = (*f->env)->CallDoubleMethod(f->env, f->tap, tap.length);
+        if ((*f->env)->ExceptionCheck(f->env)) { (*f->env)->ExceptionClear(f->env); length = 0; }
         pthread_mutex_lock(&f->lock);
-        f->zero -= begins;
-        f->length = (*f->env)->CallDoubleMethod(f->env, f->tap, tap.length);
-        if (r < 0) f->error = r;
+        f->length = length;
         pthread_mutex_unlock(&f->lock);
         return;
     }
-    if (f->live || !in) return;
+    if (f->live || (!f->in && begin(f, 0) < 0)) return;
+    AVFormatContext *in = f->in;
     double early = seconds;
     // Decoders need a moment before what they say is right. That's thrown away again.
     if (f->picture < 0 && seconds > 0) early = fmax(0, seconds - 0.25);
@@ -338,45 +355,68 @@ static void jump(Feed *f, double seconds) {
     if (in->pb) { in->pb->eof_reached = 0; in->pb->error = 0; }
     int r = avformat_seek_file(in, -1, INT64_MIN, to, to, 0);
     if (r < 0) r = av_seek_frame(in, -1, to, AVSEEK_FLAG_BACKWARD);
-    if (r < 0 && !atomic_load(&f->stop)) {
-        // Some kinds can't be searched. Then it's read again from the beginning.
-        feed_close(f);
-        f->place = 0;
-        r = feed_open(f);
-        if (r < 0) { pthread_mutex_lock(&f->lock); f->error = r; pthread_mutex_unlock(&f->lock); }
-    }
+    // Some kinds can't be searched. Then it's read again from the beginning.
+    if (r < 0 && !atomic_load(&f->stop)) { feed_close(f); begin(f, 0); }
+}
+
+/// Behind the end of a part there may be another one. 1 when it goes on.
+static int go_on(Feed *f) {
+    double begins = (*f->env)->CallDoubleMethod(f->env, f->tap, tap.seek, -1.0), zero = 0;
+    if ((*f->env)->ExceptionCheck(f->env)) { (*f->env)->ExceptionClear(f->env); return 0; }
+    if (begins == -1) return 0;
+    feed_close(f);
+    f->place = 0;
+    int r = feed_open(f, &zero);
+    pthread_mutex_lock(&f->lock);
+    if (r < 0) f->error = r;
+    f->shift = f->zero - zero + (begins >= 0 ? begins : fmax(f->sounds.to, f->pictures.to));
+    pthread_mutex_unlock(&f->lock);
+    return r >= 0;
 }
 
 static void feed_work(Feed *f) {
     int r = 0;
-    if (f->timed) jump(f, f->want); else r = feed_open(f);
+    if (f->timed) { jump(f, f->want); r = f->error; } else r = begin(f, 0);
     pthread_mutex_lock(&f->lock);
-    if (f->timed) r = f->error;
-    f->state = r < 0 ? r : 1;
-    if (r < 0) f->error = r;
+    // Somebody may want another place before this one was found. Then it's tried again from there.
+    int goes = r >= 0 || f->asked;
+    if (r >= 0 || !goes) f->state = r < 0 ? r : 1;
     feed_tell(f);
     pthread_mutex_unlock(&f->lock);
     AVPacket *p = av_packet_alloc();
     int serial = 0, bad = 0;
-    while (r >= 0 && p && !atomic_load(&f->stop)) {
+    while (goes && p && !atomic_load(&f->stop)) {
         pthread_mutex_lock(&f->lock);
-        int asked = f->asked, rests = !asked && (f->over || f->error || is_full(f));
+        int asked = f->asked, rests = !asked && (!f->in || f->over || f->error || is_full(f));
         double want = f->want;
         serial = f->serial;
         f->asked = 0;
+        if (asked) f->error = f->over = 0;  // whatever was broken off for it
         pthread_mutex_unlock(&f->lock);
-        if (asked) { jump(f, want); bad = 0; pthread_mutex_lock(&f->lock); feed_tell(f); pthread_mutex_unlock(&f->lock); if (!f->in) break; continue; }
+        if (asked) {
+            jump(f, want);
+            bad = 0;
+            pthread_mutex_lock(&f->lock);
+            if (!f->state && (f->in || !f->asked)) f->state = f->in ? 1 : f->error;
+            feed_tell(f);
+            pthread_mutex_unlock(&f->lock);
+            continue;
+        }
         if (rests) { bell_wait(&f->bell, 1000); continue; }
         int got = av_read_frame(f->in, p);
         // Some readers take a broken connection for the end of the file.
         if (got == AVERROR_EOF && f->tap && f->in->pb->error < 0 && f->in->pb->error != AVERROR_EOF) got = f->in->pb->error;
+        if (got == AVERROR_EOF && f->parts && !atomic_load(&f->stop) && go_on(f)) continue;
         if (got >= 0 && f->texts && f->texts[p->stream_index]) { read_text(f, p); av_packet_unref(p); continue; }
         pthread_mutex_lock(&f->lock);
         if (serial != f->serial) {}  // somebody wants something else by now
         else if (got >= 0) {
             Queue *q = p->stream_index == f->sound ? &f->sounds : p->stream_index == f->picture ? &f->pictures : NULL;
             if (q) {
-                AVRational base = f->in->streams[p->stream_index]->time_base;
+                AVRational base = f->in->streams[p->stream_index]->time_base, *unit = &f->units[q == &f->pictures];
+                if (f->shift != 0) { int64_t by = llrint(f->shift / av_q2d(base)); if (p->pts != AV_NOPTS_VALUE) p->pts += by; if (p->dts != AV_NOPTS_VALUE) p->dts += by; }
+                // The decoders were told once which units it is.
+                if (!unit->num) *unit = base; else if (av_cmp_q(*unit, base)) { av_packet_rescale_ts(p, base, *unit); base = *unit; }
                 int64_t stamp = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts;
                 p->time_base = base;
                 queue_add(q, p, stamp == AV_NOPTS_VALUE ? NAN : stamp * av_q2d(base) - f->zero, p->duration * av_q2d(base));
@@ -398,36 +438,43 @@ static void feed_work(Feed *f) {
 
 // MARK: JNI
 
-SPEAKER(jlong, feedNew, jbyteArray path, jobject from, jboolean timed, jboolean live, jboolean shows, jint far, jdouble at) {
+SPEAKER(jlong, feedNew, jbyteArray path, jobject from, jboolean shows, jint far, jdouble at) {
     Feed *f = calloc(1, sizeof *f);
     if (!f) return 0;
-    atomic_store(&f->refs, 1);
+    atomic_store(&f->refs, 2);  // one for the thread, one for Kotlin
     pthread_mutex_init(&f->lock, NULL);
     bell_new(&f->bell);
     f->path = jni_text(env, path);
-    f->timed = timed; f->live = live; f->shows = shows; f->far = far;
+    f->shows = shows; f->far = far;
     f->sound = f->picture = -1;
     f->fresh = 1;
     f->want = at > 0 ? at : 0;
-    f->asked = at > 0 && !live && !timed;
-    f->seen = 0;
     if (from) f->tap = (*env)->NewGlobalRef(env, from);
     return (jlong)(intptr_t)f;
 }
 /// The whole life of a feed, on a thread that Kotlin made for it.
 SPEAKER(void, feedRun, jlong f_) {
     FROM(Feed, f);
-    feed_keep(f);
     f->env = env;
+    int kind = 0;
     if (f->tap) {
-        jclass type = (*env)->FindClass(env, "com/transformer/anyformat/music/Tap");
+        jclass type = (*env)->FindClass(env, "com/transformer/anyformat/music/Source");
+        tap.kind = (*env)->GetMethodID(env, type, "kind", "()I");
         tap.read = (*env)->GetMethodID(env, type, "read", "(J[BI)I");
         tap.size = (*env)->GetMethodID(env, type, "size", "()J");
         tap.seek = (*env)->GetMethodID(env, type, "part", "(D)D");
         tap.length = (*env)->GetMethodID(env, type, "length", "()D");
         f->room = (*env)->NewByteArray(env, 65536);
+        // 0: a file. 1: parts by the clock. 2: no end. 3: parts without an end.
+        kind = (*env)->CallIntMethod(env, f->tap, tap.kind);
+        if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); kind = -1; }
     }
-    feed_work(f);
+    pthread_mutex_lock(&f->lock);
+    f->timed = kind == 1; f->live = kind >= 2; f->parts = kind & 1 && kind > 0;
+    if (kind == 0 && f->want > 0) f->asked = 1;
+    if (kind < 0) { f->state = f->error = AVERROR(EIO); feed_tell(f); }
+    pthread_mutex_unlock(&f->lock);
+    if (kind >= 0) feed_work(f);
     while (!atomic_load(&f->stop)) bell_wait(&f->bell, 1000);
     feed_close(f);
     if (f->tap) (*env)->DeleteGlobalRef(env, f->tap);

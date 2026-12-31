@@ -84,7 +84,7 @@ import com.transformer.anyformat.music.Player
         Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { bars.toDp() } + 30.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.ink.copy(0.85f)))))
         CompositionLocalProvider(LocalGlass provides source) {
             // They'd ride on the keyboard, where the room is needed for what's found.
-            if (!typing && !(if (Library.tab == Library.Tab.files) Library.isSelecting else Library.isPicking)) Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().onSizeChanged { bars = it.height }.navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 6.dp, top = 6.dp), Arrangement.spacedBy(8.dp)) {
+            if (!typing && !(if (Library.tab == Library.Tab.files) Library.isSelecting else Library.isPicking)) Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().onSizeChanged { bars = it.height }.shield().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 6.dp, top = 6.dp), Arrangement.spacedBy(8.dp)) {
                 ActivityBar()
                 MiniPlayer()
                 TabBar()

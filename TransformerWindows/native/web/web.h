@@ -8,13 +8,20 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlwapi.h>
+#include <objidl.h>
+#include <oaidl.h>
+#include <eventtoken.h>
 #include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
+// The engine's interfaces carry their numbers the way Microsoft's compiler writes them. Clang can read that, once it's asked directly.
+#undef __uuidof
 #include <wrl/client.h>
+#undef MIDL_INTERFACE
+#define MIDL_INTERFACE(number) struct __declspec(uuid(number)) __declspec(novtable)
 #include "WebView2.h"
 using Microsoft::WRL::ComPtr;
 
@@ -63,12 +70,14 @@ inline void refuse(int id, const std::wstring &why) { if (id) say(Line()("answer
 /** A page and the window it's in. Numbers below 0 are small windows that a page has opened. */
 struct View {
     int number = 0;
-    HWND window = nullptr, parent = nullptr, root = nullptr;
+    HWND window = nullptr, parent = nullptr, root = nullptr, keys = nullptr;
     bool isApart = false, isSmall = false, isShown = false, hasPage = false, wantsFocus = false, isClear = false;
     double scale = 1;
     std::wstring folder;
     ComPtr<ICoreWebView2Controller> control; ComPtr<ICoreWebView2> page;
     std::vector<Message> waiting;
+    /** Not only for taking pictures of. */
+    bool isSeen() const { return root || isApart; }
 };
 std::shared_ptr<View> find(int number);
 void fit(View &view);

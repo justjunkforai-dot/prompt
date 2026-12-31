@@ -22,6 +22,8 @@ import com.transformer.anyformat.music.Transfer
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** The one that opens windows for the app. One that's on its way out can go after the next one has come: it mustn't take the buttons away from it. */
+    private companion object { var front: MainActivity? = null }
     private val asking = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers -> Permissions.answered(answers) }
     private val picking = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { Pick.picked(it) }
     private val proving = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Owner.answered(it.resultCode) }
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         fast()
         Feel.use(window.decorView)
+        front = this
         Permissions.launch = { asking.launch(it) }
         Owner.launch = { proving.launch(it) }
         Pick.openFiles = { picking.launch(it) }
@@ -46,7 +49,7 @@ class MainActivity : ComponentActivity() {
             Root()
         }
     }
-    override fun onDestroy() { if (isFinishing) { Permissions.launch = null; Owner.launch = null; Scan.open = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
+    override fun onDestroy() { if (front === this) { front = null; Permissions.launch = null; Owner.launch = null; Scan.open = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
     override fun onResume() { super.onResume(); Feel.use(window.decorView); Library.changed(); App.scope.launch { Comings.back() } }
     override fun onStop() { super.onStop(); Comings.gone() }

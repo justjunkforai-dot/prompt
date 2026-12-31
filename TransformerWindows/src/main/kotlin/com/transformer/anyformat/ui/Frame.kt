@@ -1,0 +1,86 @@
+package com.transformer.anyformat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.transformer.anyformat.pc.Desk
+import java.awt.MouseInfo
+
+/** The window's own edge: there's no bar with a title, the app goes up to the very top. */
+object Frame {
+    /** The room for the three buttons in the corner. */
+    val CAPTIONS = 132.dp
+    var window by mutableStateOf<java.awt.Frame?>(null)
+    var isBig by mutableStateOf(false)
+    var isFront by mutableStateOf(true)
+    var close: () -> Unit = {}
+    fun minimize() { window?.let { it.extendedState = it.extendedState or java.awt.Frame.ICONIFIED } }
+    fun toggle() { val w = window ?: return; w.extendedState = if (w.extendedState and java.awt.Frame.MAXIMIZED_BOTH == java.awt.Frame.MAXIMIZED_BOTH) java.awt.Frame.NORMAL else java.awt.Frame.MAXIMIZED_BOTH }
+    /** Windows itself takes the window along, with everything that belongs to it: snapping, shaking, other screens. False when it can't. */
+    var grab: () -> Boolean = { false }
+}
+
+/** Empty places up there move the window, and two quick clicks make it as big as the screen. */
+fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
+    var last = 0L
+    awaitEachGesture {
+        val first = awaitFirstDown()
+        if (!currentEvent.buttons.isPrimaryPressed || Desk.isFull) return@awaitEachGesture
+        val window = Frame.window ?: return@awaitEachGesture
+        if (first.uptimeMillis - last < 400) { last = 0; Frame.toggle(); return@awaitEachGesture }
+        last = first.uptimeMillis
+        if (Frame.grab()) return@awaitEachGesture
+        val from = window.location; val mouse = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
+        while (true) {
+            val change = awaitPointerEvent().changes.first()
+            if (!change.pressed) break
+            val now = MouseInfo.getPointerInfo()?.location ?: break
+            if (!Frame.isBig) window.setLocation(from.x + now.x - mouse.x, from.y + now.y - mouse.y)
+        }
+    }
+}
+
+private enum class Caption(val says: String) { small("Minimize"), big("Maximize"), away("Close") }
+
+/** Minimize, maximize, close: as thin and as quiet as Windows 11 draws them. */
+@Composable internal fun Captions(modifier: Modifier = Modifier) = Row(modifier.height(34.dp)) {
+    if (Desk.isFull) return@Row
+    for (one in Caption.entries) {
+        val source = remember { MutableInteractionSource() }
+        val hovered by source.collectIsHoveredAsState()
+        Box(Modifier.size(44.dp, 34.dp).background(if (!hovered) Color.Transparent else if (one == Caption.away) Color(0xFFC42B1C) else Color.White.copy(0.10f)).clickable(source, null) {
+            when (one) { Caption.small -> Frame.minimize(); Caption.big -> Frame.toggle(); Caption.away -> Frame.close() }
+        }.semantics { contentDescription = if (one == Caption.big && Frame.isBig) "Restore" else one.says }, Alignment.Center) {
+            Spacer(Modifier.size(10.dp).drawBehind {
+                val ink = Color.White.copy(if (Frame.isFront || hovered) 0.92f else 0.45f); val line = 1.dp.toPx(); val half = line / 2
+                when (one) {
+                    Caption.small -> drawLine(ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), line)
+                    Caption.big -> if (!Frame.isBig) drawRoundRect(ink, Offset(half, half), Size(size.width - line, size.height - line), CornerRadius(1.6.dp.toPx()), Stroke(line)) else {
+                        val small = size.width * 0.78f; val rest = size.width - small
+                        drawRoundRect(ink, Offset(half, rest + half), Size(small - line, small - line), CornerRadius(1.6.dp.toPx()), Stroke(line))
+                        drawLine(ink, Offset(rest, half), Offset(size.width - half, half), line); drawLine(ink, Offset(size.width - half, half), Offset(size.width - half, small), line)
+                    }
+                    Caption.away -> { drawLine(ink, Offset.Zero, Offset(size.width, size.height), line); drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), line) }
+                }
+            })
+        }
+    }
+}

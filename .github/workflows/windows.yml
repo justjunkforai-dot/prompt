@@ -1,7 +1,7 @@
 name: Transformer Windows app
 on:
   push:
-    paths: ['TransformerWindows/**', 'TransformerAndroid/app/src/main/kotlin/**', 'Transformer/Native/**', 'Transformer/Downloader/*.py', 'Transformer/scripts/build-deps.sh', '.github/workflows/windows.yml']
+    paths: ['TransformerWindows/**', 'TransformerAndroid/app/src/main/**', 'Transformer/Native/**', 'Transformer/Downloader/*.py', 'Transformer/scripts/build-deps.sh', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +47,7 @@ jobs:
         with:
           path: Transformer/build/deps/windows
           key: ${{ steps.build.outcome == 'success' && steps.key.outputs.key || format('windows-engines1-partial-{0}', github.run_id) }}
-      - run: TransformerWindows/scripts/build-native.sh
+      - run: TransformerWindows/scripts/build-native.sh windows
       - run: TransformerWindows/scripts/build-shell.sh
       - run: TransformerWindows/scripts/build-web.sh
       - run: TransformerWindows/scripts/prepare-python.sh windows

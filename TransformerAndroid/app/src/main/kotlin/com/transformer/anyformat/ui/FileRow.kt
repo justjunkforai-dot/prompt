@@ -142,11 +142,12 @@ import kotlinx.coroutines.launch
     }
     Box(modifier.onSizeChanged { wide = it.width }.draggable(drag, Orientation.Horizontal, !isPicking, onDragStarted = { slide.grab(); if (slides.open != slide) slides.close() }, onDragStopped = { let(it) })) {
         if (slide.isAside) Box(Modifier.matchParentSize()) { Behind(slide, isArchive, if (pins) isPinned else null) { action -> slides.close(); doer.action(item) } }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = slide.x; val size = 1f - 0.018f * down.value; scaleX = size; scaleY = size }
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = slide.x }
             .drags(item, held, doer)
             .then(if (item.kind == FileKind.FOLDER) Modifier.takes({ isOver = it }) { files -> Library.move(files, item.file); Feel.success() } else Modifier)
             .testTag(item.name)
-            .combinedClickable(source, null, onLongClickLabel = "More", onLongClick = { if (!isPicking) { Feel.hold(); held.open() } }) { if (slides.open != null) slides.close() else doer.open(item) }
+            .press(source, role = null, onHold = { if (!isPicking) { Feel.hold(); held.open() } }) { if (slides.open != null) slides.close() else doer.open(item) }
+            .graphicsLayer { val size = 1f - 0.018f * down.value; scaleX = size; scaleY = size }
             .semantics {
                 contentDescription = item.name
                 stateDescription = if (isPinned) "Pinned, ${item.detail}" else item.detail

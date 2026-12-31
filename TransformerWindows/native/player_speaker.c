@@ -90,6 +90,7 @@ static struct {
     /// When frame 0 was heard, as if the device had run without a break since. NAN while that isn't known.
     _Atomic double zero;
     atomic_int on, manual;
+    _Atomic float volume;
     // Set by Windows, on some thread of its own.
     atomic_int lost, moved;
     /// Set while it's stopped on purpose.
@@ -100,12 +101,13 @@ static struct {
     int has_context, has_device, is_null;
     // Only for the thread of the device.
     int fresh, measured;
+    float gain;
 #ifdef _WIN32
     void *client;
     IAudioClock *clock;
     UINT64 ticks;
 #endif
-} S = {.once = PTHREAD_ONCE_INIT, .zero = NAN};
+} S = {.once = PTHREAD_ONCE_INIT, .zero = NAN, .volume = 1, .gain = 1};
 
 // MARK: The thread of the device
 
@@ -144,6 +146,16 @@ static void tell_time(ma_device *d) {
 static void mix(float *out, int frames) {
     int64_t at = atomic_load(&S.sent);
     for (int i = 0; i < VOICES; i++) { Voice *v = atomic_load(&S.voices[i]); if (v) voice_mix(v, out, frames, at); }
+    float to = atomic_load(&S.volume), gain = S.gain;
+    if (to != 1 || gain != 1) {
+        int c = atomic_load(&S.channels);
+        float by = 100.0f / atomic_load(&S.rate);  // a hundredth of a second
+        for (int i = 0; i < frames; i++) {
+            if (gain != to) { gain += (to - gain) * by; if (fabsf(to - gain) < 1e-4f) gain = to; }
+            for (int k = 0; k < c; k++) out[i * c + k] *= gain;
+        }
+        S.gain = gain;
+    }
     atomic_store(&S.sent, at + frames);
 }
 
@@ -247,8 +259,8 @@ static void *look_after(void *nothing) {
         for (int i = 0; i < VOICES; i++) { Voice *v = atomic_load(&S.voices[i]); if (v && voice_sounds(v)) wanted = 1; }
         atomic_store(&S.looking, 0);
         double now = moment();
-        if (atomic_load(&S.manual)) { bell_wait(&S.bell, 1000); continue; }
         if (atomic_exchange(&S.lost, 0) | atomic_exchange(&S.moved, 0)) { shut(); tried = 0; }
+        if (atomic_load(&S.manual)) { shut(); bell_wait(&S.bell, 1000); continue; }
         // Without any device the time still goes on, and now and then it's looked whether there's one again.
         if (S.has_device && S.is_null && wanted && now - tried > 3) {
             tried = now;
@@ -307,13 +319,18 @@ void speaker_add(Voice *v) {
 
 // MARK: JNI
 
-/// For tests: no device. Whoever calls `mix` is the loudspeaker.
+/// How loud the whole app is, 0…1.
+SPEAKER(void, master, jfloat volume) { atomic_store(&S.volume, volume < 0 ? 0 : volume > 1 ? 1 : volume); }
+/// For tests: no device. Whoever calls `mix` is the loudspeaker. With a rate of 0 the device is back.
 SPEAKER(void, manual, jint rate, jint channels) {
-    atomic_store(&S.manual, 1);
     pthread_once(&S.once, begin);
+    atomic_store(&S.manual, rate > 0);
+    atomic_store(&S.moved, 1);
+    bell_ring(&S.bell);
+    while (atomic_load(&S.on)) { struct timespec t = {0, 100000}; nanosleep(&t, NULL); }
+    if (rate <= 0) return;
     atomic_store(&S.rate, rate);
     atomic_store(&S.channels, channels);
-    atomic_store(&S.on, 0);
     atomic_fetch_add(&S.kind, 1);
 }
 SPEAKER(void, mix, jfloatArray out, jint frames) {
@@ -324,6 +341,10 @@ SPEAKER(void, mix, jfloatArray out, jint frames) {
     atomic_store(&S.inside, 0);
     (*env)->SetFloatArrayRegion(env, out, 0, frames * atomic_load(&S.channels), samples);
     free(samples);
+}
+SPEAKER(jboolean, hasAll, jint frames) {
+    for (int i = 0; i < VOICES; i++) { Voice *v = atomic_load(&S.voices[i]); if (v && !voice_has(v, frames)) return 0; }
+    return 1;
 }
 /// Rate, channels, whether it runs, whether there's a real one, and how many thousandths of a second it's behind.
 SPEAKER(void, device, jintArray out) {

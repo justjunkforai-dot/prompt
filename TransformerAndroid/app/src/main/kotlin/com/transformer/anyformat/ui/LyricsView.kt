@@ -269,7 +269,7 @@ private const val PAD = 12f
             compositingStrategy = CompositingStrategy.Offscreen
             if (Build.VERSION.SDK_INT >= 31) renderEffect = light?.effect(density, press > 0)
         } }
-    }.combinedClickable(source, null, role = Role.Button, onClickLabel = "Play from here", onLongClickLabel = "Share lyrics", onLongClick = onHold, hapticFeedbackEnabled = false, onClick = onTap).semantics { contentDescription = flow.lines[n].text }.drawBehind {
+    }.press(source, label = "Play from here", holdLabel = "Share lyrics", feels = false, onHold = onHold, onTap = onTap).semantics { contentDescription = flow.lines[n].text }.drawBehind {
         if (press > 0) drawRoundRect(Color.White, Offset(0f, 4.dp.toPx()), Size(size.width, size.height - 8.dp.toPx()), CornerRadius(14.dp.toPx()), alpha = 0.13f * press)
         drawText(text, Color.White, Offset(flow.pad, flow.pad))
     })
@@ -301,7 +301,7 @@ private val FromRight = TransformOrigin(1f, 0.5f)
     Spacer(Modifier.layout { what, limits ->
         val made = what.measure(Constraints.fixed(limits.maxWidth, flow.height(n).roundToInt()))
         layout(made.width, made.height) { made.placeWithLayer(0, 0) { translationY = flow.y(n); alpha = flow.light(n); compositingStrategy = CompositingStrategy.ModulateAlpha } }
-    }.clickable(null, null, enabled = flow.current == n, onClickLabel = "Play from here", onClick = onTap).semantics { contentDescription = "Music" }.drawBehind {
+    }.press(enabled = flow.current == n, label = "Play from here", role = null, onTap = onTap).semantics { contentDescription = "Music" }.drawBehind {
         Frames.time
         val now = Player.now
         val left = ((line.end ?: line.start) - now).toFloat()
@@ -341,7 +341,7 @@ private val FromRight = TransformOrigin(1f, 0.5f)
                 touched()
             }
         }
-        .clickable(null, null, role = Role.Switch, onClickLabel = "Turns the singer down") { Feel.land(); touched(); Equalizer.sings = !Equalizer.sings }
+        .press(label = "Turns the singer down", role = Role.Switch) { Feel.land(); touched(); Equalizer.sings = !Equalizer.sings }
         .semantics {
             contentDescription = "Sing"
             stateDescription = if (on) "Voice ${(Equalizer.voice * 100).roundToInt()} percent" else "Off"

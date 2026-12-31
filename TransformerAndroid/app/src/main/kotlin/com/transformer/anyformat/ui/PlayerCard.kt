@@ -4,9 +4,7 @@ import android.os.Build
 import android.view.RoundedCorner
 import android.view.View
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -34,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,7 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
@@ -85,28 +80,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** A number that a finger can move and a spring can take over, at any moment and without a jump. */
-internal class Moving(start: Float, private val scope: CoroutineScope) {
-    var value by mutableFloatStateOf(start); private set
-    var isRunning by mutableStateOf(false); private set
-    private var job: Job? = null
-    fun set(new: Float) { job?.cancel(); job = null; isRunning = false; value = new }
-    fun go(to: Float, how: AnimationSpec<Float>, speed: Float = 0f, soft: Boolean = false, then: () -> Unit = {}) {
-        job?.cancel()
-        isRunning = true
-        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val me = coroutineContext[Job]
-            if (soft) evenIfStill { animate(value, to, speed, how) { new, _ -> value = new } } else animate(value, to, speed, how) { new, _ -> value = new }
-            if (job === me) isRunning = false
-            then()
-        }
-    }
-}
 
 /** Where the big player is on its way between the small one and the whole screen, and what a finger does to it. */
 internal class CardMoves(private val scope: CoroutineScope) {
@@ -169,11 +144,6 @@ internal class CardMoves(private val scope: CoroutineScope) {
 private class Part(private val rect: Rect, private val corner: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rounded(RoundRect(rect, CornerRadius(min(corner, rect.minDimension / 2))))
 }
-
-/** Everything in the big player is placed only while some of it can be seen. */
-internal fun Modifier.placedIf(shows: () -> Boolean): Modifier = layout { what, limits -> val made = what.measure(limits); layout(made.width, made.height) { if (shows()) made.place(0, 0) } }
-
-internal fun Modifier.placedWhile(shows: Boolean): Modifier = if (shows) this else layout { what, limits -> val made = what.measure(limits); layout(made.width, made.height) {} }
 
 /** Over everything: the small player, and the big one it grows into. */
 @Composable fun PlayerCard() {
@@ -417,7 +387,7 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
     val source = remember { MutableInteractionSource() }
     Box(Modifier.graphicsLayer { translationX = face.spot.left; translationY = face.spot.top }.requiredSizeOf(wide - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u).placedIf { face.moves.open.value == 0f }
         .testTag("mini-player").semantics { contentDescription = "Now playing: ${tune.title}" }
-        .combinedClickable(source, null, onClickLabel = "Open the player", role = Role.Button, onLongClickLabel = "More", onLongClick = { Feel.hold(); menu = true }) { face.moves.settle(1f) }) {
+        .press(source, label = "Open the player", onHold = { Feel.hold(); menu = true }) { face.moves.settle(1f) }) {
         GlassMenu(menu, { menu = false }) {
             TuneMenuItems(tune) { menu = false }
             MenuLine()
@@ -425,9 +395,6 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
         }
     }
 }
-/** So many pixels, whatever there's room for. */
-internal fun Modifier.requiredSizeOf(wide: Float, high: Float, u: Float): Modifier = requiredSize((wide / u).coerceAtLeast(0f).dp, (high / u).coerceAtLeast(0f).dp)
-
 /** Where the cover is right now. It's laid out only once, at its full size. */
 private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float, light: () -> Float): Modifier {
     val side = face.plans.cover.cover.width * face.u
@@ -460,18 +427,4 @@ private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float,
             Hearts.burst(at, Hearts.goal(), colors) { CardState.hearts++; Feel.land() }
         }, { vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value) }, Modifier.fillMaxSize(), side.toInt().coerceAtMost(1080), stage)
     }
-}
-
-/** Sheets and questions that belong to the player. */
-@Composable fun PlayerSheets() {
-    if (CardState.equalizer) Sheet({ CardState.equalizer = false }, "Equalizer") { EqualizerSheet { CardState.equalizer = false } }
-    Library.details?.let { tune -> Sheet({ Library.details = null }, "Song details") { SongDetails(tune) } }
-    var signsIn by remember { mutableStateOf(false) }
-    if (signsIn) SignIn { signsIn = false; Player.resume() }
-    val problem = Player.problem
-    if (problem != null && Library.filing == null && !CardState.equalizer) Alert("This didn't play", problem.message, { Player.problem = null }, buttons = buildList {
-        if (problem.browser) add(AlertButton("Sign in to YouTube", strong = true) { signsIn = true })
-        add(AlertButton("Try again", strong = !problem.browser) { Player.resume() })
-        add(AlertButton("OK"))
-    })
 }

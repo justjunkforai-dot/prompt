@@ -183,7 +183,7 @@ private fun Modifier.edges(): Modifier = graphicsLayer { compositingStrategy = C
 
 @OptIn(ExperimentalFoundationApi::class) @Composable private fun Song(entry: Player.Entry, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}, onTap: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).combinedClickable(null, null, onClickLabel = "Play", onLongClickLabel = "More", onLongClick = { Feel.hold(); menu = true }, onClick = { Feel.tap(); onTap() }), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).press(label = "Play", role = null, onHold = { Feel.hold(); menu = true }) { Feel.tap(); onTap() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box {
             CoverView(entry.tune, Modifier.size(46.dp), 7.dp)
             GlassMenu(menu, { menu = false }) {

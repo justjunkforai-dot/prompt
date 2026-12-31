@@ -84,12 +84,12 @@ string row(std::initializer_list<string> fields) { string out; for (auto &f : fi
 
 // MARK: The hidden window
 
-struct Job { std::function<void()> work; HANDLE done; };
+void do_job(LPARAM l) { auto job = (Job *)l; job->work(); if (job->done) SetEvent(job->done); else delete job; }
 
 static LRESULT CALLBACK hear(HWND window, UINT message, WPARAM w, LPARAM l) {
     static UINT taskbar = RegisterWindowMessageW(L"TaskbarCreated");
     switch (message) {
-    case WM_RUN: { auto job = (Job *)l; job->work(); if (job->done) SetEvent(job->done); else delete job; return 0; }
+    case WM_RUN: do_job(l); return 0;
     case WM_TRAY: tray_message(w, l); return 0;
     case WM_COPYDATA: {
         auto data = (COPYDATASTRUCT *)l;
@@ -143,7 +143,8 @@ static bool run_on(HWND window, const std::function<void()> &work) {
     return sent;
 }
 void on_shell(const std::function<void()> &work) { run_on(listener(), work); }
-void on_shell_later(std::function<void()> work) { auto job = new Job{std::move(work), nullptr}; if (!PostMessageW(listener(), WM_RUN, 0, (LPARAM)job)) delete job; }
+void on_window_later(HWND window, std::function<void()> work) { auto job = new Job{std::move(work), nullptr}; if (!PostMessageW(window, WM_RUN, 0, (LPARAM)job)) delete job; }
+void on_shell_later(std::function<void()> work) { on_window_later(listener(), std::move(work)); }
 bool on_window(HWND window, const std::function<void()> &work) { return IsWindow(window) && run_on(window, work); }
 
 // MARK: One app at a time

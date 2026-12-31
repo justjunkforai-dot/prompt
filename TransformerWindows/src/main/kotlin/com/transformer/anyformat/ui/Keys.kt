@@ -1,0 +1,90 @@
+package com.transformer.anyformat.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.*
+import com.transformer.anyformat.core.Prefs
+import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.pc.Back
+import com.transformer.anyformat.pc.Desk
+
+/** Everything can be done without the mouse. */
+object Keys {
+    /** Somebody goes from button to button with Tab or the arrows. Then one sees which one it is. */
+    var isWalking by mutableStateOf(false)
+    /** How many fields are being typed into. */
+    var typing by mutableIntStateOf(0)
+    var showsAll by mutableStateOf(false)
+
+    class Line(val keys: String, val does: String)
+    val all = listOf(
+        "Playing" to listOf(Line("Space", "Play or pause"), Line("Ctrl  →", "Next song"), Line("Ctrl  ←", "Previous song"), Line("→", "5 seconds on"), Line("←", "5 seconds back"), Line("Ctrl  ↑", "Louder"), Line("Ctrl  ↓", "Quieter"), Line("M", "Silence"), Line("S", "Shuffle"), Line("R", "Repeat"), Line("L", "Like this song")),
+        "Looking" to listOf(Line("Ctrl  K", "Find or do anything"), Line("F", "Big player"), Line("F11", "Whole screen"), Line("Y", "Lyrics"), Line("Q", "Queue"), Line("Ctrl  M", "Mini player"), Line("Ctrl  B", "Sidebar"), Line("Alt  ←", "Back"), Line("Alt  →", "Forward"), Line("Ctrl  +", "Everything bigger"), Line("Ctrl  −", "Everything smaller")),
+        "Files" to listOf(Line("Ctrl  O", "Add files"), Line("Ctrl  V", "Get what a copied link leads to"), Line("Ctrl  1", "Music"), Line("Ctrl  2", "Files"), Line("Ctrl  ,", "Settings"), Line("F1", "These keys")),
+    )
+
+    /** How big everything is. */
+    var zoom by mutableStateOf(Prefs.double("zoom", 1.0).toFloat()); private set
+    fun zoomBy(steps: Int) { zoom = if (steps == 0) 1f else (zoom + steps * 0.05f).coerceIn(0.7f, 1.6f); Prefs.set("zoom", zoom.toDouble()); Player.say("${(zoom * 100).toInt()} %") }
+
+    fun louder(by: Float) { Loud.set(Loud.level + by) }
+
+    /** True when it was meant for the app. Comes before whatever has the focus. */
+    fun press(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val key = event.key
+        if (key == Key.Tab) { isWalking = true; return false }
+        val ctrl = event.isCtrlPressed; val alt = event.isAltPressed; val shift = event.isShiftPressed
+        when {
+            key == Key.F11 -> { Desk.isFull = !Desk.isFull; return true }
+            key == Key.F1 -> { showsAll = true; return true }
+            ctrl && (key == Key.K || key == Key.F) && !(alt || shift) -> { Palette.toggle(); return true }
+        }
+        val isBusy = Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Library.tool != null
+        if (key == Key.Escape && !isBusy) {
+            if (typing > 0) return false
+            if (SongDrag.tune != null) SongDrag.end(false) else if (Player.isOpen) { if (Desk.isFull) Desk.isFull = false; Player.isOpen = false } else if (Desk.isFull) Desk.isFull = false else if (!Back.go()) return false
+            return true
+        }
+        if (isBusy) return false
+        if (alt) return when (key) { Key.DirectionLeft -> { Trail.back(); true }; Key.DirectionRight -> { Trail.forward(); true }; else -> false }
+        if (ctrl) return when (key) {
+            Key.Equals, Key.Plus, Key.NumPadAdd -> { zoomBy(1); true }
+            Key.Minus, Key.NumPadSubtract -> { zoomBy(-1); true }
+            Key.Zero, Key.NumPad0 -> { zoomBy(0); true }
+            Key.One -> { Player.isOpen = false; Library.tab = Library.Tab.music; true }
+            Key.Two -> { Player.isOpen = false; Library.tab = Library.Tab.files; true }
+            Key.B -> { SideBar.toggle(); true }
+            Key.M -> { MiniWindow.isOpen = !MiniWindow.isOpen; true }
+            Key.Comma -> { Settings.isOpen = true; true }
+            Key.O -> { Library.tab = Library.Tab.files; Player.isOpen = false; Pick.files { Library.add(it) }; true }
+            else -> if (typing > 0) false else when (key) {
+                Key.DirectionRight -> { Player.next(); true }
+                Key.DirectionLeft -> { Player.previous(); true }
+                Key.DirectionUp -> { louder(0.05f); true }
+                Key.DirectionDown -> { louder(-0.05f); true }
+                Key.V -> { if (Doors.clipboard().startsWith("http", true)) { Player.isOpen = false; Doors.open(Doors.Way.Paste); true } else false }
+                else -> false
+            }
+        }
+        if (typing > 0) return false
+        val tune = Player.tune
+        when (key) {
+            Key.Spacebar -> if (tune != null && !isWalking) Player.toggle() else return false
+            Key.DirectionRight -> if (tune != null) Player.seek(Player.now + if (shift) 15 else 5) else return false
+            Key.DirectionLeft -> if (tune != null) Player.seek(Player.now - if (shift) 15 else 5) else return false
+            Key.M -> Loud.silence()
+            Key.S -> Player.toggleShuffle()
+            Key.R -> Player.repeats = Player.repeats.next
+            Key.L -> if (tune != null) { MusicStore.toggleLike(tune); if (MusicStore.likes(tune)) CardState.hearts++ } else return false
+            Key.F -> if (tune != null) Player.isOpen = !Player.isOpen else return false
+            Key.Y -> SidePanel.turn(SidePanel.Kind.lyrics)
+            Key.Q -> SidePanel.turn(SidePanel.Kind.queue)
+            else -> return false
+        }
+        return true
+    }
+}

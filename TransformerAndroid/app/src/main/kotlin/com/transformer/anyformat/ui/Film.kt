@@ -132,7 +132,7 @@ import kotlinx.coroutines.delay
         alpha = light * ramp(part, 0.1f, 0.6f)
         shape = androidx.compose.foundation.shape.RoundedCornerShape((14 * (1 - full.value).coerceIn(0f, 1f)).dp)
         clip = true
-    }.background(Color.Black).onPlaced { place[0] = it }.testTag("film").clickable(null, null, onClickLabel = "Show the controls") { hasControls = !hasControls; shown++ }.semantics { contentDescription = "Video" }, Alignment.Center) {
+    }.background(Color.Black).onPlaced { place[0] = it }.testTag("film").press(label = "Show the controls", role = null) { hasControls = !hasControls; shown++ }.semantics { contentDescription = "Video" }, Alignment.Center) {
         Picture(engine, Modifier.layout { what, limits ->
             val high = min(limits.maxHeight.toFloat(), limits.maxWidth / ratio)
             val made = what.measure(Constraints.fixed((high * ratio).roundToInt(), high.roundToInt()))

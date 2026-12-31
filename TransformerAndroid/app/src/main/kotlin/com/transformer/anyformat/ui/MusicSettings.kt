@@ -192,6 +192,8 @@ import kotlinx.coroutines.withContext
     Line()
     SwitchRow("Show frames per second", "A small number at the top of the screen.", Frames.isCounting, "frame-meter-switch") { Frames.isCounting = it }
     Line()
+    SettingRow("A button didn't answer?", Modifier.testTag("touch-report"), "Send what became of your last touches: where they were and how long, not what was on the screen.", onTap = { Feel.tap(); Share.text(TouchLog.report()) }) {}
+    Line()
     SwitchRow("Covers as records", "Or hold the cover in the player for a moment. Turn a record with a finger to wind the song.", Prefs.bool("vinyl"), "vinyl-switch") { Prefs.set("vinyl", it) }
 }
 

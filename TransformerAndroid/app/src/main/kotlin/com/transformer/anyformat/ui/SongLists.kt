@@ -340,13 +340,11 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
             if (isEditing) return@Page Editing(playlist, list, pad.withSides(8.dp))
             LazyColumn(Modifier.fillMaxSize().pulled(pull), list, pad.withSides(8.dp)) {
                 item("head", "head") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-                        LivelyCover(220.dp, pull) { PlaylistCover(playlist.tunes, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, playlist.picture) }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(playlist.name, Modifier.semantics { heading() }, style = Type.title2, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(summary(playlist.tunes), style = Type.footnote, color = Theme.second)
-                        }
-                        if (picking.isOn) return@Column
+                    PageHead(220.dp, pull, { PlaylistCover(playlist.tunes, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, playlist.picture) }, {
+                        Text(playlist.name, Modifier.semantics { heading() }, style = headTitle, textAlign = HEAD, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(summary(playlist.tunes), style = Type.footnote, color = Theme.second, textAlign = HEAD)
+                    }) {
+                        if (picking.isOn) return@PageHead
                         PlayButtons(shown, Modifier.widthIn(max = 420.dp))
                         KeepOfflineToggle(id, playlist.tunes, Modifier.widthIn(max = 420.dp))
                     }
