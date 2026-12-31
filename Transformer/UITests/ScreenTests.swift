@@ -575,6 +575,10 @@ extension ScreenTests {
 
         app.buttons["now-toggle"].tap()
         app.buttons["now-more"].tap()
+        XCTAssert(app.buttons["Song details"].waitForExistence(timeout: 10))
+        // The menu is longer than the screen is high.
+        for _ in 0..<3 where !app.buttons["Repeat a part"].exists { app.buttons["Song details"].swipeDown(); sleep(1) }
+        for _ in 0..<3 where !app.buttons["Repeat a part"].exists { app.buttons["Song details"].swipeUp(); sleep(1) }
         XCTAssert(app.buttons["Repeat a part"].waitForExistence(timeout: 10))
         app.buttons["Repeat a part"].tap()
         XCTAssert(app.buttons["Begin here"].waitForExistence(timeout: 10))
@@ -1121,7 +1125,10 @@ extension ScreenTests {
         mix.tap()
         sleep(5)
         snap("89-mix")
-        any("Search", in: board).tap()
+        // The Home Screen has a button of the same name at the bottom.
+        let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.filter { $0.isHittable }
+        let highest = try XCTUnwrap(searches.min { $0.frame.minY < $1.frame.minY })
+        highest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
         XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "at the search")
         snap("90-search")
