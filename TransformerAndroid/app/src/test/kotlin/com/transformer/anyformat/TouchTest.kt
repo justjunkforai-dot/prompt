@@ -2,6 +2,7 @@ package com.transformer.anyformat
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,49 @@ class TouchTest : PlayerFilms() {
         go(900); assertFalse(Player.isOpen)
     }
 
+    /** The system's way back, held by the finger: it shows where it leads, and can change its mind. */
+    @Test fun backWithTheFinger() {
+        starts(true)
+        val back = rule.activity.onBackPressedDispatcher
+        fun at(part: Float) = BackEventCompat(30f, 900f, part, BackEventCompat.EDGE_LEFT)
+        look()
+        set { back.dispatchOnBackStarted(at(0f)) }
+        for (n in 1..6) { set { back.dispatchOnBackProgressed(at(n / 6f)) }; go(32); if (n % 2 == 0) look() }
+        assertTrue("only a look", Player.isOpen)
+        set { back.dispatchOnBackCancelled() }; go(120); look(); go(1200); look()
+        assertTrue("changed its mind", Player.isOpen)
+        set { back.dispatchOnBackStarted(at(0f)) }; set { back.dispatchOnBackProgressed(at(0.8f)) }; go(32)
+        set { back.onBackPressed() }; for (n in 0..4) { go(70); look() }; go(1200); look()
+        assertFalse("went back", Player.isOpen)
+        film("back", 6)
+    }
+
+    /** Thrown to the side, the next one comes in from the other. */
+    @Test fun thrownAside() {
+        starts(true); look()
+        rule.onRoot().performTouchInput { down(Offset(width * 0.7f, height * 0.3f)); repeat(6) { moveBy(Offset(-width * 0.06f, 0f), 16) } }
+        go(32); look()
+        rule.onRoot().performTouchInput { up() }
+        go(96); look(); go(96)
+        set { player("index", 1) }
+        for (n in 0..4) { go(64); look() }
+        settles(); look()
+        // Not far enough: it swings back.
+        rule.onRoot().performTouchInput { down(Offset(width * 0.7f, height * 0.3f)); repeat(4) { moveBy(Offset(-width * 0.02f, 0f), 60) }; advanceEventTime(200) }
+        go(32); look()
+        rule.onRoot().performTouchInput { up() }; go(120); look(); go(900); look()
+        film("thrown", 6)
+        // The small one.
+        set { Player.isOpen = false }; settles()
+        val low = listOf(0.0, 0.8, 1.0, 0.2); look(low)
+        tag("mini-player").performTouchInput { down(center); repeat(5) { moveBy(Offset(-50f, 0f), 16) } }; go(32); look(low)
+        tag("mini-player").performTouchInput { up() }; go(64); look(low); go(96)
+        set { player("index", 2) }
+        for (n in 0..3) { go(64); look(low) }
+        settles(); look(low)
+        film("thrown-small", 3, 480)
+    }
+
     @Test fun position() {
         starts(true)
         val node = tag("position").fetchSemanticsNode().config
@@ -108,7 +152,7 @@ class TouchTest : PlayerFilms() {
     @Test fun menus() {
         starts(true)
         tap("now-more", 900); settles()
-        rule.onAllNodesWithText("Equalizer").onFirst(); rule.onAllNodesWithText("Speed").onFirst()
+        for (item in listOf("Equalizer", "Speed", "Sleep timer")) assertEquals(item, 1, rule.onAllNodesWithText(item).fetchSemanticsNodes().size)
         popup("menu-more")
         rule.onAllNodesWithText("Speed").onFirst().performTouchInput { click() }; go(500); popup("menu-speed")
     }

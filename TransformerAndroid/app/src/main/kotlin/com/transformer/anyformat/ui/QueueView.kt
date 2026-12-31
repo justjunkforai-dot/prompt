@@ -189,7 +189,7 @@ private fun Modifier.edges(): Modifier = graphicsLayer { compositingStrategy = C
         .semantics { customActions = listOf(CustomAccessibilityAction("Move up") { shift(-1); true }, CustomAccessibilityAction("Move down") { shift(1); true }, CustomAccessibilityAction("Remove from the queue") { remove(); true }) }) {
         // It opens as far as the song is pulled aside.
         Box(Modifier.matchParentSize().drawBehind {
-            val wide = -away.value - 8.dp.toPx()
+            val wide = (-away.value - 8.dp.toPx()).coerceAtMost(size.width)
             if (wide > 0) drawRoundRect(Color(0xFFE5484D), Offset(size.width - wide, 4.dp.toPx()), Size(wide, size.height - 8.dp.toPx()), CornerRadius(minOf(14.dp.toPx(), wide / 2)), alpha = (wide / 40.dp.toPx()).coerceAtMost(0.85f))
         }, Alignment.CenterEnd) {
             Icon(Icons.Rounded.Delete, null, Modifier.padding(end = 20.dp).size(22.dp).graphicsLayer { val far = ((-away.value - 40.dp.toPx()) / 40.dp.toPx()).coerceIn(0f, 1.15f); scaleX = far; scaleY = far }, Color.White)

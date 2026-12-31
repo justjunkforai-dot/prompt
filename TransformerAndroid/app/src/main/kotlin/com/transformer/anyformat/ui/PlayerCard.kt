@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material.icons.Icons
@@ -143,8 +144,8 @@ internal class CardMoves(private val scope: CoroutineScope) {
     /** The cover flies off to one side, and the next one comes in from the other. */
     fun throwAway(way: Int, far: Float) {
         Feel.tap()
+        cuts = true
         aside.go(way * far, tween(170, easing = FastOutLinearInEasing)) {
-            cuts = true
             if (way < 0) Player.next() else Player.stepBack()
             aside.set(-way * far)
             aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f))
@@ -385,7 +386,7 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
 @Composable private fun Light(tune: Tune, face: Shown, runs: Boolean) {
     val plan = if (CardState.side == CardState.Side.cover) face.plans.cover else face.plans.other
     val source = Offset(plan.cover.center.x / plan.size.width, plan.cover.center.y / plan.size.height)
-    LivingCover(tune, Modifier.fillMaxSize().graphicsLayer { alpha = ramp(face.part, 0f, 0.14f) }, 1f, true, runs, source, shade = true)
+    LivingCover(tune, Modifier.fillMaxSize().graphicsLayer { alpha = ramp(face.part, 0f, 0.14f) }, 1f, true, runs, source.takeIf { !face.moves.cuts }, shade = true)
 }
 
 /** What's written on the small player. It goes along with the cover, and gives way to the big letters. */
@@ -394,14 +395,17 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
     val wide by remember(face) { derivedStateOf { face.spot.width } }
     var menu by remember { mutableStateOf(false) }
     val left = (MiniFace.INSET + MiniFace.COVER + 11) * u
+    // Pushed to the left they slip under the cover, and don't come out on its other side.
+    val room = remember(u) { GenericShape { size, _ -> addRect(Rect(-(11 + MiniFace.COVER / 2) * u, 0f, size.width, size.height)) } }
     Box(Modifier.graphicsLayer {
+        clip = true; shape = room
         val part = face.part
         val spot = face.spot
         translationX = spot.left + left + (face.coverX + face.coverWide(0f) / 2) - (spot.left + (MiniFace.INSET + MiniFace.COVER) * u)
         translationY = face.coverY - spot.height / 2
         alpha = 1 - ramp(part, 0f, 0.2f)
     }.requiredSizeOf(wide - left - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u), Alignment.CenterStart) {
-        Column(Modifier.graphicsLayer { val far = face.moves.nudge.value; translationX = far; alpha = 1 - min(1f, abs(far) / (150 * u)) }.clearAndSetSemantics {}) {
+        Column(Modifier.graphicsLayer { val far = face.moves.nudge.value; translationX = far; alpha = 1 - min(1f, abs(far) / (130 * u)) }.clearAndSetSemantics {}) {
             Marquee(tune.title, Type.subheadline.copy(fontWeight = FontWeight.SemiBold), Modifier.rises(tune.id, tune.title))
             (tune.artist ?: tune.detail)?.takeIf { it.isNotEmpty() }?.let { Marquee(it, Type.caption, Modifier.rises(tune.id, it, 70), Theme.second) }
         }
