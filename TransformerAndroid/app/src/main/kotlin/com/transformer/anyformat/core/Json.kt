@@ -16,7 +16,7 @@ object SwiftDate : KSerializer<Long> {
     private const val BEGIN = 978_307_200_000L
     override val descriptor = PrimitiveSerialDescriptor("Date", PrimitiveKind.DOUBLE)
     override fun serialize(encoder: Encoder, value: Long) = encoder.encodeDouble((value - BEGIN) / 1000.0)
-    override fun deserialize(decoder: Decoder) = (decoder.decodeDouble() * 1000).toLong() + BEGIN
+    override fun deserialize(decoder: Decoder) = Math.round(decoder.decodeDouble() * 1000) + BEGIN
 }
 
 /** Writes a file in one step: whoever reads it finds the old or the new one, never half of it. */

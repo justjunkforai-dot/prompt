@@ -98,7 +98,13 @@ status=${PIPESTATUS[0]}
 rm -f /tmp/results/film; sleep 3  # lets the camera finish
 sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
-[ $status -eq 0 ] || { sleep 5; python3 scripts/crash-report.py; }
+if [ $status -ne 0 ]; then
+  sleep 5; python3 scripts/crash-report.py
+  # A crash report of the widgets doesn't say what went wrong in there, the simulator's own diary does.
+  xcrun simctl spawn "$DEVICE" log show --style compact --last 75m --predicate 'process BEGINSWITH "TransformerWid" OR (process == "chronod" AND eventMessage CONTAINS "transformer")' > /tmp/results/widgets.log 2>&1 || true
+  echo "DIARY $(wc -l < /tmp/results/widgets.log) lines"
+  grep -iE "fatal|assert|precondition|exception|crash|unable|fail|error|denied" /tmp/results/widgets.log | sed -E 's/^[0-9-]+ //; s/0x[0-9a-f]+//g' | awk '{k=$0; sub(/^[^ ]+ +/, "", k); if (!seen[k]++) print}' | cut -c1-420 | head -n 45 | sed 's/^/DIARY /'
+fi
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
 for shot in /tmp/results/screens/*.png; do
   [ -f "$shot" ] || continue
