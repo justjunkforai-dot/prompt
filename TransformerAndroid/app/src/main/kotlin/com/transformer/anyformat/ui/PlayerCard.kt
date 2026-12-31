@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
@@ -191,6 +192,8 @@ internal fun Modifier.placedWhile(shows: Boolean): Modifier = if (shows) this el
     }
     val isResting by remember { derivedStateOf { moves.open.value >= 1f && !moves.open.isRunning } }
     LaunchedEffect(isResting) { if (isResting) { delay(600); CardState.covers = true } }
+    // The music can end while there's no screen: the next one mustn't begin with hidden pages.
+    DisposableEffect(Unit) { onDispose { CardState.covers = false } }
     if (tune == null || Player.tune == null && !isOpen && CardState.here == 0f && moves.open.value == 0f) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current

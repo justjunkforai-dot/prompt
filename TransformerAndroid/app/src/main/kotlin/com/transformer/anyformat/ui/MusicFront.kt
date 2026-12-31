@@ -85,6 +85,7 @@ import com.transformer.anyformat.music.Shelf
 import com.transformer.anyformat.music.Transfer
 import com.transformer.anyformat.music.Tune
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,6 +142,11 @@ object MusicFront {
     LaunchedEffect(owner, isLibrary, isOffline) {
         if (!isLibrary && !isOffline) owner.repeatOnLifecycle(Lifecycle.State.STARTED) { App.scope.launch { ForYou.refresh() }; MusicFront.load() }
     }
+    // The app may have been open since yesterday.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { today = LocalDate.now() } }
+    val occasion = occasion(today)
+    val lastTime = rememberLastTime(occasion)
     // Songs that were still being looked up when the app was closed.
     LaunchedEffect(isOffline) { if (!isOffline) App.scope.launch { delay(3000); Transfer.resume() } }
 
@@ -166,6 +172,7 @@ object MusicFront {
                 if (isLibrary) libraryParts(saved.size) { isNaming = true }
                 else if (isOffline) offlineParts(saved, files)
                 else {
+                    if (occasion != null && lastTime != null) item("replay", "replay") { ReplayCard(occasion, lastTime) }
                     forYouParts { isPicking = true }
                     if (MusicStore.all.recent.size > 2) item("again", "shelf") { ShelfView(Shelf("Play again", MusicStore.all.recent.take(24)), part(), after = 5) }
                     val page = MusicFront.page
@@ -204,6 +211,7 @@ private fun LazyListScope.libraryParts(downloads: Int, name: () -> Unit) {
             Tile("Most played", Icons.Rounded.BarChart, 0, MusicRoute.Most), Tile("Saved", Icons.Rounded.Bookmark, all.saved.size, MusicRoute.Saved),
         ))
     }
+    item("replay", "replay") { ReplayRow(Modifier.comes(6).padding(horizontal = 20.dp).padding(bottom = 12.dp)) }
     item("offline", "offline") {
         PaneSwitch("Offline mode", "Only plays what's on this phone", Offline.isChosen, Modifier.comes(6).padding(horizontal = 20.dp).padding(bottom = GAP), "offline-switch", Icons.Rounded.AirplanemodeActive) { Offline.isChosen = it }
     }

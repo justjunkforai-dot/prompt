@@ -75,6 +75,7 @@ import kotlinx.coroutines.CancellationException
         MusicRoute.Saved -> SongListScreen(SongsOf.saved)
         is MusicRoute.MixOf -> MixScreen(route.id)
         MusicRoute.Taste -> TasteScreen()
+        is MusicRoute.Replay -> ReplayScreen(route.period, route.back)
         MusicRoute.Transfer -> TransferScreen()
         MusicRoute.Doubts -> DoubtsScreen()
     }

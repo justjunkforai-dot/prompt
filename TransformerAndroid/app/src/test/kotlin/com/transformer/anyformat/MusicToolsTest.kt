@@ -1,6 +1,8 @@
 package com.transformer.anyformat
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,13 +10,24 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Paint
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +36,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Beside
@@ -30,9 +45,11 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.json
+import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.ListWriter
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.music.Replay
 import com.transformer.anyformat.music.SoundFacts
 import com.transformer.anyformat.music.SoundKind
 import com.transformer.anyformat.music.Taste
@@ -44,10 +61,13 @@ import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MusicFront
 import com.transformer.anyformat.ui.MusicRoute
 import com.transformer.anyformat.ui.Pictures
+import com.transformer.anyformat.ui.ReplayCard
+import com.transformer.anyformat.ui.ReplayRow
 import com.transformer.anyformat.ui.Root
 import com.transformer.anyformat.ui.SongPicking
 import com.transformer.anyformat.ui.TransformerTheme
 import com.transformer.anyformat.ui.ownCover
+import com.transformer.anyformat.ui.replayPicture
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -60,13 +80,25 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+/** The phone's pictures. It remembers what was put in last: name and folder. */
+class FakePictures : ContentProvider() {
+    override fun onCreate() = true
+    override fun insert(uri: Uri, values: ContentValues?): Uri? { if (isFull) return null; last = values!!.getAsString("_display_name") to values.getAsString("relative_path"); return Uri.withAppendedPath(uri, "1") }
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) = null
+    override fun getType(uri: Uri) = null
+    override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    companion object { var last: Pair<String, String>? = null; var isFull = false }
+}
 
 /** Picking songs, taking things back, parts of a song, details, pictures: the tools around the music. */
 class MusicToolsTest : ScreenTest() {
     @Before fun fill() { Player.notice = null; Covers.forget(); Covers.stub = MusicSamples::cover; Downloader.stub = { name, about -> MusicSamples.site(name, about.toString()) }; MusicStore.replace(MusicStore.Contents()) }
-    @After fun empty() { Covers.stub = null; Downloader.stub = null; Library.music = emptyList(); Library.filing = null; Library.details = null; MusicStore.replace(MusicStore.Contents()); MusicFront.replace(null); Player.close() }
+    @After fun empty() { ForYou.forget(); Covers.stub = null; Downloader.stub = null; Library.music = emptyList(); Library.filing = null; Library.details = null; MusicStore.replace(MusicStore.Contents()); MusicFront.replace(null); Player.close() }
 
     private fun tune(name: String) = Tune("song", "youtube", "test-$name", name)
     private fun settle(times: Int = 60) = repeat(times) { rule.mainClock.advanceTimeBy(48); idle(16); Thread.sleep(3) }
@@ -345,5 +377,90 @@ class MusicToolsTest : ScreenTest() {
         tapTag("picked-like"); settle()
         assertTrue(MusicStore.all.liked.isNotEmpty())
         rule.onNodeWithContentDescription("Back").assertExists()
+    }
+
+    // MARK: Looking back
+
+    /** Forty days of music. Only the look back is told about it: nothing is learned from it, and nothing is saved. */
+    @Suppress("UNCHECKED_CAST") private fun heard(listens: List<Taste.Listen>) { (ForYou::class.java.getDeclaredField("learned\$delegate").apply { isAccessible = true }.get(null) as MutableState<Taste>).value = Taste(listens) }
+    private fun history(): List<Taste.Listen> {
+        val days = Replay.Days(); val today = days.day(System.currentTimeMillis())
+        return (40 downTo 1).filter { it % 11 != 10 }.flatMap { day -> List(14) { n -> Taste.Listen(MusicSamples.song((n * n + day) % 23), days.begin(today.minusDays(day.toLong())) + 3_600_000L * (if (n % 3 == 0) 8 else 20) + n * 180_000L, if (n % 6 == 5) 0.1 else 1.0, n % 6 == 5, false) } }
+    }
+
+    @Test fun lookingBack() {
+        heard(history())
+        show(MusicRoute.Replay(Replay.Period.week, 1))
+        rule.onNodeWithTag("replay-title").assertTextEquals("Last week")
+        rule.onNodeWithTag("replay-minutes").assertExists()
+        picture("music/replay")
+        rule.onNodeWithTag("replay").performTouchInput { swipeUp(height * 0.75f, height * 0.12f, 2500) }; settle()
+        tapTag("replay-all-Songs"); settle()
+        rule.onNodeWithText("Show fewer").assertExists()
+        picture("music/replay-lists")
+        rule.onNodeWithTag("replay").performTouchInput { swipeDown(durationMillis = 100) }; settle()
+        rule.onNodeWithContentDescription("Later").performClick(); settle(30)
+        rule.onNodeWithTag("replay-title").assertTextEquals("This week")
+        rule.onNodeWithContentDescription("Later").assertIsNotEnabled()
+        tap("All time"); settle(30)
+        rule.onNodeWithTag("replay-title").assertTextEquals("All time")
+        rule.onNodeWithContentDescription("Earlier").assertDoesNotExist()
+        tapTag("replay-share")
+        wait("the picture should be drawn") { rule.mainClock.advanceTimeBy(48); rule.onAllNodesWithTag("replay-picture").fetchSemanticsNodes().isNotEmpty() }; settle()
+        rule.onNodeWithTag("card-share").assertIsEnabled()
+        picture("music/replay-share")
+        FakePictures.isFull = true
+        Robolectric.setupContentProvider(FakePictures::class.java, MediaStore.AUTHORITY)
+        tapTag("card-save"); settle()
+        rule.onNodeWithText("It couldn't be saved.", substring = true).assertExists()
+        // Now there's room.
+        val place = Uri.parse("content://media/external/images/media/1"); val saved = ByteArrayOutputStream()
+        FakePictures.isFull = false
+        shadowOf(App.context.contentResolver).registerOutputStream(place, saved)
+        tapTag("card-save")
+        wait("the picture should be saved") { rule.mainClock.advanceTimeBy(48); rule.onAllNodesWithText("Saved").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("It couldn't be saved.", substring = true).assertDoesNotExist()
+        assertEquals("Replay All time.png" to "Pictures/Transformer", FakePictures.last)
+        assertEquals(1080, BitmapFactory.decodeByteArray(saved.toByteArray(), 0, saved.size()).width)
+    }
+
+    @Test fun nothingToLookBackAt() {
+        heard(emptyList())
+        show(MusicRoute.Replay(Replay.Period.month, 0))
+        rule.onNodeWithText("Nothing yet. Play some music and look again.").assertExists()
+        rule.onNodeWithTag("replay-share").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Earlier").assertIsNotEnabled()
+        picture("music/replay-empty")
+    }
+
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    @Test fun lookingBackLyingDown() { heard(history()); show(MusicRoute.Replay(Replay.Period.always, 0)); picture("music/replay-land"); tapTag("replay-share"); settle(); picture("music/replay-share-land") }
+
+    /** On Mondays and on the first of the month. */
+    @Test fun waysToTheLookBack() {
+        heard(history())
+        val week = Replay(history(), Replay.Period.week, 1); val month = Replay(history(), Replay.Period.always)
+        rule.mainClock.autoAdvance = false; Library.tab = Library.Tab.music; Library.music = emptyList()
+        rule.setContent { TransformerTheme { LazyColumn(Modifier.fillMaxSize().padding(top = 60.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) { item { ReplayCard(Replay.Period.week, week) }; item { ReplayCard(Replay.Period.month, month) }; item { ReplayRow(Modifier.padding(horizontal = 20.dp)) } } } }
+        settle(); picture("music/replay-ways")
+        rule.onNodeWithText("Your last week").assertExists()
+        rule.onAllNodesWithTag("replay-card").onFirst().performClick(); settle(5)
+        assertEquals(MusicRoute.Replay(Replay.Period.week, 1), Library.music.last())
+        Library.music = emptyList()
+        tapTag("library-Replay")
+        assertEquals(MusicRoute.Replay(Replay.Period.month, 0), Library.music.last())
+    }
+
+    private fun keep(image: Bitmap, name: String) = File("../build/shots/music/$name.png").apply { parentFile?.mkdirs() }.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+    @Test fun cardsAreDrawn() {
+        val look = done { Pictures.look(MusicSamples.song(2)) }
+        assertNotNull(look.cover); assertEquals(4, look.tints.size)
+        val replay = Replay(history() + Taste.Listen(MusicSamples.long, System.currentTimeMillis(), 1.0, false, false), Replay.Period.always)
+        val full = done { Pictures.draw(look.tints, replayPicture("30 Dec 2025 – 5 Jan 2026", replay, look)) }
+        assertEquals(1080 to 1920, full.width to full.height)
+        val little = done { Pictures.draw(emptyList(), replayPicture("All time", Replay(listOf(Taste.Listen(tune("Heard"), System.currentTimeMillis(), 1.0, false, false)), Replay.Period.always), Pictures.Look(null, emptyList()))) }
+        assertEquals(1080 to 1920, little.width to little.height)
+        keep(full, "card-replay"); keep(little, "card-little")
     }
 }

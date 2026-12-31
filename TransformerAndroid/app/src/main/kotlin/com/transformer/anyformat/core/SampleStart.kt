@@ -44,6 +44,16 @@ object SampleStart {
             art.outputStream().use { cover(n).compress(Bitmap.CompressFormat.PNG, 100, it) }
             songSample(n, com.transformer.anyformat.music.Tune.file(file).copy(artist = artist, album = "First Songs", art = Uri.fromFile(art).toString(), duration = 200.0))
         }
+        if ("history" in wishes) history()
+    }
+    /** Two months of listening that nobody did, for the look back. */
+    private fun history() {
+        val songs = com.transformer.anyformat.music.LocalMusic.known.values.sortedBy { it.title } + listOf(Triple("Low Tide", "Mila Storm", "Salt"), Triple("Glasshouse", "Paper Boats", "First Songs"), Triple("Second Floor", "Ada Quinn", "Rooms"), Triple("Copper Wire", "Ada Quinn", "Rooms"), Triple("Slow Train", "The Lanterns", "Night Maps"))
+            .map { (title, artist, album) -> com.transformer.anyformat.music.Tune("song", "match", title, title, artist, album = album, duration = 210.0) }
+        val days = com.transformer.anyformat.music.Replay.Days()
+        val today = days.day(System.currentTimeMillis())
+        val listens = (1..60).filter { it % 11 != 8 }.flatMap { day -> (0 until 9 + day % 4).map { n -> com.transformer.anyformat.music.Taste.Listen(songs[(n * n + day) % songs.size], days.begin(today.minusDays(day.toLong())) + 3_600_000L * (if (n % 4 == 0) 8 else 20) + n * 220_000L, if (n % 5 == 4) 0.1 else 1.0, n % 5 == 4, false) } }
+        File(Paths.support, "taste.json").writeJson(com.transformer.anyformat.music.Taste(listens.sortedBy { it.date }))
     }
     private fun songSample(n: Int, tune: com.transformer.anyformat.music.Tune) { com.transformer.anyformat.music.LocalMusic.known += tune.id to tune; if (n == 1) com.transformer.anyformat.ui.Words.keep(tune, lyrics) }
 
