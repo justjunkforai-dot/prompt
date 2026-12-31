@@ -9,7 +9,7 @@ struct MiniPlayer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let notice = player.notice, !player.isOpen { NoticeText(text: notice) }
+            if let notice = player.notice, !player.isOpen { NoticeText(text: notice, undo: player.remedy == nil ? nil : { player.takeBack() }) }
             if let tune = player.tune {
                 MiniFace(tune: tune).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(height: Self.height)
@@ -105,10 +105,19 @@ private struct CatchingCover: View {
 
 struct NoticeText: View {
     let text: String
+    /// Takes back what the text is about.
+    var undo: (() -> Void)?
     var body: some View {
-        Text(text).font(.footnote.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)
-            .padding(.horizontal, 16).padding(.vertical, 10).glass(18, smoked: true).padding(.horizontal, 20)
-            .transition(.scale(scale: 0.86).combined(with: .opacity))
+        HStack(spacing: 0) {
+            Text(text).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
+                .padding(.leading, 16).padding(.trailing, undo == nil ? 16 : 4).padding(.vertical, 10)
+            if let undo {
+                Button { Feel.tap(); undo() } label: { Text("Undo").font(.footnote.weight(.bold)).padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle()) }
+                    .buttonStyle(PressedCard()).accessibilityIdentifier("undo")
+            }
+        }
+        .foregroundStyle(.white).glass(18, smoked: true).padding(.horizontal, 20)
+        .transition(.scale(scale: 0.86).combined(with: .opacity))
     }
 }
 
@@ -156,7 +165,7 @@ struct NowPlayingFace: View {
                     .gesture(DragGesture(minimumDistance: 0).onEnded { _ in wake() }).accessibilityLabel("Show the controls").accessibilityAddTraits(.isButton).accessibilityIdentifier("now-wake")
             }
         }
-        .overlay(alignment: .top) { if let notice = player.notice, player.isOpen { NoticeText(text: notice).padding(.top, plan.insets.top + 8) } }
+        .overlay(alignment: .top) { if let notice = player.notice, player.isOpen { NoticeText(text: notice, undo: player.remedy == nil ? nil : { player.takeBack() }).padding(.top, plan.insets.top + 8) } }
         .animation(Motion.swap, value: player.notice)
         .task(id: "\(isLyrics) \(player.isPlaying) \(touches) \(tune.id)") {
             // Whoever sings along needs the words, not the buttons.
@@ -238,7 +247,7 @@ struct NowPlayingFace: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            Scrubber(clock: player.clock, isLive: player.isLive, isMoving: player.isPlaying && !player.isBuffering, format: player.format) { touches += 1; player.seek(to: $0) }
+            Scrubber(clock: player.clock, isLive: player.isLive, isMoving: player.isPlaying && !player.isBuffering, format: player.format, loop: player.loop, loopStart: player.loopStart) { touches += 1; player.seek(to: $0) }
                 .frame(height: 52)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -313,6 +322,7 @@ struct NowPlayingFace: View {
         Menu {
             Picker("Speed", selection: $player.speed) { ForEach([Float(0.5), 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2], id: \.self) { Text($0 == 1 ? "Normal" : "\($0.formatted())×").tag($0) } }
         } label: { Label("Speed", systemImage: "gauge.with.needle") }
+        if !player.isLive { Menu { LoopMenu() } label: { Label("Repeat a part", systemImage: "repeat") } }
         Button(role: .destructive) { player.close() } label: { Label("Stop and clear", systemImage: "xmark") }
     }
 }
@@ -327,24 +337,63 @@ private struct SleepMenu: View {
     }
 }
 
+private struct LoopMenu: View {
+    @ObservedObject private var player = Player.shared
+    var body: some View {
+        Button { player.startLoop() } label: { Label("Begin here", systemImage: "a.circle") }
+        if player.loopStart != nil { Button { player.endLoop() } label: { Label("End here", systemImage: "b.circle") } }
+        if player.loopStart != nil || player.loop != nil { Button(role: .destructive) { player.forgetLoop() } label: { Label("Turn off", systemImage: "xmark") } }
+    }
+}
+
+/// Under the position bar while a part is repeated: one tap sets its end, the next one turns it off.
+private struct LoopPill: View {
+    @ObservedObject private var player = Player.shared
+    var body: some View {
+        Button { Feel.tap(); if player.loop == nil { player.endLoop() } else { player.forgetLoop() } } label: {
+            HStack(spacing: 5) {
+                Image(systemName: player.loop == nil ? "b.circle" : "repeat")
+                if let part = player.loop {
+                    Text(clockText(part.lowerBound) + " – " + clockText(part.upperBound))
+                    Image(systemName: "xmark").font(.caption2.weight(.bold)).opacity(0.6)
+                } else { Text("End here") }
+            }
+            .lineLimit(1).foregroundStyle(.black)
+            .padding(.horizontal, 10).padding(.vertical, 4).background(.white.opacity(0.9), in: Capsule())
+            .contentShape(Rectangle().inset(by: -9))
+        }
+        .buttonStyle(PressedCard())
+        .accessibilityLabel(player.loop == nil ? "The part ends here" : "Stop repeating the part").accessibilityIdentifier("loop")
+    }
+}
+
 private struct Scrubber: View {
     @ObservedObject var clock: Player.Clock
     let isLive: Bool
     let isMoving: Bool
     let format: String
+    let loop: ClosedRange<Double>?
+    let loopStart: Double?
     let seek: (Double) -> Void
     @State private var held: Double?
+
+    /// Where the repeated part is, as parts of the song. While its end isn't chosen, both ends are the same.
+    private func marks(_ length: Double) -> ClosedRange<Double>? {
+        guard let from = loop?.lowerBound ?? loopStart else { return nil }
+        let start = min(1, max(0, from / length)), end = min(1, max(0, (loop?.upperBound ?? from) / length))
+        return start...max(start, end)
+    }
 
     var body: some View {
         let length = max(clock.length, 0.1), time = held.map { $0 * length } ?? clock.time
         VStack(spacing: 0) {
-            StretchBar(value: isLive ? 1 : clock.time / length, isEnabled: !isLive && clock.length > 0, held: $held, glides: isMoving, wave: { isLive ? nil : Beat.shared.pulse?.wave(60) }, ended: { part in seek(part * length); Feel.land() })
+            StretchBar(value: isLive ? 1 : clock.time / length, isEnabled: !isLive && clock.length > 0, held: $held, glides: isMoving, wave: { isLive ? nil : Beat.shared.pulse?.wave(60) }, marks: marks(length), ended: { part in seek(part * length); Feel.land() })
                 .accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(clockText(time)) of \(clockText(clock.length))").accessibilityIdentifier("position")
                 .accessibilityAdjustableAction { seek(time + ($0 == .increment ? 10 : -10)) }
             HStack {
                 Text(isLive ? "LIVE" : clockText(time)).frame(minWidth: 54, alignment: .leading)
                 Spacer()
-                if !format.isEmpty {
+                if loop != nil || loopStart != nil { LoopPill().transition(.opacity.combined(with: .scale(scale: 0.9))) } else if !format.isEmpty {
                     Label(format, systemImage: "waveform").labelStyle(.titleAndIcon).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(.white.opacity(0.10), in: Capsule())
                         .opacity(held == nil ? 1 : 0)
@@ -358,6 +407,8 @@ private struct Scrubber: View {
             .offset(y: held == nil ? 0 : 5)
             .animation(Motion.touch, value: held == nil)
             .animation(Motion.fade, value: format)
+            .animation(Motion.swap, value: loop)
+            .animation(Motion.swap, value: loopStart)
         }
     }
 }
@@ -384,6 +435,8 @@ struct QueueView: View {
     @AppStorage("flow-mood") private var mood = Flow.Mood.balanced.rawValue
     /// When the queue was opened: then its songs come in one after the other.
     @State private var arrived = Date()
+    @State private var naming = false
+    @State private var name = ""
 
     var body: some View {
         let next = player.comingUp
@@ -400,9 +453,13 @@ struct QueueView: View {
             HStack {
                 Text("Coming up").font(.headline)
                 Spacer()
+                Menu {
+                    Button { name = "Queue of " + Date().formatted(.dateTime.day().month(.wide)); naming = true } label: { Label("Save as a new playlist…", systemImage: "plus") }
+                    Button { library.filing = .init(tunes: songs) } label: { Label("Add to a playlist…", systemImage: "music.note.list") }
+                } label: { Label("Save", systemImage: "text.badge.plus").font(.subheadline).frame(minHeight: 34).contentShape(Rectangle()) }
+                    .disabled(songs.isEmpty).accessibilityLabel("Save the queue as a playlist").accessibilityIdentifier("queue-save")
                 if !next.isEmpty {
-                    Button { library.filing = .init(tunes: player.queue.map(\.tune)) } label: { Image(systemName: "text.badge.plus").frame(width: 40, height: 34).contentShape(Rectangle()) }.accessibilityLabel("Save the queue as a playlist")
-                    Button("Clear") { withAnimation(Motion.swap) { player.clearComingUp() } }.font(.subheadline)
+                    Button("Clear") { withAnimation(Motion.swap) { player.clearComingUp() } }.font(.subheadline).padding(.leading, 8)
                 }
             }
             .padding(.top, 4)
@@ -441,6 +498,17 @@ struct QueueView: View {
         .animation(Motion.swap, value: autoplay)
         .onChange(of: mood) { _ in player.pickAgain() }
         .onChange(of: autoplay) { on in if on { player.plan() } else { player.dropPicks() } }
+        .alert("Save the queue", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Save") { let list = MusicStore.shared.makePlaylist(name, songs); player.say("Saved as “\(list.name)”") }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(summary(songs)) }
+    }
+
+    /// The whole queue, also what has played already. Radio stations aren't songs.
+    private var songs: [Tune] {
+        var seen = Set<String>()
+        return player.queue.map(\.tune).filter { !$0.isLive && seen.insert($0.id).inserted }
     }
 
     private func pill(_ symbol: String, _ on: Bool, _ name: String, _ action: @escaping () -> Void) -> some View {
@@ -463,11 +531,12 @@ struct PlayerSheets: ViewModifier {
     @ObservedObject private var player = Player.shared
     @ObservedObject private var sheets = Sheets.shared
     @State private var signingIn = false
-    private var isFree: Bool { active && sheets.open.isEmpty && library.filing == nil }
+    private var isFree: Bool { active && sheets.open.isEmpty && library.filing == nil && library.details == nil }
 
     func body(content: Content) -> some View {
         content
             .sheet(item: Binding(get: { active ? library.filing : nil }, set: { library.filing = $0 })) { FilingView(tunes: $0.tunes).asSheet() }
+            .sheet(item: Binding(get: { active ? library.details : nil }, set: { library.details = $0 })) { SongDetails(tune: $0).asSheet() }
             .alert("This didn't play", isPresented: Binding(get: { isFree && player.problem != nil }, set: { if !$0 { player.problem = nil } })) {
                 if player.problem?.browser == true { Button("Sign in to YouTube") { signingIn = true } }
                 Button("Try again") { player.problem = nil; player.resume() }

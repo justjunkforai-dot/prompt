@@ -40,10 +40,22 @@ final class Player: NSObject, ObservableObject {
     /// The big player.
     @Published var isOpen = false
     /// Something to read in passing, like a song that was skipped.
-    @Published var notice: String?
+    @Published private(set) var notice: String?
+    /// Takes back what the notice is about, while it can be read.
+    @Published private(set) var remedy: (() -> Void)?
     /// Something that needs an answer.
     @Published var problem: Downloader.Problem?
     let clock = Clock()
+    /// The part of this song that's played again and again, in seconds.
+    @Published private(set) var loop: ClosedRange<Double>?
+    /// Where that part begins, while its end isn't chosen yet.
+    @Published private(set) var loopStart: Double?
+    private var loopSong: UUID?
+    private var loopWatch: (player: AVQueuePlayer, token: Any)?
+    /// How the current song got here, and in what form.
+    private(set) var source: Music.Ready?
+    /// What the engine plays, to look at its tracks.
+    var playing: AVPlayerItem? { item }
 
     /// Two, so that songs can overlap. The one that isn't the engine holds the next song, or lets the last one fade out.
     private let players: [AVQueuePlayer]
@@ -347,6 +359,8 @@ final class Player: NSObject, ObservableObject {
         endFade()
         players.forEach { $0.removeAllItems() }
         item = nil
+        source = nil
+        forgetLoop()
         Beat.shared.play(nil)
         isOpen = false; isLoading = false; showsVideo = false
         queue = []; index = 0
@@ -509,6 +523,7 @@ final class Player: NSObject, ObservableObject {
         if queue[place].id != hearing?.entry.id { leave(skipped: false) }
         index = place
         let entry = queue[place], tune = entry.tune
+        forgetLoop(unless: entry.id)
         // Straight from the prepared one when it's the next in line.
         if !whole, time == 0, !showsVideo, let next = upcoming, next.entry == entry.id {
             isPlaying = true
@@ -521,6 +536,7 @@ final class Player: NSObject, ObservableObject {
         engine.pause()
         engine.removeAllItems()
         item = nil
+        source = nil
         itemWatching = []
         isHeld = false
         Beat.shared.play(nil)
@@ -577,6 +593,7 @@ final class Player: NSObject, ObservableObject {
         ahead = nil
         if next.entry != hearing?.entry.id { leave(skipped: false) }
         index = place
+        forgetLoop(unless: next.entry)
         clock.time = 0
         isHeld = false
         begin(next.item, next.ready, queue[place])
@@ -585,6 +602,7 @@ final class Player: NSObject, ObservableObject {
 
     private func begin(_ new: AVPlayerItem, _ ready: Music.Ready, _ entry: Entry) {
         item = new
+        source = ready
         loading = nil
         isLoading = false
         isLive = ready.live == true
@@ -732,7 +750,7 @@ final class Player: NSObject, ObservableObject {
     }
 
     private func updateEnding() {
-        engine.actionAtItemEnd = upcoming?.apart == false && repeats != .one && sleep != .endOfSong ? .advance : .pause
+        engine.actionAtItemEnd = upcoming?.apart == false && repeats != .one && sleep != .endOfSong && loop == nil ? .advance : .pause
     }
 
     // MARK: Crossfade
@@ -791,6 +809,12 @@ final class Player: NSObject, ObservableObject {
 
     private func ended(_ old: AVPlayerItem?) {
         guard let old, old === item else { return }
+        if let loop {
+            // The part goes up to the end of the song, where the engine stops.
+            seek(to: loop.lowerBound)
+            if isPlaying { engine.playImmediately(atRate: speed) }
+            return
+        }
         leave(skipped: false)
         if sleep == .endOfSong {
             setSleep(nil)
@@ -821,8 +845,10 @@ final class Player: NSObject, ObservableObject {
         dropUpcoming()
         engine.removeAllItems()
         item = nil
+        source = nil
         Beat.shared.play(nil)
         index = place
+        forgetLoop()
         clock.time = 0
         clock.length = tune?.duration ?? 0
         format = ""
@@ -860,6 +886,7 @@ final class Player: NSObject, ObservableObject {
         isLoading = false
         loading = nil
         item = nil
+        source = nil
         Beat.shared.play(nil)
         // The next song leaves the engine too, but what was fetched of it is still good.
         dropUpcoming(except: following?.id)
@@ -875,11 +902,68 @@ final class Player: NSObject, ObservableObject {
         problem = trouble
     }
 
-    func say(_ text: String) {
+    /// `undo`: puts back what the user just took away. Then there's more time to read, and a button.
+    func say(_ text: String, undo: (() -> Void)? = nil) {
+        remedy = undo
         notice = text
         noticing?.cancel()
-        noticing = Task { try? await Task.sleep(nanoseconds: 3_500_000_000); if !Task.isCancelled { notice = nil } }
+        let seconds: Double = undo == nil ? 3.5 : 7
+        noticing = Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); if !Task.isCancelled { hush() } }
     }
+    func takeBack() {
+        let undo = remedy
+        noticing?.cancel()
+        hush()
+        undo?()
+    }
+    private func hush() { notice = nil; remedy = nil }
+
+    // MARK: Repeating a part
+
+    /// Two places in a song, in whatever order they were chosen. Less than a second isn't a part of a song.
+    nonisolated static func part(_ one: Double, _ two: Double, of length: Double) -> ClosedRange<Double>? {
+        let from = max(0, min(one, two)), to = length > 0 ? min(length, max(one, two)) : max(one, two)
+        return to - from >= 1 ? from...to : nil
+    }
+
+    /// The part begins where the song is now.
+    func startLoop() {
+        guard let entry, !isLive else { return }
+        forgetLoop()
+        loopSong = entry.id
+        loopStart = now
+        say("The part begins at \(clockText(now)). Now choose where it ends.")
+    }
+    /// And here it ends.
+    func endLoop() {
+        guard let start = loopStart else { return }
+        guard let part = Self.part(start, now, of: clock.length) else { return say("That's too short. Let the song play a little longer.") }
+        repeatPart(part)
+    }
+    func repeatPart(_ part: ClosedRange<Double>) {
+        guard let entry, !isLive else { return }
+        forgetLoop()
+        loopSong = entry.id
+        loop = part
+        endFade()
+        updateEnding()
+        // Twice a second, like the clock, would be too late by up to half a second.
+        let end = NSValue(time: CMTime(seconds: part.upperBound, preferredTimescale: 600)), player = engine
+        let token = player.addBoundaryTimeObserver(forTimes: [end], queue: .main) { [weak self] in Task { @MainActor in self?.loopAround() } }
+        loopWatch = (player, token)
+        if now >= part.upperBound { seek(to: part.lowerBound) }
+    }
+    func forgetLoop() { forgetLoop(unless: nil) }
+    private func forgetLoop(unless song: UUID?) {
+        guard loopSong != nil, song == nil || song != loopSong else { return }
+        if let loopWatch { loopWatch.player.removeTimeObserver(loopWatch.token) }
+        loopWatch = nil
+        loopSong = nil
+        loop = nil
+        loopStart = nil
+        updateEnding()
+    }
+    private func loopAround() { if let loop, isPlaying, !seeking, !isHeld, item != nil { seek(to: loop.lowerBound) } }
 
     // MARK: Video
 
@@ -985,6 +1069,11 @@ final class Player: NSObject, ObservableObject {
         if let heard = hearing {
             let step = time - heard.last
             hearing = (heard.entry, heard.seconds + (step > 0 && step < 3 ? step : 0), time)
+        }
+        if let loop {
+            // Whoever jumps behind the part ends up at its beginning.
+            if time > loop.upperBound + 0.1 { loopAround() }
+            return
         }
         // Time for the next one, unless the song is so short that there'd be little left of it.
         if let next = upcoming, next.apart, isPlaying, fading == nil, sleep != .endOfSong, following?.id == next.entry, next.item.status == .readyToPlay {

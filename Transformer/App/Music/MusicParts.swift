@@ -5,6 +5,8 @@ enum MusicRoute: Hashable {
     case page(Tune), link(String), shelf(String, [Tune]), search, playlist(UUID)
     case liked, downloads, files, recent, most, saved
     case mix(String), taste, transfer, doubts
+    /// A look back. The number says how many weeks, months or years ago.
+    case replay(Replay.Period, Int)
 }
 
 @MainActor
@@ -68,6 +70,7 @@ struct TuneMenu: View {
             ShareLink(item: file) { Label("Share the file", systemImage: "square.and.arrow.up") }
         }
         if let page = tune.page { ShareLink(item: page) { Label("Share link", systemImage: "link") } }
+        if tune.plays, !tune.isLive { Button { library.details = tune } label: { Label("Song details", systemImage: "info.circle") } }
         if store.file(of: tune) != nil {
             Button(role: .destructive) {
                 do { try store.removeDownload(tune); library.version += 1 } catch { library.failure = error.localizedDescription }
@@ -80,20 +83,24 @@ struct TuneMenu: View {
 struct KeepButtons: View {
     let tunes: [Tune]
     var folder: String?
+    /// Something was chosen.
+    var done: () -> Void = {}
     @EnvironmentObject private var library: Library
 
     var body: some View {
         ForEach(SongFormat.allCases.filter { $0 != .mp4 }) { format in
-            Button { library.keep(tunes, as: format, folder: folder) } label: { Label(format.name, systemImage: format.symbol); Text(format.about) }
+            Button { keep(format) } label: { Label(format.name, systemImage: format.symbol); Text(format.about) }
                 .accessibilityIdentifier("save-" + format.rawValue)
         }
         Menu {
-            Button("Best that plays everywhere") { library.keep(tunes, as: .mp4, folder: folder) }
-            Button("Largest there is (4K if it exists)") { library.keep(tunes, as: .mp4, height: -1, folder: folder) }
-            Button("720p") { library.keep(tunes, as: .mp4, height: 720, folder: folder) }
-            Button("480p") { library.keep(tunes, as: .mp4, height: 480, folder: folder) }
+            Button("Best that plays everywhere") { keep(.mp4) }
+            Button("Largest there is (4K if it exists)") { keep(.mp4, height: -1) }
+            Button("720p") { keep(.mp4, height: 720) }
+            Button("480p") { keep(.mp4, height: 480) }
         } label: { Label("MP4 video", systemImage: "film") }
     }
+
+    private func keep(_ format: SongFormat, height: Int = 0) { library.keep(tunes, as: format, height: height, folder: folder); done() }
 }
 
 /// One line in a list.

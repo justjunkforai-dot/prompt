@@ -54,6 +54,8 @@ final class Library: ObservableObject {
     /// Songs on their way into a playlist.
     @Published var filing: Songs?
     struct Songs: Identifiable { let id = UUID(); let tunes: [Tune] }
+    /// The song whose details are shown.
+    @Published var details: Tune?
     @Published var jobs: [Job] = []
     @Published var result: URL?
     @Published var failure: String?
