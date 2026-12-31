@@ -16,10 +16,15 @@ import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
+import com.transformer.anyformat.ui.DeskModel
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.Owner
 import com.transformer.anyformat.ui.Tool
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.URL
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -203,4 +208,36 @@ class FileToolsScreensTest : FilesWalk() {
     @Test @Config(fontScale = 1.5f) fun sortingInLargeLetters() = sorting("pages-big")
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun sortingLyingDown() = sorting("pages-land")
     @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun sortingOnATablet() = sorting("pages-tablet")
+
+    // MARK: Send to a computer
+
+    private fun visit(path: String, method: String = "GET", body: String? = null, cookie: String = "") = (URL(text("desk-address") + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection).run {
+        requestMethod = method
+        setRequestProperty("Cookie", cookie)
+        if (body != null) { doOutput = true; outputStream.use { it.write(body.encodeToByteArray()) } }
+        responseCode to (getHeaderField("Set-Cookie") ?: "").substringBefore(';')
+    }
+    @Test fun sending() {
+        DeskModel.stub = { null }
+        fill(); show(); tap("More"); shoot("desk-menu"); tap("Send to a computer"); find("Connect this phone to the same Wi-Fi as your computer."); settle(); shoot("desk-offline")
+        // The Wi-Fi comes.
+        DeskModel.stub = { InetAddress.getByName("127.0.0.1") }
+        find("desk-address"); settle(); shoot("desk")
+        val code = text("desk-code").replace(" ", "")
+        assertEquals(6, code.length)
+        val wrong = if (code == "111111") "222222" else "111111"
+        assertEquals(403, visit("/code", "POST", wrong).first); find("That wasn't right. 9 more tries are left."); shoot("desk-wrong")
+        val (status, pass) = visit("/code", "POST", code)
+        assertEquals(200, status); find("A computer is connected")
+        assertEquals(201, visit("/file/From%20the%20computer.txt", "PUT", "hello", pass).first); find("1 file has arrived"); settle(); shoot("desk-joined")
+        assertEquals("hello", File(home, "From the computer.txt").readText())
+        // Closed is closed.
+        val address = text("desk-address")
+        tap("Done"); settle(); reach("From the computer.txt"); assertNull(Library.tool)
+        wait("nobody answers") { runCatching { URL(address).openConnection(Proxy.NO_PROXY).getInputStream() }.isFailure }
+    }
+    private fun sending(name: String) { DeskModel.stub = { InetAddress.getByName("127.0.0.1") }; show(); settle(); rule.runOnUiThread { Library.tool = Tool.Sending }; find("desk-address"); settle(60); shoot(name); tap("Done"); settle() }
+    @Test @Config(fontScale = 1.5f) fun sendingInLargeLetters() = sending("desk-big")
+    @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun sendingLyingDown() = sending("desk-land")
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun sendingOnATablet() = sending("desk-tablet")
 }

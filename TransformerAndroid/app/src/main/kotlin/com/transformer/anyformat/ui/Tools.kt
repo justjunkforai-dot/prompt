@@ -26,6 +26,7 @@ import java.io.File
 sealed interface Tool {
     val file: File? get() = null
     data class Cutting(override val file: File) : Tool
+    data object Sending : Tool
     data class Editing(override val file: File) : Tool
     /** Its work outlives a visit to another app's files. */
     class Sorting(override val file: File) : Tool { val model = PagesModel(file) }
@@ -48,6 +49,7 @@ sealed interface Tool {
                 key(shown) {
                     when (shown) {
                         is Tool.Cutting -> CutScreen(shown.file, leave)
+                        Tool.Sending -> SendScreen(leave)
                         is Tool.Editing -> EditScreen(shown.file, leave)
                         is Tool.Sorting -> {
                             DisposableEffect(Unit) { onDispose { if (Library.tool !== shown) shown.model.close() } }

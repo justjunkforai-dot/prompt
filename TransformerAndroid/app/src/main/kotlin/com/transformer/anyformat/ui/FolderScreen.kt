@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -216,6 +217,7 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
                 GlassMore { close ->
                     MenuItem("Select", Icons.Rounded.CheckCircleOutline, enabled = shown.isNotEmpty()) { close(); isPicking = true }
                     MenuItem("New folder", Icons.Rounded.CreateNewFolder) { close(); Library.newFolder()?.let { renaming = it } }
+                    if (!isPrivate) MenuItem("Send to a computer", Icons.Rounded.Devices) { close(); Library.tool = Tool.Sending }
                     MenuLine()
                     for ((title, icon, grid) in looks) MenuItem(title, icon, chosen = isGrid == grid) { close(); Prefs.set("files-grid", grid) }
                     MenuLine()

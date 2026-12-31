@@ -213,6 +213,8 @@ object Library {
             }, opens = thenOpen && uris.size == 1)
         }
     }
+    /** Somebody else has put it there already. */
+    fun arrived(file: File) { tell(listOf(file)); version++ }
     /** What a file from another app is called. */
     fun nameOf(uri: Uri): String {
         if (uri.scheme == "content") runCatching {
