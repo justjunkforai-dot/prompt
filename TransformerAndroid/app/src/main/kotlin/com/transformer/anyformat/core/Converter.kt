@@ -11,6 +11,14 @@ data class TargetGroup(val title: String, val formats: List<String>)
 @Suppress("EnumEntryName") enum class Quality(val title: String) { small("Small"), balanced("Balanced"), best("Best") }
 data class ConvertOptions(val quality: Quality = Quality.balanced, /** Opens the file. */ val password: String? = null, /** Locks what's made. */ val newPassword: String? = null)
 
+/** Files can be broken in more ways than anyone thinks of. Whatever a reader trips over becomes a sentence people understand. */
+inline fun <T> reading(file: File, body: () -> T): T {
+    val damaged = "“${file.name}” couldn't be read. It may be damaged."
+    try { return body() } catch (e: CancellationException) { throw e } catch (e: java.io.FileNotFoundException) { throw e }
+    catch (e: java.io.IOException) { throw if ("ENOSPC" in e.toString() || "No space" in e.toString()) OutOfSpace() else if (e is java.util.zip.ZipException || e is java.io.EOFException || e.message == null) AppError(damaged) else e }
+    catch (_: RuntimeException) { throw AppError(damaged) } catch (_: StackOverflowError) { throw AppError(damaged) }
+}
+
 /** What can become what, and how. */
 object Converter {
     private val tables = listOf("xlsx", "csv", "tsv", "ods", "sql")
@@ -59,7 +67,9 @@ object Converter {
     // MARK: Converting
 
     /** Writes the result into [folder] and returns the new files. Not for the main thread. */
-    suspend fun convert(file: File, kind: FileKind, format: String, group: String, options: ConvertOptions, folder: File, progress: (Double) -> Unit): List<File> {
+    suspend fun convert(file: File, kind: FileKind, format: String, group: String, options: ConvertOptions, folder: File, progress: (Double) -> Unit): List<File> = reading(file) { made(file, kind, format, group, options, folder, progress) }
+
+    private suspend fun made(file: File, kind: FileKind, format: String, group: String, options: ConvertOptions, folder: File, progress: (Double) -> Unit): List<File> {
         val name = Paths.stem(file.name)
         val output = File(folder, "$name.${fileExtension(format)}")
         when (group) {
@@ -262,9 +272,9 @@ object Converter {
     private fun full(lines: List<String>): Double = lines.map { it.trim().length }.filter { it > 0 }.sorted().let { if (it.isEmpty()) 0.0 else it[((it.size - 1) * 0.9).toInt()] * 0.75 }
 
     /** [pictures]: pages without words come as pictures, for formats that can show them. */
-    suspend fun richDoc(file: File, kind: FileKind, options: ConvertOptions = ConvertOptions(), progress: (Double) -> Unit = {}, pictures: Boolean = true): RichDoc {
+    suspend fun richDoc(file: File, kind: FileKind, options: ConvertOptions = ConvertOptions(), progress: (Double) -> Unit = {}, pictures: Boolean = true): RichDoc = reading(file) {
         val name = Paths.stem(file.name)
-        if (kind == FileKind.PDF) return Pdf.open(file, options.password).use { pdf ->
+        if (kind == FileKind.PDF) return@reading Pdf.open(file, options.password).use { pdf ->
             val doc = RichDoc(name)
             val all = List(pdf.pageCount) { n -> currentCoroutineContext().ensureActive(); progress((n + 1.0) / pdf.pageCount * 0.8); pdf.lines(n) }
             // The size most letters have. What's much bigger is a heading.
@@ -290,21 +300,22 @@ object Converter {
             if (doc.isEmpty) throw AppError("No text was found in this PDF.")
             doc
         }
-        if (kind == FileKind.IMAGE) return RichDoc(name).apply { for (bitmap in Images.load(file)) blocks += pictureBlock(file, bitmap) }
-        if (kind == FileKind.TABLE) sheets(file, kind)?.let { return tableDoc(it, name) }
-        RichDoc.read(file, kind)?.let { return it }
+        if (kind == FileKind.IMAGE) return@reading RichDoc(name).apply { for (bitmap in Images.load(file)) blocks += pictureBlock(file, bitmap) }
+        if (kind == FileKind.TABLE) sheets(file, kind)?.let { return@reading tableDoc(it, name) }
+        RichDoc.read(file, kind)?.let { return@reading it }
         val text = readableText(file)
         if (text.isEmpty()) throw AppError("There is no readable text in this file.")
-        return RichDoc(name, listOf(RichDoc.Block.Code(text)))
+        RichDoc(name, listOf(RichDoc.Block.Code(text)))
     }
 
     private fun tableDoc(sheets: List<Sheet>, name: String) = RichDoc(name, sheets.flatMap { sheet ->
         (if (sheets.size > 1) listOf(RichDoc.Block.Heading(2, RichDoc.plain(sheet.name))) else emptyList()) + RichDoc.Block.Table(sheet.rows.filter { it.isNotEmpty() })
     })
 
-    suspend fun sheets(file: File, kind: FileKind): List<Sheet>? =
+    suspend fun sheets(file: File, kind: FileKind): List<Sheet>? = reading(file) {
         if (kind == FileKind.DATA) Structured.table(Structured.read(file), Paths.stem(file.name))?.let(::listOf)
         else Tables.read(file) ?: if (kind == FileKind.TABLE) throw AppError("No table could be read from this file.") else null
+    }
 
     suspend fun documentPDF(file: File, kind: FileKind, options: ConvertOptions, target: File) {
         val ext = file.extension.lowercase()

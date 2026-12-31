@@ -36,18 +36,16 @@ object Models {
     private const val GRAY = 0xFFBFBFC6.toInt()
     private val failure get() = AppError("This 3D model couldn't be read.")
 
-    fun read(file: File): Model {
-        val model = try {
-            when (file.extension.lowercase()) {
-                "obj" -> obj(file)
-                "stl" -> stl(file)
-                "ply" -> ply(file)
-                "usd", "usda", "usdc", "usdz" -> Usd.read(file)
-                else -> throw failure
-            }
-        } catch (_: IndexOutOfBoundsException) { throw failure } catch (_: NumberFormatException) { throw failure } catch (_: java.nio.BufferUnderflowException) { throw failure } catch (_: IllegalArgumentException) { throw failure }
+    fun read(file: File): Model = reading(file) {
+        val model = when (file.extension.lowercase()) {
+            "obj" -> obj(file)
+            "stl" -> stl(file)
+            "ply" -> ply(file)
+            "usd", "usda", "usdc", "usdz" -> Usd.read(file)
+            else -> throw failure
+        }
         if (model.count == 0 || model.corners.any { it < 0 || it >= model.points.size / 3 }) throw failure
-        return model
+        model
     }
 
     /** Lists that grow without a box around every number. */

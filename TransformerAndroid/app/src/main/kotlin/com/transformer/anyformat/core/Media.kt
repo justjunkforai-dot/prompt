@@ -82,11 +82,11 @@ object Media {
         val factor = when (quality) { Quality.small -> 0.04; Quality.balanced -> 0.1; Quality.best -> 0.2 }
         val bitrate = (width.toDouble() * height * 30 * factor).coerceIn(300_000.0, 60_000_000.0).toInt().toString()
         val q = when (quality) { Quality.small -> "9"; Quality.balanced -> "5"; Quality.best -> "2" }
+        val crf = when (quality) { Quality.small -> "28"; Quality.balanced -> "22"; Quality.best -> "18" }
         val mp3 = listOf("-c:a", "libmp3lame", "-ar", "44100", "-ac", "2", "-b:a", "192k")
         when (ext) {
             "mp4", "mov", "m4v", "mkv" -> {
                 val tail = listOf("-c:a", "aac", "-b:a", "192k", "-ac", "2") + if (ext == "mkv") emptyList() else listOf("-movflags", "+faststart")
-                val crf = when (quality) { Quality.small -> "28"; Quality.balanced -> "22"; Quality.best -> "18" }
                 if (!worked { run(inputs + listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", crf) + tail) }) run(inputs + listOf("-c:v", "mpeg4", "-q:v", q) + tail)
             }
             "webm" -> run(inputs + listOf("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", if (quality == Quality.best) "4" else "8", "-threads", "4", "-b:v", bitrate, "-c:a", "libopus", "-b:a", "128k", "-ac", "2"))
@@ -95,7 +95,7 @@ object Media {
             "flv", "swf" -> run(inputs + listOf("-c:v", "flv", "-q:v", q) + mp3)
             "mpg", "ts", "vob", "m2ts" -> run(inputs + listOf("-c:v", "mpeg2video", "-r", "30", "-q:v", q, "-c:a", "mp2", "-ar", "48000", "-ac", "2", "-b:a", "192k"))
             "mxf" -> run(inputs + listOf("-c:v", "mpeg2video", "-r", "25", "-q:v", q, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"))
-            "f4v" -> run(inputs + listOf("-c:v", "mpeg4", "-q:v", q, "-c:a", "aac", "-f", "mp4"))
+            "f4v" -> run(inputs + listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-c:a", "aac", "-f", "mp4"))
             "nut" -> run(inputs + listOf("-c:v", "mpeg4", "-q:v", q) + mp3)
             "rm" -> run(inputs + listOf("-c:v", "rv20", "-q:v", "7", "-c:a", "ac3", "-ar", "44100", "-ac", "2", "-b:a", "128k"))
             // DV refuses a file whose sound ends a moment before its picture, so there's a little silence behind it.

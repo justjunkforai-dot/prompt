@@ -107,7 +107,11 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
         fun page(file: File): RichDoc = html(file.readBytes(), beside(file.parentFile))
         fun html(data: ByteArray, image: (String) -> ByteArray? = { if (it.startsWith("data:")) embedded(it) else null }): RichDoc = XNode.parse(data, html = true)?.let { html(it, image) } ?: RichDoc()
         fun html(root: XNode, image: (String) -> ByteArray?): RichDoc {
-            val reader = HtmlReader(image)
+            // Books say "bold" in a style sheet more often than with a tag. Rules for a class are understood, nothing more.
+            val looks = HashMap<String, String>()
+            for (sheet in root.findAll("style").map { it.text } + root.findAll("link").filter { it["rel"]?.lowercase() == "stylesheet" }.mapNotNull { l -> l["href"]?.let(image)?.let(::decodeText) })
+                for (rule in Regex("([^{}]+)\\{([^{}]*)\\}").findAll(sheet)) for (name in rule.groupValues[1].split(',')) Regex("^[a-zA-Z0-9]*\\.([\\w-]+)$").find(name.trim())?.let { looks.merge(it.groupValues[1], rule.groupValues[2]) { a, b -> "$a;$b" } }
+            val reader = HtmlReader(image, looks)
             reader.walk(root, Run(""), null, -1)
             reader.flush()
             return RichDoc(root.find("title")?.text?.trim().orEmpty(), reader.blocks)
@@ -116,7 +120,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
         private val space = Regex("[ \t\r\n]+")
         private val blockTags = setOf("p", "div", "section", "article", "header", "footer", "main", "nav", "aside", "tr", "dt", "dd", "figure", "figcaption", "address", "body", "td", "th", "center")
 
-        private class HtmlReader(val image: (String) -> ByteArray?) {
+        private class HtmlReader(val image: (String) -> ByteArray?, val looks: Map<String, String>) {
             val blocks = ArrayList<Block>()
             private var runs = ArrayList<Run>()
             private var wrap: (List<Run>) -> Block = Block::Paragraph
@@ -175,11 +179,13 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                     "code", "kbd", "samp", "tt" -> s = s.copy(code = true)
                     "a" -> node["href"]?.let { if (':' in it) s = s.copy(link = it) }
                 }
-                node["style"]?.let { style ->
-                    val css = style.lowercase().replace(" ", "")
+                val rules = node["class"]?.split(' ')?.mapNotNull(looks::get).orEmpty() + listOfNotNull(node["style"])
+                if (rules.isNotEmpty()) {
+                    val css = space.replace(rules.joinToString(";").lowercase(), "")
                     if ("display:none" in css) return
                     if ("font-weight:bold" in css || "font-weight:700" in css) s = s.copy(bold = true)
                     if ("font-style:italic" in css) s = s.copy(italic = true)
+                    if ("line-through" in css) s = s.copy(strike = true)
                 }
                 if (node.name in blockTags) block(node, s, list, level, wrap) else for (child in node.children) walk(child, s, list, level)
             }
@@ -319,6 +325,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                     looks[name] = Run("", look?.get("font-weight") == "bold", look?.get("font-style") == "italic", look?.get("text-underline-style").let { it != null && it != "none" }, look?.get("text-line-through-style").let { it != null && it != "none" })
                     style["default-outline-level"]?.toIntOrNull()?.let { outlines[name] = it }
                     if (name == "Title") outlines[name] = 1
+                    if (name.startsWith("Heading_20_")) name.drop(11).toIntOrNull()?.let { outlines.putIfAbsent(name, it) }
                     style["parent-style-name"]?.let { parents[name] = it }
                 }
                 // "P3" is a "Heading 1" with a small change.

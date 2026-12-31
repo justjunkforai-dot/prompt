@@ -121,4 +121,17 @@ class TablesTest : EngineTest() {
         val made = convert(file, "xlsx", "Tables")[0]
         assertEquals(100_000, Tables.read(made)!![0].rows.size)
     }
+
+    /** Apple's own format, which nobody describes. The file comes from the Python program numbers-parser. */
+    @Test fun numbersFiles() = test {
+        val file = file("sample.numbers", javaClass.getResourceAsStream("/sample.numbers")!!.readBytes())
+        assertEquals(FileKind.TABLE, FileKind.detect(file))
+        val sheets = Tables.read(file)!!
+        assertEquals(2, sheets.size)
+        assertEquals(listOf(listOf("Name", "Amount", "Note"), listOf("Tea", "12", "hot, black"), listOf("Coffee", "30.5", "say \"hi\"")), sheets[0].rows.take(3).map { it.take(3) })
+        assertEquals("Zoë 日本", sheets[0].rows[4][0])
+        assertEquals("-3", sheets[0].rows[4][1])
+        assertEquals("other", sheets[1].rows[0][0])
+        println("CHECKED numbers: ${sheets.map { it.name to it.rows.take(4) }}")
+    }
 }

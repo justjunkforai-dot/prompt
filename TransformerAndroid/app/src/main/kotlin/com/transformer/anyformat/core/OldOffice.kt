@@ -460,7 +460,11 @@ internal object OldPowerPoint {
 
     private fun shape(text: Text, box: SlideShow.Box?): SlideShow.Shape {
         val isTitle = text.kind == 0 || text.kind == 6
-        val lines = text.text.trimEnd('\r').split('\r').map { line -> SlideShow.Line(RichDoc.plain(line.replace('\u000B', '\n').filter { it >= ' ' || it == '\t' || it == '\n' }), 0, text.kind in setOf(1, 7, 8)) }
-        return SlideShow.Shape(box, isTitle = isTitle, lines = lines)
+        val lines = text.text.trimEnd('\r').split('\r').map { line ->
+            val runs = RichDoc.plain(line.replace('\u000B', '\n').filter { it >= ' ' || it == '\t' || it == '\n' })
+            // The sizes PowerPoint starts with. What was changed by hand isn't read.
+            SlideShow.Line(runs, 0, text.kind in setOf(1, 7, 8), runs.map { SlideShow.Look(if (isTitle) 44.0 else if (text.kind in setOf(1, 5, 7, 8)) 32.0 else 18.0) }, if (isTitle || text.kind == 5) 0 else -1)
+        }
+        return SlideShow.Shape(box, isTitle = isTitle, lines = lines, anchor = if (isTitle) 0 else -1)
     }
 }

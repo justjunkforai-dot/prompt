@@ -101,7 +101,11 @@ internal object IWork {
             val out = ArrayList<Sheet>()
             for (sheet in sheets) {
                 val tables = sheet.all(2).filter { objects.kind(it) == 6000 }.mapNotNull { objects.at(it)?.get(2)?.let(objects::at) }
-                for (table in tables) out += Sheet(if (tables.size == 1) sheet.text(1) ?: "Sheet" else "${sheet.text(1)} - ${table.text(8)}", rows(objects, table))
+                for (table in tables) out += Sheet(if (tables.size == 1) sheet.text(1) ?: "Sheet" else "${sheet.text(1)} - ${table.text(8)}", rows(objects, table).let { rows ->
+                    // New tables are mostly empty.
+                    val width = rows.maxOfOrNull { row -> row.indexOfLast { it.isNotEmpty() } + 1 } ?: 0
+                    rows.map { it.take(width) }.dropLastWhile { row -> row.all { it.isEmpty() } }
+                })
             }
             out.ifEmpty { throw AppError("No table was found in this file.") }
         }
