@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Paint
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Beside
@@ -29,6 +31,7 @@ import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Tune
+import com.transformer.anyformat.ui.CardState
 import com.transformer.anyformat.ui.Covers
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MusicFront
@@ -63,6 +66,9 @@ class MusicToolsTest : ScreenTest() {
     private fun more() { rule.onNode(hasContentDescription("More") and !hasTestTag("now-more")).performClick(); settle(20) }
     private fun tap(text: String) { rule.onNodeWithText(text).performClick(); settle(20) }
     private fun tapTag(tag: String) { rule.onNodeWithTag(tag).performClick(); settle(20) }
+
+    /** The player's own values can only be set by the player. */
+    @Suppress("UNCHECKED_CAST") private fun player(name: String, value: Any?) { (Player::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.get(null) as MutableState<Any?>).value = value }
 
     // MARK: Undo
 
@@ -188,6 +194,26 @@ class MusicToolsTest : ScreenTest() {
         picture("music/deleted-playlist")
         tapTag("undo")
         assertEquals(listOf("One", "Two", "Three"), MusicStore.all.playlists.map { it.name })
+    }
+
+    // MARK: The queue
+
+    /** The whole queue becomes a playlist, each song once, without radio stations. */
+    @Test fun savingTheQueue() {
+        val songs = MusicSamples.songs(7)
+        val station = Tune("station", "radio", "r1", "Radio One", url = "https://example.com/stream")
+        show()
+        val queue = (songs + songs[0] + station).map { Player.Entry(tune = it) }
+        rule.runOnUiThread { player("queue", queue); player("index", 2); CardState.side = CardState.Side.queue; Player.isOpen = true }; settle()
+        tapTag("queue-save"); picture("music/queue-save")
+        tap("Save as a new playlist…"); picture("music/queue-name")
+        rule.onNodeWithText("Queue of ", substring = true).assertExists()
+        rule.onNodeWithTag("name-field").performTextReplacement("My evening"); settle(5)
+        rule.onAllNodesWithText("Save").onLast().performClick(); settle(10)
+        assertEquals("My evening" to songs, MusicStore.all.playlists.single().let { it.name to it.tunes })
+        assertEquals("Saved as “My evening”", Player.notice)
+        tapTag("queue-save"); tap("Add to a playlist…")
+        assertEquals(songs, Library.filing)
     }
 
     // MARK: Picking songs

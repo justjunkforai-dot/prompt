@@ -1,5 +1,6 @@
 package com.transformer.anyformat.ui
 
+import android.text.format.DateFormat
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
@@ -71,6 +73,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -84,7 +87,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.Flow
+import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -114,7 +121,7 @@ import kotlinx.coroutines.launch
         item("coming", "head") {
             Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).moves(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Coming up", Modifier.weight(1f).semantics { heading() }, style = Type.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconTap(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save the queue as a playlist") { Library.filing = Player.queue.map { it.tune } }
+                SaveQueue()
                 if (coming.isNotEmpty()) Text("Clear", Modifier.tap(label = "Clear") { Feel.tap(); Player.clearComingUp() }.padding(horizontal = 8.dp, vertical = 13.dp), Color.White.copy(0.72f), style = Type.subheadline.copy(fontWeight = FontWeight.Medium))
             }
         }
@@ -122,6 +129,25 @@ import kotlinx.coroutines.launch
         rows(rows.take(own), order)
         if (Player.autoplays) item("mood", "mood") { Mood(Modifier.moves(), rows.size > own) }
         rows(rows.drop(own), order)
+    }
+}
+
+@Composable private fun SaveQueue() {
+    var menu by remember { mutableStateOf(false) }
+    var isNaming by remember { mutableStateOf(false) }
+    val songs = remember(Player.queue) { Player.queue.map { it.tune }.filter { !it.isLive }.distinctBy { it.id } }
+    Box {
+        Row(Modifier.tap(songs.isNotEmpty()) { Feel.tap(); menu = true }.testTag("queue-save").clearAndSetSemantics { contentDescription = "Save the queue as a playlist" }.heightIn(min = 44.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(20.dp), Color.White.copy(0.72f))
+            Text("Save", color = Color.White.copy(0.72f), style = Type.subheadline.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+        }
+        GlassMenu(menu, { menu = false }) {
+            MenuItem("Save as a new playlist…", Icons.Rounded.Add) { menu = false; isNaming = true }
+            MenuItem("Add to a playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { menu = false; Library.filing = songs }
+        }
+    }
+    if (isNaming) NameQuestion("Save the queue", "Save", remember { "Queue of " + LocalDate.now().format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), "dMMMM"))) }, { isNaming = false }, summary(songs)) {
+        Feel.success(); Player.say("Saved as “${MusicStore.makePlaylist(it, songs).name}”")
     }
 }
 private fun LazyListScope.rows(rows: List<Player.Entry>, order: QueueOrder) = items(rows, { it.id }, { "row" }) { Movable(it, order) }
