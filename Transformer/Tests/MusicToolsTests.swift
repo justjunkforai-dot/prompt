@@ -21,6 +21,12 @@ final class MusicToolsTests: XCTestCase {
         }
     }
 
+    override func setUp() async throws {
+        Player.shared.close()
+        UserDefaults.standard.set(false, forKey: "autoplay")
+        UserDefaults.standard.set(0, forKey: "crossfade")
+    }
+
     // MARK: Song details
 
     func testSoundInNumbers() async throws {
@@ -77,5 +83,69 @@ final class MusicToolsTests: XCTestCase {
         let picture = try XCTUnwrap(Pictures.draw(ReplayPicture(title: "All time", replay: replay, cover: cover, tints: tints)))
         XCTAssertEqual(picture.cgImage?.width, 1080)
         XCTAssertEqual(picture.cgImage?.height, 1920)
+    }
+
+    // MARK: Repeating a part
+
+    /// Counts how often the song goes back, and says how far it got.
+    private func rounds(_ count: Int) async throws -> Double {
+        let player = Player.shared
+        var last = player.now, most = 0.0, found = 0
+        let end = Date().addingTimeInterval(30)
+        while found < count {
+            if Date() > end { XCTFail("only \(found) rounds, at \(player.now)"); break }
+            try await Task.sleep(nanoseconds: 40_000_000)
+            let now = player.now
+            if now < last - 0.8 { found += 1 }
+            most = max(most, now)
+            last = now
+        }
+        return most
+    }
+
+    func testPartsOfASong() {
+        XCTAssertEqual(Player.part(3, 7, of: 10), 3...7)
+        XCTAssertEqual(Player.part(7, 3, of: 10), 3...7, "in whatever order they were chosen")
+        XCTAssertEqual(Player.part(8, 12, of: 10), 8...10)
+        XCTAssertEqual(Player.part(8, 12, of: 0), 8...12, "nobody knows the length yet")
+        XCTAssertNil(Player.part(5, 5.5, of: 10))
+        XCTAssertNil(Player.part(9.5, 12, of: 10))
+    }
+
+    func testRepeatingAPart() async throws {
+        let player = Player.shared
+        defer { player.close() }
+        player.play([Tune.file(try tone("part.wav", seconds: 12)), Tune.file(try tone("after.wav", seconds: 8))])
+        try await wait("it should play") { player.clock.time > 0.4 }
+        player.seek(to: 2)
+        player.startLoop()
+        XCTAssertEqual(player.loopStart ?? 0, 2, accuracy: 0.3)
+        player.endLoop()
+        XCTAssertNil(player.loop, "nothing is too short for a part")
+        XCTAssertNotNil(player.loopStart, "it still waits for the end")
+        player.seek(to: 4)
+        player.endLoop()
+        XCTAssertNil(player.loopStart)
+        XCTAssertEqual(player.loop?.upperBound ?? 0, 4, accuracy: 0.3)
+        let most = try await rounds(3)
+        XCTAssertLessThan(most, 4.7, "it should turn back on time")
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.index, 0)
+        player.next()
+        XCTAssertNil(player.loop, "another song has no part yet")
+        XCTAssertEqual(player.index, 1)
+    }
+
+    func testRepeatingUpToTheEnd() async throws {
+        let player = Player.shared
+        defer { player.close() }
+        player.play([Tune.file(try tone("end.wav", seconds: 4)), Tune.file(try tone("after end.wav", seconds: 8))])
+        try await wait("it should play") { player.clock.time > 0.4 }
+        player.repeatPart(2...4)
+        _ = try await rounds(2)
+        XCTAssertEqual(player.index, 0, "it doesn't go on to the next song")
+        player.forgetLoop()
+        try await wait("without the part it goes on") { player.index == 1 && player.clock.time > 0.3 }
+        XCTAssertTrue(player.isPlaying)
     }
 }

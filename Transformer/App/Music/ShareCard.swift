@@ -109,7 +109,7 @@ struct CardButtons: View {
 
     private func share() {
         guard let image else { return }
-        let name = name.replacingOccurrences(of: "/", with: "-")
+        let name = String(name.replacingOccurrences(of: "/", with: "-").prefix(80))
         Task {
             // As a file it keeps its name and every pixel.
             let file = await Task.detached(priority: .userInitiated) { () -> URL? in
