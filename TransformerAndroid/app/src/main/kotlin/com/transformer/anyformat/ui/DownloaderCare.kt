@@ -57,7 +57,7 @@ object DownloaderCare {
 
 /** Goes on every screen with a menu for the downloader, but only on the front one. */
 @Composable fun DownloaderAlerts() {
-    DownloaderCare.work?.let { Dialog({}) {
+    DownloaderCare.work?.let { Dialog(onDismissRequest = {}) {
         Row(Modifier.glass(24.dp, smoked = true).padding(26.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(24.dp), Color.White, 2.5.dp); Text(it, style = Type.body) }
     } }
     DownloaderCare.message?.let { Alert("Downloader", it, { DownloaderCare.message = null }) }

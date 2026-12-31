@@ -122,6 +122,16 @@ build_libarchive() {
     -DCMAKE_FIND_ROOT_PATH="$PREFIX" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DZLIB_INCLUDE_DIR="$PREFIX/include" -DZLIB_LIBRARY="$PREFIX/lib/libz.a" -DBZIP2_INCLUDE_DIR="$PREFIX/include" -DBZIP2_LIBRARIES="$PREFIX/lib/libbz2.a"
     -DICONV_INCLUDE_DIR="$PREFIX/include" -DLIBICONV_PATH="$PREFIX/lib/libiconv.a" -DENABLE_CNG=OFF)
   for option in TEST TAR CPIO CAT UNZIP OPENSSL MBEDTLS NETTLE LIBB2 LZ4 LZO LIBXML2 EXPAT ACL XATTR WERROR; do system+=("-DENABLE_$option=OFF"); done
+  # Names are UTF-8 in here whatever Windows is set to. What an old archive means by its bytes is guessed later, as on every other system.
+  [ "$PLATFORM" != windows ] || python3 - "$SRC/libarchive/libarchive/archive_string.c" <<'PYTHON'
+import re, sys
+text = open(sys.argv[1]).read()
+for name in "get_current_codepage", "get_current_oemcp":
+    text, count = re.subn(r"(\nstatic unsigned\n" + name + r"\(void\)\n\{\n)", r"\1#if 1\n\treturn (CP_UTF8);\n#endif\n", text)
+    assert count == 2, name
+open(sys.argv[1], "w").write(text)
+PYTHON
+  [ $? -eq 0 ] || exit 1
   mkdir -p "$SRC/libarchive/out"; cd "$SRC/libarchive/out"
   # CMake picks the compiler and target itself
   unset CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
@@ -134,11 +144,41 @@ build_libarchive() {
   run make install
 }
 
+# On Windows a program asks the system for its command line, and changes how the whole process finds files and libraries.
+# In here it gets its words from whoever calls, as UTF-8, and leaves the rest alone. What it prints is UTF-8 as well.
+patch_sevenzip_windows() {
+  python3 - "$1" <<'PYTHON' || exit 1
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+def patch(name, *edits):
+    path = root / name
+    text = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    for count, old, new in edits:
+        assert text.count(old) == count, (name, text.count(old), old)
+        text = text.replace(old, new)
+    path.write_text(text)
+words = "  #ifndef _WIN32\n  int numArgs, char *args[]\n  #endif\n"
+patch("7zip/UI/Console/Main.cpp",
+    (2, words, "  int numArgs, char *args[]\n"),
+    (1, "  SetFileApisToOEM();\n", ""),
+    (1, "  NCommandLineParser::SplitCommandLine(GetCommandLineW(), commandStrings);\n",
+        "  for (int i = 0; i < numArgs; i++) { UString s; ConvertUTF8ToUnicode(AString(args[i]), s); commandStrings.Add(s); }\n"))
+patch("7zip/UI/Console/MainAr.cpp",
+    (2, words, "  int numArgs, char *args[]\n"),
+    (1, "    #ifndef _WIN32\n    numArgs, args\n    #endif\n", "    numArgs, args\n"),
+    (1, "    My_SetDefaultDllDirectories();\n", ""),
+    (1, 'extern "C" void af_7z_cancel(void);\n', 'extern "C" void af_7z_cancel(void);\nextern "C" FILE *tf_fopen(const char *path, const char *mode);  // TransformerWindows/native/compat.c\n'),
+    (1, 'fopen(log_path, "w")', 'tf_fopen(log_path, "wb")'),
+    (1, "  g_StdErr.AttachStdStream(log);\n", "  g_StdErr.AttachStdStream(log);\n  g_StdOut.CodePage = g_StdErr.CodePage = CP_UTF8;\n"))
+PYTHON
+}
+
 build_sevenzip() {
   fetch sevenzip https://github.com/ip7z/7zip/archive/refs/tags/24.09.tar.gz e4757b307925227724a2044651193664ba3d04e9ac13b8e631f1667896014bbf
   python3 "$ROOT/scripts/patch-7zip.py" "$SRC/sevenzip"
   # Android has the name of this clock from version 9, but the clock itself only from 10.
   case $PLATFORM in android-*) sed -i 's/^#if defined(TIME_UTC)$/#if 0/' "$SRC/sevenzip/CPP/Windows/TimeUtils.cpp" ;; esac
+  [ "$PLATFORM" != windows ] || patch_sevenzip_windows "$SRC/sevenzip/CPP"
   cd "$SRC/sevenzip/CPP/7zip/Bundles/Alone2"
   mkdir -p "$SRC/sevenzip/objects"
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
@@ -248,6 +288,8 @@ build_quickjs() {
 build_ffmpeg() {
   fetch ffmpeg https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.1.tar.gz f117507dc501f2a6c11f9241d8d0c3213846cfad91764361af37befd6b6c523d
   python3 "$ROOT/scripts/patch-fftools.py" "$SRC/ffmpeg"
+  # The words come from whoever calls, not from the command line of the app.
+  [ "$PLATFORM" != windows ] || sed -i 's/^#if HAVE_COMMANDLINETOARGVW && defined(_WIN32)$/#if 0/; s/^#if HAVE_SETDLLDIRECTORY && defined(_WIN32)$/#if 0/' "$SRC/ffmpeg/fftools/cmdutils.c"
   case $PLATFORM in iphone*) ;; *) FF+=(--enable-gpl --disable-postproc --enable-libx264 --enable-libdav1d) ;; esac
   cd "$SRC/ffmpeg"
   ./configure --prefix="$PREFIX" --cc="$CC" --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" "${FF[@]}" \
@@ -279,7 +321,7 @@ case $PLATFORM in iphone*) ;; *)
 esac
 package xz-5.6.4 build_xz
 package zstd-1.5.7 build_zstd
-package libarchive-3.8.1 build_libarchive
+if [ "$PLATFORM" = windows ]; then package libarchive-3.8.1-2 build_libarchive; else package libarchive-3.8.1 build_libarchive; fi
 package sevenzip-24.09-2 build_sevenzip
 package lame-3.100 build_lame
 package opus-1.5.2 build_opus

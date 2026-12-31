@@ -125,6 +125,12 @@ class LyricsTest : PlayerFilms() {
         go(3600); look()
         for (n in 0 until 4) { go(260); look() }
         film("lyrics-quiet")
+        // Below the last line there's nothing, but a tap there brings the buttons back too.
+        go(5200)
+        rule.onNodeWithTag("now-wake").assertExists()
+        rule.onNodeWithTag("lyrics").performTouchInput { click(Offset(width * 0.5f, height * 0.7f)) }
+        go(100)
+        rule.onNodeWithTag("now-wake").assertDoesNotExist()
     }
 
     @Test fun plain() { starts(10.0, timed = false); look(); Words.stub = { Lyrics(emptyList(), false) }; Words.forget(); rule.runOnUiThread { player("index", 1) }; settles(); look(); film("lyrics-plain", 2, 420) }

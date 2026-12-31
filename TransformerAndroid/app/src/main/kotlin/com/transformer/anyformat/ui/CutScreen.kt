@@ -3,7 +3,6 @@ package com.transformer.anyformat.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,7 +75,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.AppError
 import com.transformer.anyformat.core.Cut
@@ -167,9 +165,9 @@ import kotlinx.coroutines.withContext
         val reel = reel ?: return
         if (time < cut.start || time > cut.end - 0.1) seek(cut.start)
         isPlaying = true
-        reel.player.play()
+        reel.play()
     }
-    private fun stop() { reel?.player?.pause(); isPlaying = false }
+    private fun stop() { reel?.pause(); isPlaying = false }
     fun seek(place: Double) { time = place.coerceIn(0.0, cut.length); reel?.seek((time * 1000).toLong()) }
 
     /** The picture follows the end that's being moved. */
@@ -219,7 +217,7 @@ import kotlinx.coroutines.withContext
     val reel = remember(source) { Reel(context, source, emptyList(), begins = false) }
     DisposableEffect(reel) { Player.pause(); model.reel = reel; onDispose { model.reel = null; reel.release() } }
     if (reel.hasFailed && source == model.file) LaunchedEffect(reel) { model.copy()?.let { source = it } }
-    LaunchedEffect(reel, model.isPlaying) { while (model.isPlaying) withFrameMillis { model.passed(reel.player.currentPosition / 1000.0) } }
+    LaunchedEffect(reel, model.isPlaying) { while (model.isPlaying) withFrameMillis { model.passed(reel.now) } }
     if (model.isVideo) Film(model, reel, Modifier.weight(1f))
     CutStrip(model, if (isFlat) 52.dp else if (model.isVideo) 58.dp else 120.dp)
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -234,7 +232,7 @@ import kotlinx.coroutines.withContext
 @Composable private fun Film(model: CutModel, reel: Reel, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
     val ratio = if (reel.size.width > 0 && reel.size.height > 0) reel.size.width.toFloat() / reel.size.height else model.shape
     Box(Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = maxWidth / maxHeight > ratio).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(0.06f)).tap(scale = 0.99f, onTap = model::toggle).semantics { contentDescription = if (model.isPlaying) "Pause" else "Play" }) {
-        AndroidView({ TextureView(it) }, Modifier.fillMaxSize(), onRelease = { reel.player.clearVideoTextureView(it) }) { reel.player.setVideoTextureView(it) }
+        ReelPicture(reel, Modifier.fillMaxSize())
         // Until it plays, or if it never does, the nearest small picture shows the place.
         val fade by animateFloatAsState(if (reel.hasPicture) 0f else 1f, Motion.fade(), label = "still")
         val near = model.frames.getOrNull((model.time / model.cut.length * model.frames.size).toInt().coerceIn(0, max(0, model.frames.size - 1)))

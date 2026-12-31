@@ -106,7 +106,7 @@ object Player {
 
     // MARK: What it's made of. Tests bring their own.
 
-    internal var makeDeck: () -> Deck = { ExoDeck() }
+    internal var makeDeck: () -> Deck = ::newDeck
     internal var stage: Stage = Focus
     /** In milliseconds. It goes on while the phone sleeps. */
     internal var moment: () -> Long = SystemClock::elapsedRealtime

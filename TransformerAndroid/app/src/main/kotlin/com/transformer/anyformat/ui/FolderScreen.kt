@@ -1,9 +1,6 @@
 package com.transformer.anyformat.ui
 
-import android.net.Uri
-import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -11,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.border
-import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,9 +83,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draganddrop.DragAndDropEvent
-import androidx.compose.ui.draganddrop.DragAndDropTarget
-import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -204,7 +197,7 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
             event.isCtrlPressed && event.key == Key.F -> runCatching { searchFocus.requestFocus() }
             event.isCtrlPressed && event.key == Key.A && shown.isNotEmpty() -> { isPicking = true; picked = shown.mapTo(HashSet()) { it.file.path } }
             event.key == Key.Escape && isPicking -> endPicking()
-            (event.key == Key.Delete || event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_FORWARD_DEL) && chosen.isNotEmpty() -> deleting = chosen
+            event.key == Key.Delete && chosen.isNotEmpty() -> deleting = chosen
             else -> return@onKeyEvent false
         }
         true
@@ -370,31 +363,4 @@ internal fun expecting() { Vault.isExpectingFiles = Library.path.lastOrNull()?.l
         } else { Words(112); Box(Modifier.padding(top = 16.dp)) { Buttons() } }
         if (isTop) Column(Modifier.padding(top = 10.dp).widthIn(max = 420.dp), Arrangement.spacedBy(8.dp)) { TrashDoor(trashed); PrivateDoor(); for (place in Everywhere.places) PlaceRow(place) }
     }
-}
-
-/** Files from other apps can be dropped anywhere on the screen, and so can links. */
-@Composable private fun Modifier.receives(folder: File, over: (Boolean) -> Unit): Modifier {
-    val activity = LocalActivity.current
-    val target = remember(folder, activity) {
-        object : DragAndDropTarget {
-            override fun onEntered(event: DragAndDropEvent) = over(true)
-            override fun onExited(event: DragAndDropEvent) = over(false)
-            override fun onEnded(event: DragAndDropEvent) = over(false)
-            override fun onDrop(event: DragAndDropEvent): Boolean {
-                over(false)
-                event.carried?.let { files -> if (files.any { it.parentFile != folder }) Library.move(files, folder); return true }
-                val drop = event.toAndroidDragEvent()
-                // Lasts as long as this window, which is long enough to copy them.
-                activity?.requestDragAndDropPermissions(drop)
-                val clip = drop.clipData ?: return false
-                val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-                val files = uris.filter { it.scheme == "content" || it.scheme == "file" }
-                val link = uris.map(Uri::toString).firstOrNull { it.startsWith("http") } ?: (0 until clip.itemCount).firstNotNullOfOrNull { n -> clip.getItemAt(n).text?.let { Regex("https?://\\S+").find(it)?.value } }
-                if (files.isNotEmpty()) Library.add(files) else if (link != null) Library.linking = link else return false
-                Feel.success()
-                return true
-            }
-        }
-    }
-    return dragAndDropTarget({ true }, target)
 }

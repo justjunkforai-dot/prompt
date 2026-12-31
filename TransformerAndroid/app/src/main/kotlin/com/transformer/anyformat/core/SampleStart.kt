@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.net.Uri
-import com.transformer.anyformat.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -16,13 +15,10 @@ import kotlin.math.sin
 
 /** Fills the app with songs and files that don't exist, for the walk through the app (see :walk). The app that gets installed doesn't have this. */
 object SampleStart {
-    /** What was asked for with `setprop debug.transformer.start samples,offline`. */
-    val wishes: Set<String> by lazy {
-        if (!BuildConfig.SAMPLES) emptySet() else runCatching { ProcessBuilder("getprop", "debug.transformer.start").start().inputStream.bufferedReader().readText().trim().split(",").filterTo(HashSet()) { it.isNotEmpty() } }.getOrDefault(emptySet())
-    }
+    val wishes: Set<String> get() = Wished.all
 
     fun prepare() {
-        if (!BuildConfig.SAMPLES || "samples" !in wishes) return
+        if ("samples" !in wishes) return
         Prefs.set("cover-hint", true)
         if ("offline" in wishes) Prefs.set("offline-mode", true)
         val home = Paths.documents.apply { mkdirs() }

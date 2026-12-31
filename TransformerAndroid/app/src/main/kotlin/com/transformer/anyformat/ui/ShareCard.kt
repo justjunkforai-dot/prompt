@@ -1,12 +1,7 @@
 package com.transformer.anyformat.ui
 
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.media.MediaScannerConnection
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +35,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -110,7 +104,7 @@ class CardPen(private val page: DrawScope) {
             drawPath(Path().apply { moveTo(at(9.7f, 7.2f).x, at(9.7f, 7.2f).y); lineTo(at(17.4f, 5.6f).x, at(17.4f, 5.6f).y); lineTo(at(17.4f, 7.9f).x, at(17.4f, 7.9f).y); lineTo(at(9.7f, 9.5f).x, at(9.7f, 9.5f).y); close() }, Color(0xFFE6E6E6))
             return@with
         }
-        if (floats) drawContext.canvas.nativeCanvas.drawRoundRect(spot.left, spot.top, spot.right, spot.bottom, radius * CardPaper.SCALE, radius * CardPaper.SCALE, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF222222.toInt(); setShadowLayer(22 * CardPaper.SCALE, 0f, 10 * CardPaper.SCALE, 0x80000000.toInt()) })
+        if (floats) drawContext.canvas.plain.drawRoundRect(spot.left, spot.top, spot.right, spot.bottom, radius * CardPaper.SCALE, radius * CardPaper.SCALE, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF222222.toInt(); setShadowLayer(22 * CardPaper.SCALE, 0f, 10 * CardPaper.SCALE, 0x80000000.toInt()) })
         val part = min(image.width, image.height)
         clipPath(round) { drawImage(image, IntOffset((image.width - part) / 2, (image.height - part) / 2), IntSize(part, part), IntOffset(spot.left.roundToInt(), spot.top.roundToInt()), IntSize(ceil(spot.width).toInt(), ceil(spot.height).toInt()), filterQuality = FilterQuality.High) }
     }
@@ -131,26 +125,7 @@ object CardPictures {
         } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
     }
 
-    /** Puts a picture where the phone's other pictures are. False when that isn't allowed or didn't work. */
-    suspend fun save(image: Bitmap, name: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            if (Build.VERSION.SDK_INT < 29) {
-                @Suppress("DEPRECATION") val file = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Transformer").apply { mkdirs() }, "$name ${System.currentTimeMillis()}.png")
-                file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                MediaScannerConnection.scanFile(App.context, arrayOf(file.path), null, null)
-                return@withContext true
-            }
-            val store = App.context.contentResolver
-            val about = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.png"); put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Transformer")
-            }
-            val place = store.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about) ?: return@withContext false
-            val done = store.openOutputStream(place)?.use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } == true
-            if (!done) store.delete(place, null, null)
-            done
-        } catch (_: Exception) { false }
-    }
+    suspend fun save(image: Bitmap, name: String): Boolean = keepPicture(image, name)
 
     /** As a file it keeps its name and every pixel. */
     suspend fun file(image: Bitmap, name: String): File? = withContext(Dispatchers.IO) {

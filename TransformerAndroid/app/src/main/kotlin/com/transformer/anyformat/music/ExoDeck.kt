@@ -1,5 +1,7 @@
 package com.transformer.anyformat.music
 
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
@@ -175,4 +177,20 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
             else -> type?.substringAfter('/')?.uppercase() ?: ""
         }
     }
+}
+
+internal fun newDeck(): Deck = ExoDeck()
+
+/** What Android itself says about the sound in a file. */
+internal fun heard(file: File): SoundFacts? {
+    var facts: SoundFacts? = null
+    val reader = MediaExtractor()
+    try {
+        reader.setDataSource(file.path)
+        (0 until reader.trackCount).map(reader::getTrackFormat).firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }?.let { sound ->
+            fun number(key: String) = if (sound.containsKey(key)) runCatching { sound.getInteger(key) }.getOrNull()?.takeIf { it > 0 } else null
+            facts = SoundFacts.of(SoundKind(ExoDeck.name(sound.getString(MediaFormat.KEY_MIME), null), number(MediaFormat.KEY_SAMPLE_RATE) ?: 0, number(MediaFormat.KEY_CHANNEL_COUNT) ?: 0, 0)).copy(bitrate = number(MediaFormat.KEY_BIT_RATE)?.toDouble())
+        }
+    } catch (_: Exception) {} finally { reader.release() }
+    return facts
 }

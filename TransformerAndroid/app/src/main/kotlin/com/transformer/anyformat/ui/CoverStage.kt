@@ -1,6 +1,5 @@
 package com.transformer.anyformat.ui
 
-import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -9,12 +8,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Build
-import android.view.Surface
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -34,15 +28,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.createBitmap
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.transformer.anyformat.music.Beat
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
@@ -90,7 +81,6 @@ internal class Slide(var value: Float) {
 @Composable internal fun CoverStage(tune: Tune, place: Int, isBig: Boolean, isRecord: Boolean, cuts: Boolean, shown: () -> Float, twice: (Offset, List<Color>) -> Unit, held: () -> Unit, modifier: Modifier = Modifier, size: Int = 1080, /** Whoever brings one along draws the light around the cover too, see [StageGlow]. */ mine: Stage? = null) {
     val stage = mine ?: remember { Stage() }
     val density = LocalDensity.current.density
-    val view = LocalView.current
     val plays = Player.isPlaying
     stage.density = density
     LaunchedEffect(tune.art ?: tune.id) { stage.show(tune, place, cuts, size) }
@@ -101,13 +91,7 @@ internal class Slide(var value: Float) {
     // The beat moves the light around it, and it a little.
     Ticks(isBig && plays && Beat.isLive && !Frames.still)
     val feels = isBig && !Frames.still && !Frames.saves
-    if (feels) LifecycleResumeEffect(Unit) {
-        val senses = Senses(view.context, { view.display?.rotation ?: 0 }) { x, y -> stage.tilt(x, y) }
-        // First it opens, then it starts to feel.
-        val begin = Runnable { senses.start() }
-        view.postDelayed(begin, 600)
-        onPauseOrDispose { view.removeCallbacks(begin); senses.stop(); stage.tilt(0f, 0f) }
-    }
+    if (feels) Leans(stage::tilt)
     val both by rememberUpdatedState(twice); val hold by rememberUpdatedState(held)
     val whole = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Box(modifier.onPlaced { whole[0] = it }.pointerInput(isBig) {
@@ -162,7 +146,7 @@ internal class Slide(var value: Float) {
             rotationX = -stage.leanY.value * 8.6f
             // As if one looked at it from 850 dp away.
             cameraDistance = 11.8f * density * (this.size.width / density / shown().coerceAtLeast(1f)).coerceAtMost(12f)
-        }.drawBehind { stage.moment; stage.draw(drawContext.canvas.nativeCanvas, this.size.width, shown()) })
+        }.drawBehind { stage.moment; stage.draw(drawContext.canvas.plain, this.size.width, shown()) })
     }
 }
 
@@ -176,7 +160,7 @@ internal class Slide(var value: Float) {
         val alive = isBig && plays && Beat.isLive && !Frames.still
         if (alive) Frames.time
         val beat = if (alive) Beat.strength(0) else 0f
-        stage.drawGlow(drawContext.canvas.nativeCanvas, size.width, light * if (alive) mix(0.5f, 1f, beat) else 0.62f, if (alive) mix(0.95f, 1.09f, beat) else 1f)
+        stage.drawGlow(drawContext.canvas.plain, size.width, light * if (alive) mix(0.5f, 1f, beat) else 0.62f, if (alive) mix(0.95f, 1.09f, beat) else 1f)
     })
 }
 
@@ -436,35 +420,5 @@ internal class Stage {
         /** Made for a square of 1, and moved to where it's needed. */
         val GLOSS = LinearGradient(0.1f, 0f, 0.9f, 1f, intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x33FFFFFF, 0x4DFFFFFF, 0x1AFFFFFF, 0x00FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.38f, 0.47f, 0.5f, 0.56f, 0.64f, 1f), Shader.TileMode.CLAMP)
         val RING = RadialGradient(0f, 0f, 1f, intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x59FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.62f, 0.86f, 1f), Shader.TileMode.CLAMP)
-    }
-}
-
-/** How the phone is held, compared with how it was held a few seconds ago. */
-private class Senses(context: Context, private val turned: () -> Int, private val tell: (Float, Float) -> Unit) : SensorEventListener {
-    private val manager = context.getSystemService(SensorManager::class.java)
-    private val sensor = manager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-    private val turn = FloatArray(9)
-    private var restX = Float.NaN; private var restY = 0f
-    private var last = 0L
-
-    fun start() { sensor?.let { manager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
-    fun stop() { manager?.unregisterListener(this) }
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-    override fun onSensorChanged(event: SensorEvent) {
-        SensorManager.getRotationMatrixFromVector(turn, event.values)
-        // Which way is up, seen from the phone.
-        val x: Float; val y: Float
-        when (turned()) {
-            Surface.ROTATION_90 -> { x = -turn[7]; y = turn[6] }
-            Surface.ROTATION_180 -> { x = -turn[6]; y = -turn[7] }
-            Surface.ROTATION_270 -> { x = turn[7]; y = -turn[6] }
-            else -> { x = turn[6]; y = turn[7] }
-        }
-        val time = if (last == 0L) 0f else (event.timestamp - last) / 1e9f
-        last = event.timestamp
-        if (restX.isNaN()) { restX = x; restY = y }
-        val follow = min(1f, time / 2.5f)
-        restX += (x - restX) * follow; restY += (y - restY) * follow
-        tell(-(x - restX) * 2.3f, (y - restY) * 2.3f)
     }
 }

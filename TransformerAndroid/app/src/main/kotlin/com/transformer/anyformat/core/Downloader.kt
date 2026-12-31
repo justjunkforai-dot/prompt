@@ -1,8 +1,5 @@
 package com.transformer.anyformat.core
 
-import com.chaquo.python.PyObject
-import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -57,33 +54,21 @@ object Downloader {
     /** Slot 0 is looking up a link, slot 1 fetching, slot 4 saving music. Fraction or -1, and text. */
     val progress = Listeners()
     /** Newer yt-dlp and gallery-dl than the app came with. Loaded first. */
-    private val updates get() = File(Paths.support, "downloader")
+    internal val updates get() = File(Paths.support, "downloader")
 
-    private val grab: PyObject by lazy {
-        if (!Python.isStarted()) Python.start(AndroidPlatform(App.context))
-        val python = Python.getInstance()
+    /** What grab.py finds in its environment. */
+    internal fun environment(): Map<String, String> {
         val caches = File(Paths.caches, "downloader").apply { mkdirs() }
-        val environment = python.getModule("os")["environ"]!!
-        fun put(name: String, value: String) { environment.callAttr("__setitem__", name, value) }
-        put("TRANSFORMER_CACHE", caches.path)
-        put("TRANSFORMER_DATA", Paths.support.path)
-        put("TRANSFORMER_AGENT", Browser.agent)
-        put("HOME", Paths.support.path)
-        put("TMPDIR", caches.path)
-        if (App.isTested) put("TRANSFORMER_DEBUG", "1")
-        dropOldUpdates(python)
-        if (updates.isDirectory) python.getModule("sys")["path"]!!.callAttr("insert", 0, updates.path)
-        python.getModule("grab")
+        return mapOf("TRANSFORMER_CACHE" to caches.path, "TRANSFORMER_DATA" to Paths.support.path, "TRANSFORMER_AGENT" to Browser.agent, "HOME" to Paths.support.path, "TMPDIR" to caches.path) + if (App.isTested) mapOf("TRANSFORMER_DEBUG" to "1") else emptyMap()
     }
     /** Python takes a second or two the first time; better before somebody waits for it. */
-    fun warmUp() { Thread(null, { runCatching { grab } }, "python", 16L shl 20).start() }
+    fun warmUp() = Snake.warmUp()
 
-    /** What was updated before the app itself was would hide something newer. */
-    private fun dropOldUpdates(python: Python) {
+    /** What was updated before the app itself was would hide something newer. [ours]: the version of yt-dlp in the app. */
+    internal fun dropOldUpdates(ours: () -> String) {
         fun numbers(version: String) = version.split('.').map { it.toIntOrNull() ?: 0 }
         val updated = updates.list().orEmpty().filter { it.startsWith("yt_dlp-") && it.endsWith(".dist-info") }.map { numbers(it.removePrefix("yt_dlp-").removeSuffix(".dist-info")) }.maxWithOrNull(::compare) ?: return
-        val ours = runCatching { numbers(python.getModule("importlib.metadata").callAttr("version", "yt-dlp").toString()) }.getOrNull() ?: return
-        if (compare(ours, updated) > 0) forgetUpdates()
+        if (compare(runCatching { numbers(ours()) }.getOrNull() ?: return, updated) > 0) forgetUpdates()
     }
     private fun compare(a: List<Int>, b: List<Int>): Int {
         for (i in 0 until maxOf(a.size, b.size)) { val d = a.getOrElse(i) { 0 }.compareTo(b.getOrElse(i) { 0 }); if (d != 0) return d }
@@ -106,7 +91,7 @@ object Downloader {
             var result: Result<String>? = null
             val done = CountDownLatch(1)
             // Python and the page scripts it runs nest deeply.
-            Thread(null, { try { result = runCatching { grab.callAttr("call", name, argument.toString()).toString() } } finally { done.countDown() } }, "python-$slot", 16L shl 20).start()
+            Thread(null, { try { result = runCatching { Snake.call(name, argument.toString(), slot) } } finally { done.countDown() } }, "python-$slot", 16L shl 20).start()
             while (!done.await(if (job.isActive) 300 else 100, TimeUnit.MILLISECONDS)) if (!job.isActive) Host.stop[slot] = 1
             Host.stop[slot] = 0  // must not linger: whoever looks at this slot next would stop too
             ensureActive()

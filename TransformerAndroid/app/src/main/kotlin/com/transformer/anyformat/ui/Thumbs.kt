@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Paths
@@ -143,7 +142,7 @@ object Thumbs {
 
     /** Office files and e-books often carry a picture of themselves, and comics are nothing else. */
     private fun inside(file: File, side: Int): Bitmap? {
-        if (file.extension.lowercase() == "apk") return sign(file, side)
+        if (file.extension.lowercase() == "apk") return appIcon(file, side)
         ZipFile(file).use { zip ->
             fun isPicture(name: String) = FileKind.byName(name) == FileKind.IMAGE && !name.endsWith(".svg", true)
             val entries = zip.entries().asSequence().filter { !it.isDirectory && isPicture(it.name) }.take(4000).toList()
@@ -156,14 +155,6 @@ object Thumbs {
             if (best.size > 40 shl 20) return null
             return Pictures.small(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(zip.getInputStream(best).use { it.readBytes() })), side)
         }
-    }
-    private fun sign(file: File, side: Int): Bitmap? {
-        val packages = App.context.packageManager
-        val about = packages.getPackageArchiveInfo(file.path, 0)?.applicationInfo ?: return null
-        about.sourceDir = file.path
-        about.publicSourceDir = file.path
-        val icon = about.loadIcon(packages)
-        return Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { icon.setBounds(0, 0, side, side); icon.draw(Canvas(it)) }
     }
     private fun letters(file: File, side: Int): Bitmap? {
         val face = Typeface.Builder(file).build() ?: return null

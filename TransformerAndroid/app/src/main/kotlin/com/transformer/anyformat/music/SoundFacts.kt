@@ -1,7 +1,5 @@
 package com.transformer.anyformat.music
 
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import com.transformer.anyformat.core.Native
 import java.io.File
 import java.text.NumberFormat
@@ -24,15 +22,7 @@ data class SoundFacts(val codec: String? = null, /** Bits in a second. */ val bi
         fun of(kind: SoundKind) = SoundFacts(if (kind.codec == "PCM") "WAV" else kind.codec, kind.bitrate * 1000.0, kind.rate.toDouble(), kind.channels)
 
         suspend fun of(file: File): SoundFacts = withContext(Dispatchers.IO) {
-            var facts = SoundFacts()
-            val reader = MediaExtractor()
-            try {
-                reader.setDataSource(file.path)
-                (0 until reader.trackCount).map(reader::getTrackFormat).firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }?.let { sound ->
-                    fun number(key: String) = if (sound.containsKey(key)) runCatching { sound.getInteger(key) }.getOrNull()?.takeIf { it > 0 } else null
-                    facts = of(SoundKind(ExoDeck.name(sound.getString(MediaFormat.KEY_MIME), null), number(MediaFormat.KEY_SAMPLE_RATE) ?: 0, number(MediaFormat.KEY_CHANNEL_COUNT) ?: 0, 0)).copy(bitrate = number(MediaFormat.KEY_BIT_RATE)?.toDouble())
-                }
-            } catch (_: Exception) {} finally { reader.release() }
+            var facts = heard(file) ?: SoundFacts()
             // What phones can't read by themselves, FFmpeg knows.
             val info = runCatching { Native.probe(file.path) }.getOrNull() ?: return@withContext facts
             if (info.audioCodec.isNotEmpty()) facts = facts.copy(codec = name(info.audioCodec))

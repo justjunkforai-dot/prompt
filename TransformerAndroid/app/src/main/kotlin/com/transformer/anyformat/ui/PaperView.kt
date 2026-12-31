@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -310,7 +309,7 @@ private class Patch(val page: Int, val part: Rect, val picture: ImageBitmap)
                 if (paper.isWhite) drawRect(Color.White, place.topLeft, place.size)
                 paper.moving?.let { drawable ->
                     tick
-                    withTransform({ translate(place.left, place.top); scale(place.width / drawable.intrinsicWidth, place.height / drawable.intrinsicHeight, Offset.Zero) }) { drawIntoCanvas { drawable.draw(it.nativeCanvas) } }
+                    withTransform({ translate(place.left, place.top); scale(place.width / drawable.intrinsicWidth, place.height / drawable.intrinsicHeight, Offset.Zero) }) { drawIntoCanvas { drawable.draw(it.plain) } }
                 }
                 pictures[n]?.let { put(it, place) }
                 for (patch in patches) if (patch.page == n) put(patch.picture, Rect(place.left + patch.part.left * place.width, place.top + patch.part.top * place.height, place.left + patch.part.right * place.width, place.top + patch.part.bottom * place.height))

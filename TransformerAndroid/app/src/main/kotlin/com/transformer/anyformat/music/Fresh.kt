@@ -1,43 +1,20 @@
 package com.transformer.anyformat.music
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.app.NotificationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
-import com.transformer.anyformat.R
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.SwiftDate
 import com.transformer.anyformat.core.writeJson
-import com.transformer.anyformat.ui.Library
-import com.transformer.anyformat.ui.MainActivity
-import com.transformer.anyformat.ui.Permissions
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -136,8 +113,8 @@ object Fresh {
     val tells: Boolean get() = Prefs.bool("fresh-news")
     /** Asks for the permission first. [then] hears whether it's on now. */
     fun tell(on: Boolean, then: (Boolean) -> Unit = {}) {
-        if (!on || Build.VERSION.SDK_INT < 33) { Prefs.set("fresh-news", on); return then(on) }
-        Permissions.ask(Manifest.permission.POST_NOTIFICATIONS) { yes -> Prefs.set("fresh-news", yes); then(yes) }
+        if (!on) { Prefs.set("fresh-news", false); return then(false) }
+        News.ask { yes -> Prefs.set("fresh-news", yes); then(yes) }
     }
 
     private fun tell(songs: List<Tune>) {
@@ -146,11 +123,7 @@ object Fresh {
         if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return Player.say(title)
         if (!tells) return
         val text = songs.take(3).joinToString("\n") { if (names.size == 1) it.title else "${it.title} · ${it.artist ?: ""}" } + if (songs.size > 3) "\nand ${songs.size - 3} more" else ""
-        val manager = App.context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("news", "New songs", NotificationManager.IMPORTANCE_DEFAULT))
-        val way = Intent(Intent.ACTION_VIEW, Uri.parse("transformer:show:fresh"), App.context, MainActivity::class.java)
-        manager.notify(8, NotificationCompat.Builder(App.context, "news").setSmallIcon(R.drawable.mark).setContentTitle(title).setContentText(text.replace("\n", ", ")).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_RECOMMENDATION).setContentIntent(PendingIntent.getActivity(App.context, 8, way, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+        News.show(title, text)
     }
 
     // MARK: While the app is closed
@@ -158,12 +131,7 @@ object Fresh {
     /** Asks Android to wake the app now and then. When exactly is up to Android, which goes by how often the app is used. Asking again changes nothing. */
     fun plan() {
         if (!App.hasPhone) return
-        App.scope.launch(Dispatchers.Default) {
-            runCatching {
-                val wish = PeriodicWorkRequestBuilder<FreshWorker>(6, TimeUnit.HOURS).setInitialDelay(5, TimeUnit.HOURS).setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED)).build()
-                WorkManager.getInstance(App.context).enqueueUniquePeriodicWork("fresh", ExistingPeriodicWorkPolicy.KEEP, wish)
-            }
-        }
+        App.scope.launch(Dispatchers.Default) { runCatching { News.plan() } }
     }
     suspend fun wake() {
         check(most = 24)
@@ -172,15 +140,6 @@ object Fresh {
 
     /** For tests and samples. */
     fun replace(new: Memory) { memory = new; save() }
-}
-
-class FreshWorker(context: Context, settings: WorkerParameters) : CoroutineWorker(context, settings) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.Main) {
-        Fresh.wake()
-        // Lists that are kept on the phone fetch their new songs, which only goes on while somebody works. Android gives ten minutes.
-        if (Offline.lists.isNotEmpty()) withTimeoutOrNull(8 * 60_000L) { delay(3000); while (Library.jobs.isNotEmpty()) delay(1000) }
-        Result.success()
-    }
 }
 
 /** What an artist has out. [known] is missing when there was no answer. */

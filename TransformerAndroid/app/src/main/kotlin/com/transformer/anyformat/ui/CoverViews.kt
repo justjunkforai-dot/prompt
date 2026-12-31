@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -94,9 +93,7 @@ private class Print(private val image: ImageBitmap) : ShaderBrush() {
         val scale = maxOf(size.width / image.width, size.height / image.height)
         // Where only a strip of it fits, faces are in the upper part.
         val high = if (size.width > size.height * 1.4f) 0.2f else 0.5f
-        return ImageShader(image).also { shader ->
-            shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(scale, scale); postTranslate((size.width - image.width * scale) / 2, (size.height - image.height * scale) * high) })
-        }
+        return printed(image, android.graphics.Matrix().apply { setScale(scale, scale); postTranslate((size.width - image.width * scale) / 2, (size.height - image.height * scale) * high) })
     }
 }
 

@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -69,7 +68,7 @@ import kotlinx.coroutines.withContext
         val high = limits.maxHeight
         val small = measurable.measure(Constraints.fixed(ceil(wide / step).toInt().coerceAtLeast(1), ceil(high / step).toInt().coerceAtLeast(1)))
         layout(wide, high) { small.placeWithLayer(0, 0) { scaleX = step; scaleY = step; transformOrigin = TransformOrigin(0f, 0f); compositingStrategy = CompositingStrategy.Offscreen; clip = true } }
-    }.drawBehind { show.draw(drawContext.canvas.nativeCanvas, this.size.width, this.size.height, if (drifts) Frames.slow else 0L, dances && drifts, shade) })
+    }.drawBehind { show.draw(drawContext.canvas.plain, this.size.width, this.size.height, if (drifts) Frames.slow else 0L, dances && drifts, shade) })
 }
 
 /** Moves the pools of one cover, and lets the light of the next spread over them. */

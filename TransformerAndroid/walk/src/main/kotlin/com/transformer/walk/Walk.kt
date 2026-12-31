@@ -49,7 +49,7 @@ abstract class Walk {
         shell("pm clear $APP")
         shell("rm -rf /sdcard/Download/Transformer")
         // A moment later the system takes the files of an emptied app away from it, also new ones with the same names.
-        sleep(3000)
+        for (n in 1..30) { sleep(1000); if (n >= 3 && "files" !in shell("ls /sdcard/Android/data/$APP")) break }
         for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
         shell("setprop debug.transformer.start ${wishes.replace(' ', ',')}")
         open()

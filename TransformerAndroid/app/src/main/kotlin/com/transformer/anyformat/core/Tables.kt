@@ -152,7 +152,7 @@ object Tables {
         val db = try { SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS) { } } catch (e: Exception) { throw wrong(e) }
         fun quote(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
         try {
-            val names = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name", null).use { c -> List(c.count) { c.moveToPosition(it); c.getString(0) } }
+            val names = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name", null).use { c -> List(c.count) { c.moveToPosition(it); c.getString(0) ?: "" } }
             var problem: Exception? = null
             val sheets = names.mapNotNull { name ->
                 try {

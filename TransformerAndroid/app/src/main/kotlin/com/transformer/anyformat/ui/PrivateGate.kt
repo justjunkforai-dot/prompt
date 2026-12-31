@@ -1,13 +1,5 @@
 package com.transformer.anyformat.ui
 
-import android.app.Activity
-import android.app.KeyguardManager
-import android.content.Intent
-import android.hardware.biometrics.BiometricManager.Authenticators
-import android.hardware.biometrics.BiometricPrompt
-import android.os.Build
-import android.os.CancellationSignal
-import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,11 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.transformer.anyformat.core.Vault
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Only the owner of the phone gets past this. */
 @Composable fun PrivateGate(isWanted: () -> Boolean = { Library.path.lastOrNull()?.let(Vault::holds) == true }, content: @Composable () -> Unit) {
@@ -73,52 +61,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
                 Text(problem.ifEmpty { "Files in here can't be seen by other apps, and it closes when you leave the app. They stay on this phone: its backups don't contain them." }, Modifier.widthIn(max = 420.dp), style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)
                 SilverButton("Open", Modifier.padding(top = 14.dp).widthIn(min = 220.dp).testTag("open-private"), onTap = ::ask)
             }
-        }
-    }
-}
-
-/** While Private is open, nobody takes pictures of the screen: neither the user by accident nor Android for its list of open apps. */
-@Composable fun PrivateWindow() {
-    val window = LocalActivity.current?.window ?: return
-    if (Vault.isOpen) DisposableEffect(window) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-}
-
-/** Asks the phone whether its owner is there: finger, face, or the code of the lock screen. */
-object Owner {
-    /** Set by the activity: up to Android 10 the lock screen is a window of its own, with an answer. */
-    internal var launch: ((Intent) -> Unit)? = null
-    private var waiting: CancellableContinuation<String?>? = null
-    internal fun answered(result: Int) { waiting?.takeIf { it.isActive }?.resume(if (result == Activity.RESULT_OK) null else ""); waiting = null }
-    /** Tests have no finger. */
-    internal var stub: (() -> String?)? = null
-
-    /** Nothing when it's the owner, otherwise what to say, which is "" when they changed their mind. */
-    suspend fun prove(activity: Activity): String? {
-        stub?.let { return it() }
-        val guard = activity.getSystemService(KeyguardManager::class.java)
-        if (!guard.isDeviceSecure) return "Private opens with your finger, your face or the code of your phone. Set one of them up in the phone's settings first."
-        return suspendCancellableCoroutine { answer ->
-            if (Build.VERSION.SDK_INT < 30) {
-                @Suppress("DEPRECATION") val question = guard.createConfirmDeviceCredentialIntent("Private", "Opens your private folder.")
-                val launch = launch
-                if (question == null || launch == null) { answer.resume(""); return@suspendCancellableCoroutine }
-                waiting = answer
-                launch(question)
-                return@suspendCancellableCoroutine
-            }
-            val stop = CancellationSignal()
-            answer.invokeOnCancellation { stop.cancel() }
-            BiometricPrompt.Builder(activity).setTitle("Private").setSubtitle("Opens your private folder.").setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL).build()
-                .authenticate(stop, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { if (answer.isActive) answer.resume(null) }
-                    override fun onAuthenticationError(code: Int, text: CharSequence) {
-                        val isQuiet = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                        if (answer.isActive) answer.resume(if (isQuiet) "" else text.toString())
-                    }
-                })
         }
     }
 }

@@ -1,0 +1,25 @@
+# How Java runs the app. One flag in every line; build.gradle.kts reads this.
+
+# Cleans up while the app keeps running: a pause takes less than a tenth of a millisecond, a picture at 240 Hz has four.
+-XX:+UseZGC
+-XX:+ZGenerational
+# Small at the start, and what isn't needed any more goes back to Windows. Big pictures and films may still take a lot.
+-Xms64m
+-XX:SoftMaxHeapSize=640m
+-XX:MaxRAMPercentage=40
+-XX:ZUncommitDelay=60
+-Xss1m
+-XX:+UseStringDeduplication
+
+# A little faster at the start: nobody measures this app from outside.
+-XX:-UsePerfData
+
+# transformer.dll and shell.dll are here.
+-Djava.library.path=$APPDIR/resources
+-Dfile.encoding=UTF-8
+-Dstdout.encoding=UTF-8
+-Dstderr.encoding=UTF-8
+
+# Windows paints the background of a window white before the first picture. Not here.
+-Dsun.awt.noerasebackground=true
+-Dskiko.renderApi=DIRECT3D

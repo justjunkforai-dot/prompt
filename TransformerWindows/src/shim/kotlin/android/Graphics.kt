@@ -1,6 +1,7 @@
 @file:Suppress("unused", "UNUSED_PARAMETER")
 package android.graphics
 
+import java.awt.font.TextAttribute
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -44,6 +45,9 @@ private typealias SkShader = org.jetbrains.skia.Shader
 class Point(@JvmField var x: Int = 0, @JvmField var y: Int = 0) { fun set(x: Int, y: Int) { this.x = x; this.y = y } }
 
 data class Rect(@JvmField var left: Int = 0, @JvmField var top: Int = 0, @JvmField var right: Int = 0, @JvmField var bottom: Int = 0) {
+    val isEmpty: Boolean get() = left >= right || top >= bottom
+    fun exactCenterX() = (left + right) * 0.5f
+    fun exactCenterY() = (top + bottom) * 0.5f
     fun width() = right - left
     fun height() = bottom - top
     fun set(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
@@ -128,7 +132,7 @@ class Matrix() {
         r.set(minOf(p[0], p[2], min(p[4], p[6])), minOf(p[1], p[3], min(p[5], p[7])), maxOf(p[0], p[2], max(p[4], p[6])), maxOf(p[1], p[3], max(p[5], p[7])))
         return true
     }
-    internal val skia get() = Matrix33(*m)
+    internal val skia get() = Matrix33(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8])
     override fun equals(other: Any?) = other is Matrix && m.contentEquals(other.m)
     override fun hashCode() = m.contentHashCode()
 
@@ -207,7 +211,7 @@ object PorterDuff { enum class Mode(internal val skia: BlendMode) {
     CLEAR(BlendMode.CLEAR), SRC(BlendMode.SRC), SRC_OVER(BlendMode.SRC_OVER), SRC_IN(BlendMode.SRC_IN), SRC_ATOP(BlendMode.SRC_ATOP), DST_IN(BlendMode.DST_IN), DST_OUT(BlendMode.DST_OUT), DST_OVER(BlendMode.DST_OVER), MULTIPLY(BlendMode.MODULATE), SCREEN(BlendMode.SCREEN), ADD(BlendMode.PLUS), OVERLAY(BlendMode.OVERLAY),
 } }
 class PorterDuffXfermode(internal val mode: PorterDuff.Mode)
-open class ColorFilter internal constructor(internal val skia: org.jetbrains.skia.ColorFilter)
+open class ColorFilter internal constructor(internal val skia: org.jetbrains.skia.ColorFilter?)
 class PorterDuffColorFilter(color: Int, mode: PorterDuff.Mode) : ColorFilter(org.jetbrains.skia.ColorFilter.makeBlend(color, mode.skia))
 class BlurMaskFilter(radius: Float, blur: Blur) {
     enum class Blur(internal val skia: FilterBlurMode) { NORMAL(FilterBlurMode.NORMAL), SOLID(FilterBlurMode.SOLID), OUTER(FilterBlurMode.OUTER), INNER(FilterBlurMode.INNER) }
@@ -216,6 +220,7 @@ class BlurMaskFilter(radius: Float, blur: Blur) {
 
 open class Paint(flags: Int = 0) {
     constructor(from: Paint) : this() { take(from) }
+    enum class Align { LEFT, CENTER, RIGHT }
     enum class Style { FILL, STROKE, FILL_AND_STROKE }
     enum class Cap(internal val skia: PaintStrokeCap) { BUTT(PaintStrokeCap.BUTT), ROUND(PaintStrokeCap.ROUND), SQUARE(PaintStrokeCap.SQUARE) }
     enum class Join(internal val skia: PaintStrokeJoin) { MITER(PaintStrokeJoin.MITER), ROUND(PaintStrokeJoin.ROUND), BEVEL(PaintStrokeJoin.BEVEL) }
@@ -234,6 +239,7 @@ open class Paint(flags: Int = 0) {
     var colorFilter: ColorFilter? = null; set(value) { field = value; brush.colorFilter = value?.skia }
     var maskFilter: BlurMaskFilter? = null; set(value) { field = value; brush.maskFilter = value?.skia }
     var textSize = 12f
+    var textAlign = Align.LEFT
     var typeface: Typeface? = null
     var hinting = 0
     private val brush: SkPaint by lazy { SkPaint() }
@@ -249,6 +255,13 @@ open class Paint(flags: Int = 0) {
 
     val font: java.awt.Font get() = (typeface ?: Typeface.DEFAULT).font.deriveFont(textSize)
     val fontMetrics: FontMetrics get() = font.getLineMetrics("Ågj", FRC).let { FontMetrics(-it.ascent, it.descent, it.leading) }
+    /** A soft shadow under whatever is drawn with it. */
+    fun setShadowLayer(radius: Float, x: Float, y: Float, color: Int) { brush.imageFilter = if (radius <= 0) null else { val soft = radius * 0.57735f + 0.5f; org.jetbrains.skia.ImageFilter.makeDropShadow(x, y, soft, soft, color) } }
+    /** Where the letters really are, seen from where they begin. */
+    fun getTextBounds(text: String, from: Int, to: Int, box: Rect) {
+        val real = font.createGlyphVector(FRC, text.substring(from, to)).visualBounds
+        box.set(kotlin.math.floor(real.minX).toInt(), kotlin.math.floor(real.minY).toInt(), kotlin.math.ceil(real.maxX).toInt(), kotlin.math.ceil(real.maxY).toInt())
+    }
     fun ascent() = fontMetrics.ascent
     fun descent() = fontMetrics.descent
     fun measureText(text: String): Float = if (text.isEmpty()) 0f else font.getStringBounds(text, FRC).width.toFloat()
@@ -266,11 +279,13 @@ open class Paint(flags: Int = 0) {
 }
 
 /** Letters come from Java here: it finds a font for every script, and its letters can go into a PDF. */
-class Typeface internal constructor(internal val font: java.awt.Font) {
+class Typeface internal constructor(internal val font: java.awt.Font, private val file: java.io.File? = null, private val place: Int = 0) {
+    /** The same letters, for text on the screen. */
+    internal val forCompose: androidx.compose.ui.text.font.FontFamily by lazy { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.platform.Typeface(file?.let { org.jetbrains.skia.FontMgr.default.makeFromFile(it.path, place) } ?: org.jetbrains.skia.FontMgr.default.matchFamilyStyle(font.family, org.jetbrains.skia.FontStyle.NORMAL)!!)) }
     class Builder(private val file: java.io.File) {
         private var place = 0
         fun setTtcIndex(n: Int) = apply { place = n }
-        fun build(): Typeface? = runCatching { Typeface(java.awt.Font.createFonts(file)[place]) }.getOrNull()
+        fun build(): Typeface? = runCatching { Typeface(java.awt.Font.createFonts(file)[place], file, place) }.getOrNull()
     }
     companion object {
         const val NORMAL = 0
@@ -295,18 +310,24 @@ class Typeface internal constructor(internal val font: java.awt.Font) {
 abstract class Shader {
     enum class TileMode(internal val skia: FilterTileMode) { CLAMP(FilterTileMode.CLAMP), REPEAT(FilterTileMode.REPEAT), MIRROR(FilterTileMode.MIRROR), DECAL(FilterTileMode.DECAL) }
     internal var local: Matrix33? = null
-    protected var made: SkShader? = null
+    internal var made: SkShader? = null
     internal val skia: SkShader get() = made ?: make(local ?: Matrix33.IDENTITY).also { made = it }
     protected abstract fun make(local: Matrix33): SkShader
+    /** For a PDF, which only knows the simple ones. */
+    internal open fun awt(alpha: Float): java.awt.Paint? = null
+    protected fun faint(colors: IntArray, by: Float) = Array(colors.size) { val c = colors[it]; java.awt.Color(c shr 16 and 255, c shr 8 and 255, c and 255, ((c ushr 24) * by).toInt().coerceIn(0, 255)) }
+    protected fun spread(colors: IntArray, places: FloatArray?): FloatArray { val all = places?.copyOf() ?: FloatArray(colors.size) { it / (colors.size - 1f) }; for (n in 1 until all.size) if (all[n] <= all[n - 1]) all[n] = all[n - 1] + 0.0001f; return all }
     open fun setLocalMatrix(matrix: Matrix?) { local = matrix?.skia; made = null }
 }
 
 private fun gradient(colors: IntArray, places: FloatArray?, tile: Shader.TileMode) = Gradient(Gradient.Colors(Array(colors.size) { Color4f(colors[it]) }, places, tile.skia, null), Gradient.Interpolation())
 class LinearGradient(private val x0: Float, private val y0: Float, private val x1: Float, private val y1: Float, private val colors: IntArray, private val places: FloatArray?, private val tile: TileMode) : Shader() {
     constructor(x0: Float, y0: Float, x1: Float, y1: Float, from: Int, to: Int, tile: TileMode) : this(x0, y0, x1, y1, intArrayOf(from, to), null, tile)
+    override fun awt(alpha: Float) = if (x0 == x1 && y0 == y1) null else java.awt.LinearGradientPaint(x0, y0, x1, y1, spread(colors, places), faint(colors, alpha))
     override fun make(local: Matrix33) = SkShader.makeLinearGradient(x0, y0, x1, y1, gradient(colors, places, tile), local)
 }
 class RadialGradient(private val x: Float, private val y: Float, private val r: Float, private val colors: IntArray, private val places: FloatArray?, private val tile: TileMode) : Shader() {
+    override fun awt(alpha: Float) = if (r <= 0) null else java.awt.RadialGradientPaint(x, y, r, spread(colors, places), faint(colors, alpha))
     override fun make(local: Matrix33) = SkShader.makeRadialGradient(x, y, r, gradient(colors, places, tile), local)
 }
 class SweepGradient(private val x: Float, private val y: Float, private val colors: IntArray, private val places: FloatArray?) : Shader() {
@@ -399,6 +420,8 @@ class Bitmap(val skia: SkBitmap) {
     }
 
     companion object {
+        /** A picture that Java drew. */
+        fun of(image: java.awt.image.BufferedImage): Bitmap = createBitmap(image.getRGB(0, 0, image.width, image.height, null, 0, image.width), image.width, image.height, Config.ARGB_8888).also { it.isSolid = !image.colorModel.hasAlpha() }
         private val SOURCE = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
         @JvmStatic fun createBitmap(w: Int, h: Int, config: Config = Config.ARGB_8888): Bitmap {
             require(w > 0 && h > 0) { "Width and height must be > 0" }
@@ -426,7 +449,7 @@ class Bitmap(val skia: SkBitmap) {
 }
 
 /** On a bitmap, on the screen, or anywhere else Skia can draw. The one for PDFs overrides everything. */
-open class Canvas protected constructor(private val on: org.jetbrains.skia.Canvas?, private val bitmap: Bitmap?) {
+open class Canvas internal constructor(private val on: org.jetbrains.skia.Canvas?, private val bitmap: Bitmap?) {
     constructor(bitmap: Bitmap) : this(org.jetbrains.skia.Canvas(bitmap.skia), bitmap)
     constructor(skia: org.jetbrains.skia.Canvas) : this(skia, null)
     private val to: org.jetbrains.skia.Canvas get() { bitmap?.touched(); return on!! }
@@ -435,16 +458,16 @@ open class Canvas protected constructor(private val on: org.jetbrains.skia.Canva
     open val height: Int get() = bitmap?.height ?: 0
     open fun save(): Int = on!!.save()
     open fun restore() { on!!.restore() }
-    fun restoreToCount(count: Int) { on!!.restoreToCount(count) }
-    fun saveLayer(l: Float, t: Float, r: Float, b: Float, paint: Paint?): Int = on!!.saveLayer(l, t, r, b, paint?.skia)
-    fun saveLayer(r: RectF?, paint: Paint?): Int = if (r == null) on!!.saveLayer(null as SkRect?, paint?.skia) else on!!.saveLayer(r.skia, paint?.skia)
+    open fun restoreToCount(count: Int) { on!!.restoreToCount(count) }
+    open fun saveLayer(l: Float, t: Float, r: Float, b: Float, paint: Paint?): Int = on!!.saveLayer(l, t, r, b, paint?.skia)
+    open fun saveLayer(r: RectF?, paint: Paint?): Int = if (r == null) on!!.saveLayer(null as SkRect?, paint?.skia) else on!!.saveLayer(r.skia, paint?.skia)
     fun translate(x: Float, y: Float) = concat(floatArrayOf(1f, 0f, x, 0f, 1f, y, 0f, 0f, 1f))
     fun scale(x: Float, y: Float) = concat(floatArrayOf(x, 0f, 0f, 0f, y, 0f, 0f, 0f, 1f))
     fun scale(x: Float, y: Float, px: Float, py: Float) = concat(Matrix().apply { setScale(x, y, px, py) })
     fun rotate(degrees: Float) = concat(Matrix().apply { setRotate(degrees) })
     fun rotate(degrees: Float, px: Float, py: Float) = concat(Matrix().apply { setRotate(degrees, px, py) })
     fun concat(matrix: Matrix) = concat(matrix.m)
-    protected open fun concat(m: FloatArray) { on!!.concat(Matrix33(*m)) }
+    protected open fun concat(m: FloatArray) { on!!.concat(Matrix33(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8])) }
     fun clipRect(l: Int, t: Int, r: Int, b: Int) = clipRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
     fun clipRect(r: RectF) = clipRect(r.left, r.top, r.right, r.bottom)
     fun clipRect(r: Rect) = clipRect(r.left, r.top, r.right, r.bottom)
@@ -473,16 +496,51 @@ open class Canvas protected constructor(private val on: org.jetbrains.skia.Canva
         val source = if (part == null) SkRect(0f, 0f, from.width.toFloat(), from.height.toFloat()) else RectF(part).skia
         to.drawImageRect(from.image, source, box.skia, paint?.sampling ?: Paint.SMOOTH, paint?.skia, true)
     }
-    fun drawText(text: String, x: Float, y: Float, paint: Paint) { if (text.isNotEmpty()) drawLine(java.awt.font.TextLayout(text, paint.font, Paint.FRC), x, y, paint.color, text) }
-    /** A finished line of letters, with whatever colors are in it. */
-    internal open fun drawLine(line: java.awt.font.TextLayout, x: Float, y: Float, color: Int, text: String) {
-        val path = PathBuilder(); path.setFillType(org.jetbrains.skia.PathFillMode.WINDING)
-        val walk = line.getOutline(java.awt.geom.AffineTransform.getTranslateInstance(x.toDouble(), y.toDouble())).getPathIterator(null)
-        val p = FloatArray(6)
-        while (!walk.isDone) {
-            when (walk.currentSegment(p)) { 0 -> path.moveTo(p[0], p[1]); 1 -> path.lineTo(p[0], p[1]); 2 -> path.quadTo(p[0], p[1], p[2], p[3]); 3 -> path.cubicTo(p[0], p[1], p[2], p[3], p[4], p[5]); else -> path.closePath() }
-            walk.next()
-        }
-        to.drawPath(path.detach(), SkPaint().also { it.color = color; it.isAntiAlias = true })
+    fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+        if (text.isEmpty()) return
+        val letters = java.text.AttributedString(text).apply { addAttribute(TextAttribute.FONT, paint.font) }
+        val line = java.awt.font.TextLayout(letters.iterator, Paint.FRC)
+        drawLine(line, when (paint.textAlign) { Paint.Align.LEFT -> x; Paint.Align.CENTER -> x - line.advance / 2; Paint.Align.RIGHT -> x - line.advance }, y, paint.color, letters)
     }
+    /** A finished line of letters, with whatever colors are in it. */
+    internal open fun drawLine(line: java.awt.font.TextLayout, x: Float, y: Float, color: Int, letters: java.text.AttributedString) = parts(line, x, y, color, letters) { shape, own, within ->
+        val brush = SkPaint().also { it.color = own; it.isAntiAlias = true }
+        if (within == null) to.drawPath(shape.skia, brush) else { to.save(); to.clipRect(SkRect(within.minX.toFloat(), within.minY.toFloat(), within.maxX.toFloat(), within.maxY.toFloat()), true); to.drawPath(shape.skia, brush); to.restore() }
+    }
+    /** The line as shapes. When it has several colors every stretch gets the same shape, but only what's within its place counts. */
+    protected fun parts(line: java.awt.font.TextLayout, x: Float, y: Float, color: Int, letters: java.text.AttributedString, draw: (java.awt.Shape, Int, java.awt.geom.Rectangle2D?) -> Unit) {
+        val at = java.awt.geom.AffineTransform.getTranslateInstance(x.toDouble(), y.toDouble())
+        val shape = line.getOutline(at)
+        val all = letters.iterator
+        if (LOOKS.none { it in all.allAttributeKeys }) return draw(shape, color, null)
+        all.first()
+        while (all.index < all.endIndex) {
+            val from = all.index - all.beginIndex; val until = all.getRunLimit(LOOKS) - all.beginIndex
+            val area = at.createTransformedShape(line.getLogicalHighlightShape(from, until))
+            (all.getAttribute(TextAttribute.BACKGROUND) as? java.awt.Color)?.let { draw(area, it.rgb, null) }
+            val box = area.bounds2D
+            // Slanted letters lean out a little.
+            val left = if (from == 0) 50 else 0; val right = if (until == all.endIndex - all.beginIndex) 50 else 0
+            draw(shape, (all.getAttribute(TextAttribute.FOREGROUND) as? java.awt.Color)?.rgb ?: color, java.awt.geom.Rectangle2D.Double(box.x - left, box.y - 50, box.width + left + right, box.height + 100))
+            all.setIndex(until + all.beginIndex)
+        }
+    }
+
+    /** Where things land that are drawn now. */
+    internal open val place: java.awt.geom.AffineTransform get() = on!!.localToDeviceAsMatrix33.mat.let { java.awt.geom.AffineTransform(it[0], it[3], it[1], it[4], it[2], it[5]) }
+    fun setMatrix(matrix: Matrix?) { on!!.setMatrix(matrix?.skia ?: Matrix33.IDENTITY) }
+    private companion object { val LOOKS = setOf(TextAttribute.FOREGROUND, TextAttribute.BACKGROUND) }
+}
+
+/** Java's shapes for Skia. */
+internal val java.awt.Shape.skia: org.jetbrains.skia.Path get() {
+    val path = PathBuilder()
+    val walk = getPathIterator(null)
+    path.setFillType(if (walk.windingRule == 0) org.jetbrains.skia.PathFillMode.EVEN_ODD else org.jetbrains.skia.PathFillMode.WINDING)
+    val p = FloatArray(6)
+    while (!walk.isDone) {
+        when (walk.currentSegment(p)) { 0 -> path.moveTo(p[0], p[1]); 1 -> path.lineTo(p[0], p[1]); 2 -> path.quadTo(p[0], p[1], p[2], p[3]); 3 -> path.cubicTo(p[0], p[1], p[2], p[3], p[4], p[5]); else -> path.closePath() }
+        walk.next()
+    }
+    return path.detach()
 }

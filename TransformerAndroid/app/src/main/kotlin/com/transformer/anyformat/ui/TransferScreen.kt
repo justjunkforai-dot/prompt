@@ -1,8 +1,6 @@
 package com.transformer.anyformat.ui
 
-import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -102,14 +100,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.Haul
 import com.transformer.anyformat.music.Transfer
 import com.transformer.anyformat.music.Tune
 
-private fun browse(address: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
-private fun start(intent: Intent) { runCatching { App.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Library.fail("There's no app on this phone for that.") } }
+private fun browse(address: String) = outside(Uri.parse(address))
 
 /** Bringing playlists over from other apps. */
 @Composable internal fun TransferScreen() {
@@ -181,7 +177,7 @@ private fun start(intent: Intent) { runCatching { App.context.startActivity(inte
     if (isPasting) Sheet({ isPasting = false }, "Paste") { PasteForm { isPasting = false } }
     Transfer.haul?.let { haul -> Sheet({ Transfer.haul = null }) { ChooseLists(haul) } }
     Transfer.problem?.takeIf { Transfer.haul == null && !isPasting }?.let { problem ->
-        val settings = if ("Permissions" in problem) listOf(AlertButton("Open settings", strong = true) { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", App.context.packageName, null))) }) else emptyList()
+        val settings = if ("Permissions" in problem) listOf(AlertButton("Open settings", strong = true) { Permissions.settings() }) else emptyList()
         Alert("Transfer", problem, { Transfer.problem = null }, buttons = settings + AlertButton("OK"))
     }
 }

@@ -1,0 +1,133 @@
+name: Transformer Windows app
+on:
+  push:
+    paths: ['TransformerWindows/**', 'TransformerAndroid/app/src/main/kotlin/**', 'Transformer/Native/**', 'Transformer/Downloader/*.py', 'Transformer/scripts/build-deps.sh', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# Only the newest version matters.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run: { shell: bash }
+jobs:
+  # FFmpeg, 7-Zip and friends, and everything else that's written in C: built on Linux for Windows. [no pc] in the message of a commit skips all of it.
+  native:
+    if: ${{ !contains(github.event.head_commit.message, '[no pc]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: { LLVM_MINGW: /home/runner/llvm-mingw }
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: The compiler
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/tools.tar.xz" https://github.com/mstorsjo/llvm-mingw/releases/download/20251216/llvm-mingw-20251216-ucrt-ubuntu-22.04-x86_64.tar.xz
+          echo "db561734a05eb4a0695d5e901aadd6c1cda74bba4c9e102b677f81c6fd59849a  $RUNNER_TEMP/tools.tar.xz" | sha256sum -c -
+          mkdir -p "$LLVM_MINGW" && tar xJf "$RUNNER_TEMP/tools.tar.xz" -C "$LLVM_MINGW" --strip-components=1
+      - id: key
+        run: echo "key=windows-engines1-${{ hashFiles('Transformer/scripts/build-deps.sh', 'Transformer/scripts/patch-*.py') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: Transformer/build/deps/windows
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: windows-engines1-
+      - id: build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nasm ninja-build
+          pip install -q meson
+          Transformer/scripts/build-deps.sh windows
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Transformer/build/deps/windows
+          key: ${{ steps.build.outcome == 'success' && steps.key.outputs.key || format('windows-engines1-partial-{0}', github.run_id) }}
+      - run: TransformerWindows/scripts/build-native.sh
+      - run: TransformerWindows/scripts/build-shell.sh
+      - run: TransformerWindows/scripts/build-web.sh
+      - run: TransformerWindows/scripts/prepare-python.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          retention-days: 7
+          path: |
+            TransformerWindows/build/native/windows
+            TransformerWindows/build/web
+            TransformerWindows/build/python/windows
+  # The app: an installer, and a folder that runs from anywhere.
+  app:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - &java
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - &gradle
+        uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - &parts
+        uses: actions/download-artifact@v4
+        with: { name: native, path: TransformerWindows/build }
+      - run: cd TransformerWindows && ./gradlew --console=plain createReleaseDistributable
+      - shell: pwsh
+        run: TransformerWindows/scripts/package.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: Transformer-windows, path: TransformerWindows/build/out/Transformer-Setup.exe, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: Transformer-windows-portable, path: TransformerWindows/build/out/Transformer.zip, compression-level: 0 }
+  # On a real Windows: the parts by themselves, the app as a person uses it, and the way in and out of a PC.
+  test:
+    needs: app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [walk, install]
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v4
+        with: { pattern: Transformer-windows*, merge-multiple: true, path: out }
+      - shell: pwsh
+        run: TransformerWindows/scripts/check.ps1 -Part ${{ matrix.part }} -From out -Pictures pictures
+      - &small
+        if: always()
+        name: Small copies of the pictures in the log, for whoever can't download files from here
+        run: |
+          pip install -q pillow
+          python - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for file in sorted(pathlib.Path('pictures').rglob('*.png'))[:80]:
+              picture = Image.open(file).convert('RGB'); picture.thumbnail((1280, 1280))
+              small = io.BytesIO(); picture.save(small, 'JPEG', quality=72)
+              print('SCREEN', file.stem, base64.b64encode(small.getvalue()).decode())
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'windows-${{ matrix.part }}', path: pictures, if-no-files-found: ignore }
+  units:
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *java
+      - *gradle
+      - *parts
+      - run: cd TransformerWindows && ./gradlew --console=plain test
+      - if: always()
+        run: grep -rhoE "(CHECKED|SHOT) .*" TransformerWindows/build/test-results --include=*.xml | sort -u | head -300 || true
+      - if: always()
+        run: mkdir -p pictures && cp -r TransformerWindows/build/shots/. pictures/ 2>/dev/null || true
+      - *small
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-units, path: pictures, if-no-files-found: ignore }

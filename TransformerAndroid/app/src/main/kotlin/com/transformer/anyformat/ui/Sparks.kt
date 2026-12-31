@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -97,7 +96,7 @@ internal object Air {
     Box(Modifier.fillMaxSize().onPlaced { Air.origin = it.positionInWindow(); Air.size = it.size }.then(Watch)) {
         if (Air.acts.isNotEmpty()) Spacer(Modifier.fillMaxSize().smooth().drawBehind {
             val now = Air.now
-            val canvas = drawContext.canvas.nativeCanvas
+            val canvas = drawContext.canvas.plain
             canvas.save()
             canvas.translate(-Air.origin.x, -Air.origin.y)
             for (i in Air.acts.indices) { val act = Air.acts[i]; val time = if (act.start == 0L) 0f else (now - act.start) / 1e9f - act.wait; if (time in 0f..act.seconds) act.draw(canvas, time, density) }

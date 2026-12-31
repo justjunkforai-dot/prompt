@@ -107,6 +107,8 @@ object Permissions {
         runCatching { launch(missing.toTypedArray()) }.onFailure { this.then = null; then(false) }
     }
     internal fun answered(answers: Map<String, Boolean>) { then?.invoke(answers.values.all { it }); then = null }
+    /** Where the user can change their mind. */
+    fun settings() { runCatching { App.context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", App.context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     /** For the player's buttons and the progress of downloads. Without it both still work. */
     fun notifications() { if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS) {} }
 }

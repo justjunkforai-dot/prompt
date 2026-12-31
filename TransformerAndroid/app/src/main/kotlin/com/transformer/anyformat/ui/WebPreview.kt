@@ -7,18 +7,12 @@ import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,21 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.transformer.anyformat.core.App
-import com.transformer.anyformat.core.Fonts
-import java.io.File
 
 /** What to show in a web view: finished HTML, or a page on the phone with whatever lies next to it. */
-sealed interface WebPageOf { data class Text(val html: String, /** Transparent, for pictures. */ val isClear: Boolean = false) : WebPageOf; data class Local(val file: File) : WebPageOf }
-
 /** Documents as pages. Without scripts and without the internet: a file shouldn't tell anybody that it was opened. */
 @SuppressLint("SetJavaScriptEnabled") @Composable fun WebPreview(page: WebPageOf, finder: Finder, room: PaddingValues) {
     val context = LocalContext.current
@@ -84,17 +70,3 @@ sealed interface WebPageOf { data class Text(val html: String, /** Transparent, 
     FindBar(finder, "Find in this document", room)
 }
 internal fun outside(link: Uri) { runCatching { App.context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Library.fail("There's no app on this phone for this link.") } }
-
-/** All the letters of a font, and how they look in a text. A file can have several of them. */
-@Composable fun FontPreview(fonts: List<Fonts.Font>, room: PaddingValues) = SelectionContainer {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room.with(22.dp, top = 8.dp)), Arrangement.spacedBy(44.dp), Alignment.CenterHorizontally) {
-        for (font in fonts) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-            val family = remember(font) { FontFamily(font.face) }
-            @Composable fun Line(text: String, size: Int) = Text(text, style = TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.4f).sp))
-            Text(font.name, style = Type.footnote, color = Theme.second)
-            Line("Aa Bb Cc", 66)
-            Line("ABCDEFGHIJKLM\nNOPQRSTUVWXYZ\nabcdefghijklm\nnopqrstuvwxyz\n0123456789 !?&@#%()", 26)
-            for (size in listOf(12, 16, 20, 28, 40)) Line("The quick brown fox jumps over the lazy dog", size)
-        }
-    }
-}

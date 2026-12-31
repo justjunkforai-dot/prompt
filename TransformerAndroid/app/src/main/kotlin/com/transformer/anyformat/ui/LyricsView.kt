@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,9 +237,11 @@ private const val PAD = 12f
     val scroll = remember(flow) { ScrollableState { by -> flow.drag(by); touches++; by } }
     LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) touched() }
 
+    val tell by rememberUpdatedState(touched)
     val isDots = lines.getOrNull(flow.current)?.isDots == true
     Ticks(isDots && runs && Player.isPlaying)
-    Box(Modifier.fillMaxSize().scrollable(scroll, Orientation.Vertical, flingBehavior = fling).smooth()) {
+    // A tap beside the lines, or below the last one, brings the buttons back.
+    Box(Modifier.fillMaxSize().scrollable(scroll, Orientation.Vertical, flingBehavior = fling).pointerInput(Unit) { detectTapGestures { tell() } }.smooth()) {
         for (n in flow.first..flow.last) key(n) {
             val line = lines[n]
             val tap = { touched(); flow.back(); Player.seek(line.start + 0.01); Feel.tap(); if (!Player.isPlaying) Player.resume() }
