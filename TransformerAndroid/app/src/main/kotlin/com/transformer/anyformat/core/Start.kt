@@ -6,6 +6,7 @@ object Start {
         com.transformer.anyformat.music.Learned.readAhead()
         com.transformer.anyformat.music.Offline.start()
         com.transformer.anyformat.music.Player.start()
+        com.transformer.anyformat.music.WidgetFeed.start()
         Downloader.warmUp()
     }
 }

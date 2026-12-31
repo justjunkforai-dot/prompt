@@ -89,12 +89,13 @@ class ServiceTest {
         Tune.file(File(folder, "$title.wav").apply { writeBytes(Samples.tone(seconds.toDouble(), 300.0)) }).copy(title = title, artist = artist, duration = seconds.toDouble())
 
     @Test fun theControlsGoToOurPlayer() {
-        val songs = listOf(song("One"), song("Two"), song("Three"))
+        // Long ones: time goes by quickly in here.
+        val songs = listOf("One", "Two", "Three").map { song(it, seconds = 300) }
         Player.play(songs)
         wait("it plays") { browser.isPlaying && browser.currentMediaItem != null }
         assertEquals("One", browser.mediaMetadata.title.toString()); assertEquals("Artist of One", browser.mediaMetadata.artist.toString())
         assertEquals(3, browser.mediaItemCount)
-        wait("the length") { browser.duration == 20_000L }
+        wait("the length") { browser.duration == 300_000L }
         wait("time goes by") { browser.currentPosition > 300 }
         browser.pause()
         wait("it's paused") { !Player.isPlaying }
