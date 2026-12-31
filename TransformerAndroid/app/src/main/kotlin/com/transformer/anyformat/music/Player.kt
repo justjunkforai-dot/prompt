@@ -82,6 +82,8 @@ object Player {
     var isOpen by mutableStateOf(false)
     /** Something to read in passing, like a song that was skipped. */
     var notice by mutableStateOf<String?>(null)
+    /** Takes back what [notice] tells about. */
+    var remedy by mutableStateOf<Undo?>(null); private set
     /** Something that needs an answer. */
     var problem by mutableStateOf<Downloader.Problem?>(null)
     var loop by mutableStateOf<Loop?>(null); private set
@@ -198,7 +200,7 @@ object Player {
         saving?.cancel(); noticing?.cancel()
         decks.forEach { it.listener = null; it.release() }
         decks = emptyList(); side = 0; engine = null
-        repeating = Repeat.off; isShuffled = false; pace = 1f; notice = null; problem = null; unshuffled = emptyList(); flow = Flow(); lessons = 0; failures = 0; stopped = ""; pausedOutside = -10_000
+        repeating = Repeat.off; isShuffled = false; pace = 1f; notice = null; remedy = null; problem = null; unshuffled = emptyList(); flow = Flow(); lessons = 0; failures = 0; stopped = ""; pausedOutside = -10_000
         repairs.clear()
     }
 
@@ -1007,11 +1009,15 @@ object Player {
         tellSystem()
     }
 
-    fun say(text: String) {
+    /** With [undo] it stays longer, and there's a button that takes it back. */
+    fun say(text: String, undo: Undo? = null) {
         notice = text
+        remedy = undo
         noticing?.cancel()
-        noticing = task { delay(3500); notice = null }
+        noticing = task { delay(if (undo == null) 3500 else 7000); hush() }
     }
+    fun takeBack() { val undo = remedy ?: return; hush(); undo.act() }
+    private fun hush() { noticing?.cancel(); notice = null; remedy = null }
 
     // MARK: Video
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -129,19 +130,24 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     val gone = with(density) { (if (isArtist) hero - 150.dp else side + 20.dp).toPx() }
     val soft = with(density) { 48.dp.toPx() }
     val width = maxWidth
+    // Songs under a heading lie in shelves. What can be picked are the rows of the page itself.
+    val songs = remember(page) { page?.shelves.orEmpty().filter { it.title.isEmpty() }.flatMap { it.items }.filter { it.plays } }
+    val picking = rememberPicking()
     if (!isBare) PageGlow(cover.takeIf { it.art != null })
     if (isArtist) HeroPicture(cover, hero, pull)
-    Page(name, solid = { if (isBare) 1f else ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, end = { if (page != null) PageButtons(name, art, cover, page, isBare) }) { pad ->
+    Page(name, solid = { if (isBare) 1f else ((pull.up - gone + soft) / soft).coerceIn(0f, 1f) }, begin = if (picking.isOn) ({ PickAll(picking, songs) }) else null, low = { PickingBar(picking, songs, page?.let { folderOf(it, name) } ?: name) }, end = {
+        if (picking.isOn) PickDone(picking) else if (page != null) PageButtons(name, art, cover, page, isBare, if (songs.isEmpty()) null else picking::start)
+    }) { pad ->
         val moods = page?.shelves.orEmpty().map { if (it.title.isEmpty() && it.items.none(Tune::plays)) rememberRows(it.items, width) else null }
         val keys = remember(page) { page?.shelves.orEmpty().map { keysOf(it.items) } }
         LazyColumn(Modifier.fillMaxSize().pulled(pull), list, pad.withSides(if (isBare || isArtist) 0.dp else 8.dp, !isArtist)) {
             if (isArtist) item("head", "hero") { HeroTitle(cover, page?.detail ?: art.detail, page?.songs.orEmpty(), hero) }
-            else if (!isBare) item("head", "head") { Head(name, cover, art, page, side, pull) }
+            else if (!isBare) item("head", "head") { Head(name, cover, art, page, side, pull, !picking.isOn) }
             if (page == null) { item("waiting", "waiting") { Waiting(problem, SkeletonKind.rows, retry = retry) }; return@LazyColumn }
             page.shelves.forEachIndexed { n, shelf ->
                 val rows = moods.getOrNull(n)
                 if (rows != null) cardRows(rows, n * 4)
-                else if (shelf.title.isEmpty()) itemsIndexed(shelf.items, { m, _ -> "$n ${keys[n][m]}" }, { _, _ -> "tune" }) { m, tune -> TuneRow(tune, Modifier.comes(m).asRow(), shelf.items, art?.kind == "album") }
+                else if (shelf.title.isEmpty()) itemsIndexed(shelf.items, { m, _ -> "$n ${keys[n][m]}" }, { _, _ -> "tune" }) { m, tune -> Pickable(tune, picking, Modifier.comes(m).asRow()) { TuneRow(tune, Modifier, shelf.items, art?.kind == "album", !picking.isOn) } }
                 else item("shelf $n", "shelf") { ShelfView(shelf, Modifier.padding(top = if (n == 0) 14.dp else 24.dp), stacked = isArtist && n == 0, after = minOf(9, n * 4)) }
             }
             page.about?.let { item("about", "about") { About(it) } }
@@ -149,7 +155,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     }
 }
 
-@Composable private fun PageButtons(name: String, art: Tune?, cover: Tune, page: MusicPage, isBare: Boolean) {
+@Composable private fun PageButtons(name: String, art: Tune?, cover: Tune, page: MusicPage, isBare: Boolean, pick: (() -> Unit)?) {
     if (art != null && !isBare && art.kind != "song") {
         val keeps = MusicStore.keeps(art)
         // What's remembered has the page's real name and cover.
@@ -159,6 +165,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
     GlassMore { close ->
         var keeps by remember { mutableStateOf(false) }
         if (keeps) return@GlassMore KeepItems(page.songs, folderOf(page, name), { keeps = false }, close)
+        if (pick != null) MenuItem("Select songs", Icons.Rounded.CheckCircleOutline) { close(); pick() }
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close(); Put.next(page.songs) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(page.songs) }
         MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); Library.filing = page.songs }
@@ -169,7 +176,7 @@ internal fun LazyListScope.cardRows(rows: List<List<Tune>>, after: Int = 0) {
 }
 private fun folderOf(page: MusicPage, name: String) = listOfNotNull(page.artist, name).joinToString(" - ")
 
-@Composable private fun Head(name: String, cover: Tune, art: Tune?, page: MusicPage?, side: Dp, pull: Pull) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+@Composable private fun Head(name: String, cover: Tune, art: Tune?, page: MusicPage?, side: Dp, pull: Pull, hasButtons: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
     LivelyCover(side, pull) { CoverView(cover, it.floats(14.dp).zooms(LocalZoomKey.current, 14.dp), 14.dp, art) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
         Text(name, Modifier.semantics { heading() }, style = Type.title2, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -180,8 +187,8 @@ private fun folderOf(page: MusicPage, name: String) = listOfNotNull(page.artist,
         (page?.detail ?: art?.detail)?.let { Text(it, style = Type.footnote, color = Theme.second, textAlign = TextAlign.Center) }
     }
     val songs = page?.songs.orEmpty()
-    if (songs.isNotEmpty()) PlayButtons(songs, Modifier.widthIn(max = 420.dp))
-    if (page != null && songs.size > 1) KeepButtons(songs, folderOf(page, name), name) { Transfer.resume(again = true) }
+    if (songs.isNotEmpty() && hasButtons) PlayButtons(songs, Modifier.widthIn(max = 420.dp))
+    if (page != null && songs.size > 1 && hasButtons) KeepButtons(songs, folderOf(page, name), name) { Transfer.resume(again = true) }
 }
 
 /** Download, and save as a playlist: quieter than playing. */

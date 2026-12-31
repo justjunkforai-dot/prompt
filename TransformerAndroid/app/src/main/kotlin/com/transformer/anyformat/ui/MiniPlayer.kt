@@ -10,9 +10,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -99,9 +102,14 @@ internal object MiniFace {
 /** Something to read in passing, like a song that was skipped. */
 @Composable internal fun Notice(shows: Boolean, modifier: Modifier = Modifier, place: Modifier = Modifier) {
     val text = Player.notice
-    val last = remember { arrayOf("") }
-    if (text != null) last[0] = text
+    // What goes away still looks like it did.
+    val last = remember { arrayOf("" to false) }
+    if (text != null) last[0] = text to (Player.remedy != null)
+    val (words, canUndo) = last[0]
     AnimatedVisibility(text != null && shows, place, enter = fadeIn(Springs.swap) + scaleIn(Springs.swap, 0.86f) + expandVertically(Springs.of(0.46f, 0.84f)), exit = fadeOut(Springs.swap) + scaleOut(Springs.swap, 0.86f) + shrinkVertically(Springs.of(0.46f, 0.84f))) {
-        Text(last[0], modifier.padding(horizontal = 20.dp).glass(18.dp, smoked = true).padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.footnote.copy(fontWeight = FontWeight.Medium), textAlign = TextAlign.Center)
+        Row(modifier.padding(horizontal = 20.dp).glass(if (canUndo) 22.dp else 18.dp, smoked = true).padding(start = 16.dp, end = if (canUndo) 4.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(words, Modifier.weight(1f, fill = false).padding(vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.footnote.copy(fontWeight = FontWeight.Medium), textAlign = if (canUndo) TextAlign.Start else TextAlign.Center)
+            if (canUndo) Box(Modifier.tap(scale = 0.92f, onTap = { Feel.tap(); Player.takeBack() }).testTag("undo").heightIn(min = 44.dp).padding(horizontal = 14.dp), Alignment.Center) { Text("Undo", style = Type.footnote.copy(fontWeight = FontWeight.Bold), maxLines = 1) }
+        }
     }
 }

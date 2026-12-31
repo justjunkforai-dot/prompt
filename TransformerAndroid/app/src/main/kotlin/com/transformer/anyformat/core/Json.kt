@@ -34,6 +34,7 @@ object Beside {
     fun file(kind: String, name: String) = File(File(Paths.support, "beside/$kind").apply { mkdirs() }, hash(name))
     fun data(kind: String, name: String): ByteArray? = file(kind, name).takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
     fun keep(data: ByteArray, kind: String, name: String) { runCatching { file(kind, name).writeSafely(data) } }
+    fun remove(kind: String, name: String) { file(kind, name).delete() }
     inline fun <reified T> read(kind: String, name: String): T? = file(kind, name).readJson<T>()
     inline fun <reified T> write(value: T, kind: String, name: String) { runCatching { file(kind, name).writeJson(value) } }
 }

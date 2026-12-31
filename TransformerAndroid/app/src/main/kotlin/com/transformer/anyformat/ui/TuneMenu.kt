@@ -79,7 +79,7 @@ import com.transformer.anyformat.music.Tune
         val likes = MusicStore.likes(tune)
         MenuItem("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { close(); Put.next(listOf(tune)) }
         MenuItem("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { close(); Put.last(listOf(tune)) }
-        MenuItem(if (likes) "Remove from liked" else "Like", if (likes) Icons.Rounded.HeartBroken else Icons.Rounded.FavoriteBorder) { close(); Feel.tap(); MusicStore.toggleLike(tune) }
+        MenuItem(if (likes) "Remove from liked" else "Like", if (likes) Icons.Rounded.HeartBroken else Icons.Rounded.FavoriteBorder) { close(); Feel.tap(); if (likes) Player.say("Unliked “${tune.title}”", MusicStore.unlike(setOf(tune.id))) else MusicStore.toggleLike(tune) }
         MenuItem("Add to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); Library.filing = listOf(tune) }
         if (!tune.isLive) {
             if (tune.source != "file") MenuItem("Download", more = true) { leaf = Leaf.keep }
@@ -88,7 +88,7 @@ import com.transformer.anyformat.music.Tune
         }
     } else {
         val keeps = MusicStore.keeps(tune)
-        MenuItem(if (keeps) "Remove from library" else "Save to library", if (keeps) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd) { close(); Feel.tap(); MusicStore.toggleSaved(tune) }
+        MenuItem(if (keeps) "Remove from library" else "Save to library", if (keeps) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd) { close(); Feel.tap(); if (keeps) Player.say("Removed “${tune.title}”", MusicStore.unsave(setOf(tune.id))) else MusicStore.toggleSaved(tune) }
     }
     val kept = remember(tune) { MusicStore.file(tune) }
     val file = kept?.file ?: tune.file
