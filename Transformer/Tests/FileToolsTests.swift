@@ -134,4 +134,72 @@ final class FileToolsTests: XCTestCase {
         XCTAssertNotNil(facts["Changed"])
         XCTAssertEqual(FileFacts.dimensions(4032, 3024), "4032 × 3024 (12 megapixels)")
     }
+
+    // MARK: Cutting
+
+    func testCutTimes() {
+        var cut = Cut(length: 12.34)
+        XCTAssertTrue(cut.isWhole)
+        XCTAssertTrue(cut.arguments.isEmpty)
+        cut.start(at: 1.26)
+        XCTAssertEqual(cut.start, 1.3, accuracy: 0.0001)
+        cut.end(at: 12.31)
+        XCTAssertEqual(cut.end, 12.34, "the very end stays the very end")
+        XCTAssertEqual(cut.arguments, ["-ss", "1.30"])
+        cut.end(at: 4)
+        XCTAssertEqual(cut.arguments, ["-ss", "1.30", "-to", "4.00"])
+        // Neither end can pass the other one, or leave the recording.
+        cut.end(at: 0)
+        XCTAssertEqual(cut.end, 1.8, accuracy: 0.0001)
+        cut.start(at: 100)
+        XCTAssertEqual(cut.start, 1.3, accuracy: 0.0001)
+        cut.start(at: -5)
+        XCTAssertEqual(cut.start, 0)
+        cut.end(at: 100)
+        XCTAssertTrue(cut.isWhole)
+        XCTAssertEqual(cut.atMost(3).duration, 3, accuracy: 0.0001)
+        XCTAssertEqual(cut.atMost(30), cut)
+        XCTAssertEqual(Cut.text(62.5), "1:02.5")
+        XCTAssertEqual(Cut.text(3725.04), "1:02:05.0")
+        XCTAssertGreaterThan(Cut.pace(away: 0), Cut.pace(away: -90))
+    }
+
+    func testCuttingFiles() async throws {
+        let folder = try Paths.temporary(), video = folder.appendingPathComponent("clip.mp4")
+        try await Media.ffmpeg(["-filter_complex", "testsrc=s=321x241:d=6,scale=320:240[v];sine=d=6[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-g", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", video.path])
+        var part = Cut(length: 6)
+        part.start(at: 1.7)
+        part.end(at: 4.2)
+        for ext in ["mp4", "mkv", "mp3", "m4a", "wav", "flac"] {
+            let source = ext == "mp4" ? video : folder.appendingPathComponent("source." + ext)
+            if ext != "mp4" { try await Media.convert(video, to: source, ext: ext, quality: .balanced, progress: { _ in }) }
+            for isExact in [false, true] {
+                let made = try await Media.cut(source, part, exact: isExact, into: try Paths.temporary(), progress: { _ in })
+                let info = try XCTUnwrap(Media.probe(made), "\(ext) can't be read")
+                XCTAssertEqual(made.lastPathComponent, Paths.stem(source.lastPathComponent) + " cut." + ext)
+                XCTAssertEqual(info.duration, 2.5, accuracy: isExact ? 0.15 : 1, "\(ext), exact: \(isExact)")
+                XCTAssertEqual(info.has_video != 0, ["mp4", "mkv"].contains(ext))
+                XCTAssertNotEqual(info.has_audio, 0)
+                print("CHECKED cut \(ext) exact \(isExact): \(info.duration) s")
+            }
+        }
+        // Only without its sound.
+        let silent = try await Media.cut(video, Cut(length: 6), exact: false, sound: false, into: try Paths.temporary(), progress: { _ in })
+        let info = try XCTUnwrap(Media.probe(silent))
+        XCTAssertEqual(silent.lastPathComponent, "clip without sound.mp4")
+        XCTAssertEqual(info.has_audio, 0)
+        XCTAssertNotEqual(info.has_video, 0)
+        XCTAssertEqual(info.duration, 6, accuracy: 0.2)
+
+        let ringtone = folder.appendingPathComponent("tone.m4r")
+        try await Media.convert(video, to: ringtone, ext: "m4r", quality: .best, part: part, progress: { _ in })
+        XCTAssertEqual(try XCTUnwrap(Media.probe(ringtone)).duration, 2.5, accuracy: 0.15)
+
+        for time in [0, 2.5, 6] {
+            let still = folder.appendingPathComponent("still \(time).jpg")
+            try await Media.still(video, at: time, to: still)
+            let picture = try await Images.load(still)[0]
+            XCTAssertEqual(picture.width, 320, "at \(time)")
+        }
+    }
 }

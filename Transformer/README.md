@@ -38,6 +38,7 @@ Hold a file, or open it and tap •••, for everything that can be done with 
 - **Recently deleted.** What you delete stays for 30 days. The first folder leads there as long as there's something in it. Songs you get back are in your music again, too.
 - **Private.** A folder that only opens with Face ID, Touch ID or the code of your iPhone, and closes when you leave the app. Other apps and the Files app can't see it, and what's in it doesn't show up in your music. Deleting something in there is final.
 - **Duplicate, Info, Pin to the top**, and folders as a list or a grid. Info also tells the size and length of pictures and videos, how they're encoded and the SHA-256; every line can be copied.
+- **Cut…** for videos and sounds: two handles over the pictures or the sound wave, exact to a tenth of a second (move the finger away from them to be more precise). Saves the part as a new file without losing quality, or as an *exact cut*; also as a ringtone, a single picture, or the video without its sound.
 
 ### Downloading from links
 

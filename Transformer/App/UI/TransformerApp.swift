@@ -69,6 +69,7 @@ struct RootView: View {
         .sheet(item: $library.converting) { ConvertView(urls: $0.urls).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
         .sheet(item: $library.moving) { MoveView(urls: $0.urls).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
         .sheet(item: $library.informing) { InfoView(url: $0.urls[0]).asSheet().modifier(Covered(isPrivate: $0.isPrivate)) }
+        .fullScreenCover(item: $library.tool) { ToolView(tool: $0) }
         .sheet(item: $library.linking) { LinkView(address: $0.address).asSheet() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = sheets.open.isEmpty }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }

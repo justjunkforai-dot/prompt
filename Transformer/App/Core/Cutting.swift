@@ -27,6 +27,9 @@ struct Cut: Equatable {
     /// For FFmpeg, in front of the file that's read.
     var arguments: [String] { (start > 0 ? ["-ss", String(format: "%.2f", start)] : []) + (end < length ? ["-to", String(format: "%.2f", end)] : []) }
 
+    /// How fast the end of the part follows a finger that's this far away from it.
+    static func pace(away: Double) -> Double { abs(away) < 50 ? 1 : abs(away) < 130 ? 0.2 : 0.04 }
+
     static func tenth(_ time: Double) -> Double { (time * 10).rounded() / 10 }
     /// "1:02.5"
     static func text(_ time: Double) -> String {

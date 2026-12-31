@@ -447,6 +447,34 @@ final class Library: ObservableObject {
         }
     }
 
+    // MARK: Cutting
+
+    func cut(_ url: URL, _ part: Cut, exact: Bool, sound: Bool) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Cutting \(name)", name: name) { progress in
+            let made = try await Media.cut(url, part, exact: exact, sound: sound, into: try Paths.temporary(), progress: progress)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    func ringtone(_ url: URL, _ part: Cut) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Making a ringtone", name: name) { progress in
+            let made = try Paths.temporary().appendingPathComponent(Paths.stem(name) + ".m4r")
+            try await Media.convert(url, to: made, ext: "m4r", quality: .best, part: part.atMost(30), progress: progress)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    func still(_ url: URL, at time: Double) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Saving a picture", name: name) { _ in
+            let made = try Paths.temporary().appendingPathComponent(Paths.stem(name) + ".jpg")
+            try await Media.still(url, at: time, to: made)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
     // MARK: At the top
 
     func isPinned(_ url: URL) -> Bool { Paths.inside(url, Paths.documents).map(pins.contains) ?? false }
