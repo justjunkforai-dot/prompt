@@ -65,6 +65,8 @@ class FileToolsTest {
 
     // MARK: Recently deleted
 
+    @Test fun scansHaveGoodNames() = assertEquals("Scan 2026-12-31 at 09.05.pdf", com.transformer.anyformat.ui.Scan.name(java.time.LocalDateTime.of(2026, 12, 31, 9, 5)))
+
     @Test fun trash() {
         val trash = Trash(work)
         assertTrue(trash.items().isEmpty())

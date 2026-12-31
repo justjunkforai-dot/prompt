@@ -125,6 +125,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Only the door to the scanner; the scanner itself is part of Google's services on the phone.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(bom)
     testImplementation("androidx.compose.ui:ui-test-junit4")

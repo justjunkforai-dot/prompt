@@ -202,14 +202,14 @@ object Library {
 
     // MARK: Actions
 
-    /** Copies files in from other apps. */
-    fun add(uris: List<Uri>, thenOpen: Boolean = false) {
+    /** Copies files in from other apps. A single one can get another name. */
+    fun add(uris: List<Uri>, thenOpen: Boolean = false, named: String? = null) {
         if (uris.isEmpty()) return
         val folder = currentFolder
-        enqueue(if (uris.size == 1) "Adding ${nameOf(uris[0])}" else "Adding ${uris.size} files") { progress ->
+        enqueue(if (uris.size == 1) "Adding ${named ?: nameOf(uris[0])}" else "Adding ${uris.size} files") { progress ->
             Made(uris.mapIndexed { n, uri ->
                 currentCoroutineContext().ensureActive()
-                val target = Paths.unique(nameOf(uri), Paths.remaining(folder))
+                val target = Paths.unique(named ?: nameOf(uri), Paths.remaining(folder))
                 val input = App.context.contentResolver.openInputStream(uri) ?: throw AppError("This app didn't hand the file over.")
                 try { input.use { from -> target.outputStream().use { from.copyTo(it, 1 shl 18) } } } catch (e: Exception) { target.delete(); throw e }
                 progress((n + 1.0) / uris.size)

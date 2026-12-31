@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
@@ -295,6 +296,7 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
         MenuItem("From Files", Icons.Rounded.Folder) { open = false; addFiles() }
         MenuItem("From Photos", Icons.Rounded.Photo) { open = false; addPhotos() }
         if (!isPrivate) MenuItem("From a link", Icons.Rounded.Link) { open = false; Library.linking = "" }
+        if (Scan.isPossible) MenuItem("Scan paper", Icons.Rounded.DocumentScanner) { open = false; expecting(); Scan.start() }
     }
 }
 private fun addFiles() = expecting().also { Pick.files { Library.add(it) } }

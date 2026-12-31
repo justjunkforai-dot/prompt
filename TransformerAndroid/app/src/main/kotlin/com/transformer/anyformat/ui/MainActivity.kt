@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     private val asking = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers -> Permissions.answered(answers) }
     private val picking = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { Pick.picked(it) }
     private val proving = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Owner.answered(it.resultCode) }
+    private val scanning = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { Scan.done(it.resultCode, it.data) }
     private val photos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { Pick.picked(it) }
 
     override fun onCreate(state: Bundle?) {
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
         Permissions.launch = { asking.launch(it) }
         Owner.launch = { proving.launch(it) }
         Pick.openFiles = { picking.launch(it) }
+        Scan.open = { Scan.begin(this) { scanning.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) } }
         Pick.openPhotos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
         if (state == null) take(intent)
         if (Build.VERSION.SDK_INT < 30) Permissions.ask(Manifest.permission.WRITE_EXTERNAL_STORAGE) { Paths.documents.mkdirs(); Library.changed() }
@@ -44,7 +46,7 @@ class MainActivity : ComponentActivity() {
             Root()
         }
     }
-    override fun onDestroy() { if (isFinishing) { Permissions.launch = null; Owner.launch = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
+    override fun onDestroy() { if (isFinishing) { Permissions.launch = null; Owner.launch = null; Scan.open = null; Pick.openFiles = null; Pick.openPhotos = null }; super.onDestroy() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
     override fun onResume() { super.onResume(); Feel.use(window.decorView); Library.changed(); App.scope.launch { Comings.back() } }
     override fun onStop() { super.onStop(); Comings.gone() }
