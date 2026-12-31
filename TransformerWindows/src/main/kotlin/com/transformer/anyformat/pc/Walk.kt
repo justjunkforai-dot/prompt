@@ -260,7 +260,8 @@ internal object Walk {
             click("Maximize"); check("the button makes the window big") { big() }; delay(900); shot("whole screen")
             click("Restore"); check("and small again") { !big() && window.size == old.size }
             suspend fun pull(x: Int, y: Int) {
-                rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); val from = java.awt.MouseInfo.getPointerInfo().location
+                // In the middle of the bar: its upper edge makes the window higher.
+                scale.toFloat().let { point(Rect(0f, 14 * it, window.width * it, 20 * it), 0.55f) }; delay(400); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); val from = java.awt.MouseInfo.getPointerInfo().location
                 for (n in 1..12) { robot.mouseMove(from.x + x * n / 12, from.y + y * n / 12); delay(25) }
                 delay(200); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700)
             }

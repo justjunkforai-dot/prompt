@@ -296,7 +296,7 @@ final class ScreenTests: XCTestCase {
             for (name, place) in [("left edge", CGVector(dx: 0.055, dy: 0.5)), ("right edge", CGVector(dx: 0.945, dy: 0.5)), ("upper edge", CGVector(dx: 0.5, dy: 0.12)), ("lower edge", CGVector(dx: 0.5, dy: 0.88))] { check(name, wait: 1, at: place) }
             for wait in [0, 0.5, 1, 2, 4] { check("after pulling down", wait: wait) { app.swipeDown() } }
             for wait in [0, 0.5, 1, 2] { check("after going down and up", wait: wait) { app.swipeUp(); app.swipeDown() } }
-            for wait in [0.0, 1.0] { check("after many swipes", wait: wait) { for _ in 0..<5 { app.swipeUp() }; for _ in 0..<5 where !isInSight(zip) { app.swipeDown() } } }
+            for wait in [0.0, 1.0] { check("after many swipes", wait: wait) { for _ in 0..<5 { app.swipeUp() }; for _ in 0..<7 where !isInSight(zip) { app.swipeDown() } } }
             app.terminate()
         }
         print("CHECKED first taps: \(lost.count) lost: \(lost.joined(separator: "; "))")
@@ -346,7 +346,7 @@ final class ScreenTests: XCTestCase {
         checkEnd("the files")
         snap("70-big-files")
         let zip = app.buttons["Holiday.zip"].firstMatch
-        for _ in 0..<5 where !isInSight(zip) { app.swipeDown() }
+        for _ in 0..<7 where !isInSight(zip) { app.swipeDown() }
         // A list that still moves only stops when it's touched.
         sleep(2)
         zip.tap()
