@@ -144,7 +144,7 @@ fun Modifier.tap(enabled: Boolean = true, scale: Float = 0.965f, label: String? 
 
 /** White on white can't be read: switches that are on get a grey track. */
 @Composable fun SilverSwitch(on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, change: (Boolean) -> Unit) = Switch(on, change, modifier, enabled = enabled, colors = SwitchDefaults.colors(
-    checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF8A8D93), checkedBorderColor = Color.Transparent, uncheckedThumbColor = Color(0xFFB8BABF), uncheckedTrackColor = Color(0xFF2A2C30), uncheckedBorderColor = Color.Transparent))
+    checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF8A8D93), checkedBorderColor = Color.Transparent, uncheckedThumbColor = Color(0xFFB8BABF), uncheckedTrackColor = Color.White.copy(0.14f), uncheckedBorderColor = Color.Transparent))
 
 /** Two to four choices next to each other, with a pane that slides under the chosen one. */
 @Composable fun <T> Segments(choices: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, choose: (T) -> Unit) {
@@ -152,7 +152,7 @@ fun Modifier.tap(enabled: Boolean = true, scale: Float = 0.965f, label: String? 
         val width = maxWidth / choices.size
         val at by androidx.compose.animation.core.animateDpAsState(width * choices.indexOfFirst { it.first == chosen }.coerceAtLeast(0), Motion.snappy(), label = "segment")
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(at.roundToPx(), 0) }.size(width, 38.dp).padding(3.dp).clip(CircleShape).background(Color.White.copy(0.20f)))
-        Row { for ((value, name) in choices) Box(Modifier.size(width, 38.dp).tap(scale = 0.97f, role = Role.Tab) { choose(value) }.semantics { selected = value == chosen }, Alignment.Center) {
+        Row { for ((value, name) in choices) Box(Modifier.size(width, 38.dp).tap(scale = 0.97f, role = Role.Tab) { choose(value) }.semantics { selected = value == chosen; contentDescription = name }, Alignment.Center) {
             Text(name, style = Type.subheadline.copy(fontWeight = if (value == chosen) FontWeight.SemiBold else FontWeight.Medium), color = if (value == chosen) Color.White else Theme.second, maxLines = 1)
         } }
     }
