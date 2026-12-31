@@ -75,7 +75,7 @@ class PlayerTest {
         pass(0.1)
         asked.clear()
     }
-    private fun freshDecks() { decks.clear(); val scope = CoroutineScope(StandardTestDispatcher(clock)); decks += FakeDeck("A", clock, scope); decks += FakeDeck("B", clock, scope) }
+    private fun freshDecks() { decks.clear(); val scope = CoroutineScope(StandardTestDispatcher(clock)); decks += FakeDeck("A", { clock.currentTime }, scope); decks += FakeDeck("B", { clock.currentTime }, scope) }
     @After fun end() { player.reset(); clock.runCurrent(); Downloader.stub = null; Dispatchers.resetMain() }
 
     @Test fun oneSongAfterAnother() {

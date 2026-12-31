@@ -8,10 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestCoroutineScheduler
 
-/** Plays without a sound, by the clock of the test. */
-class FakeDeck(private val name: String, private val clock: TestCoroutineScheduler, private val scope: CoroutineScope) : Deck {
+/** Plays without a sound, by the clock of the test: [now] is in milliseconds. */
+class FakeDeck(private val name: String, private val now: () -> Long, private val scope: CoroutineScope) : Deck {
     override var listener: Deck.Listener? = null
     val discs = ArrayList<Disc>()
     /** What happened, in order. */
@@ -32,14 +31,14 @@ class FakeDeck(private val name: String, private val clock: TestCoroutineSchedul
 
     override val disc get() = discs.firstOrNull()
     override val status get() = if (!isOn || disc == null) Deck.Status.paused else if (isWaiting) Deck.Status.waiting else Deck.Status.playing
-    override val time get() = if (status == Deck.Status.playing) base + (clock.currentTime - since) / 1000.0 * speed else base
+    override val time get() = if (status == Deck.Status.playing) base + (now() - since) / 1000.0 * speed else base
     override var volume = 1f
     override var speed = 1f; set(value) { settle(); field = value; arm() }
     override var advances = false
     override val kind get() = SoundKind("Opus", 48000, 2, 0)
     override val screen get() = null
 
-    private fun settle() { base = time; since = clock.currentTime }
+    private fun settle() { base = time; since = now() }
     private fun length(disc: Disc) = lengths[disc.tune.title] ?: disc.tune.duration ?: 200.0
     private fun arm() {
         due?.cancel()
@@ -58,7 +57,7 @@ class FakeDeck(private val name: String, private val clock: TestCoroutineSchedul
         if (advances && discs.size > 1) {
             discs.removeAt(0)
             base = 0.0
-            since = clock.currentTime
+            since = now()
             log += "on to ${disc!!.tune.title}"
             listener?.ended(this, old)
             disc?.let { ready(it); listener?.arrived(this, it) }
@@ -70,26 +69,26 @@ class FakeDeck(private val name: String, private val clock: TestCoroutineSchedul
     override fun put(new: Disc, at: Double) {
         log += "put ${new.tune.title}" + if (at > 0) " at ${at.toInt()}" else ""
         discs.clear(); discs += new
-        base = at; since = clock.currentTime; isWaiting = true
+        base = at; since = now(); isWaiting = true
         due?.cancel()
         scope.launch {
             delay(latency)
             if (disc !== new) return@launch
-            since = clock.currentTime; isWaiting = false
+            since = now(); isWaiting = false
             ready(new); listener?.changed(this@FakeDeck); arm()
         }
     }
     override fun line(next: Disc) { log += "line ${next.tune.title}"; discs += next }
     override fun drop(old: Disc) { log += "drop ${old.tune.title}"; discs.remove(old) }
     override fun clear() { due?.cancel(); discs.clear(); isOn = false; base = 0.0; listener?.changed(this) }
-    override fun step() { log += "step"; if (discs.size > 1) { discs.removeAt(0); base = 0.0; since = clock.currentTime; ready(disc!!); arm() } }
+    override fun step() { log += "step"; if (discs.size > 1) { discs.removeAt(0); base = 0.0; since = now(); ready(disc!!); arm() } }
     override fun play() {
         if (isOn) return
         if (refusals > 0) { refusals--; listener?.changed(this); return }
         settle(); isOn = true; listener?.changed(this); arm()
     }
     override fun pause() { if (!isOn) return; settle(); isOn = false; due?.cancel(); listener?.changed(this) }
-    override fun seek(to: Double) { log += "seek ${to.toInt()}"; base = to; since = clock.currentTime; listener?.sought(this); arm() }
+    override fun seek(to: Double) { log += "seek ${to.toInt()}"; base = to; since = now(); listener?.sought(this); arm() }
     override fun release() = clear()
     /** Like a picture-in-picture window that's paused. */
     fun pauseFromOutside() = pause()

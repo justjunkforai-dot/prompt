@@ -77,7 +77,7 @@ object Player {
     private var pace by mutableStateOf(1f)
     var speed: Float
         get() = pace
-        set(value) { pace = value; decks.forEach { it.speed = value }; Beat.check(); tellSystem() }
+        set(value) { pace = value; decks.forEach { it.speed = value }; moved(); tellSystem() }
     /** The big player. */
     var isOpen by mutableStateOf(false)
     /** Something to read in passing, like a song that was skipped. */
@@ -218,7 +218,7 @@ object Player {
             // The next song will be tried again when its turn comes.
             if (upcoming?.disc === disc) dropUpcoming()
         }
-        override fun sought(deck: Deck) { if (deck === this@Player.deck && seeking) { seeking = false; Beat.check(); tellSystem() } }
+        override fun sought(deck: Deck) { if (deck === this@Player.deck && seeking) { seeking = false; moved(); tellSystem() } }
     }
     private val outside = object : Stage.Listener {
         override fun interrupted() {
@@ -272,7 +272,7 @@ object Player {
         isPlaying = false
         endFade()
         deck.pause()
-        Beat.check()
+        moved()
         tellSystem()
         saveSoon()
     }
@@ -338,7 +338,7 @@ object Player {
         if (on == isHeld || disc == null && on) return
         isHeld = on
         if (on) { endFade(); deck.pause() } else if (isPlaying && !isLoading && disc != null) sound()
-        Beat.check()
+        moved()
     }
 
     /** Shows another time while the sound is held. */
@@ -707,7 +707,7 @@ object Player {
         }
         if (hearing?.entry?.id != entry.id) listen()
         Beat.play(if (showsVideo || isLive) null else fileOf(new) ?: ownFile)
-        Beat.check()
+        moved()
         soundsSince = null
         heardOnce = false
         began = moment()
@@ -724,7 +724,6 @@ object Player {
         tellSystem()
         saveSoon()
         planIfNeeded()
-        MusicHaptics.prepare()
         // The song that plays gets the connection to itself first.
         task { delay(2500); if (new === disc) lookAhead() }
     }
@@ -1074,7 +1073,7 @@ object Player {
         if (deck.status == Deck.Status.playing && soundsSince == null) soundsSince = time
         // A song that came from an address may have been saved to the phone since it started.
         if (Beat.isDeaf && !isLive && !showsVideo && (time * 2).toInt() % 20 == 7) ownFile?.let(Beat::play)
-        Beat.check()
+        moved()
         // Only what's really played counts, not what's jumped over.
         hearing?.let { val step = time - it.last; if (step > 0 && step < 3) it.seconds += step; it.last = time }
         val part = loop
@@ -1101,7 +1100,7 @@ object Player {
         if (status == Deck.Status.paused) { ticking?.cancel(); ticking = null } else if (ticking?.isActive != true) tickSoon()
         if (isLive) onAir = deck.screen?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
         look()
-        Beat.check()
+        moved()
         tellSystem()
     }
 
@@ -1161,6 +1160,9 @@ object Player {
     val now: Double get() = if (disc == null || isLoading || seeking || isHeld) clock.time else deck.time
     /** How much of the song is here already, from 0 to 1. */
     val loaded: Float get() = disc?.let { if (it.ready.file != null) 1f else it.stream?.share } ?: 0f
+
+    /** The sound started, stopped, jumped, or got a new speed. What moves with it, and what's felt, has to know. */
+    private fun moved() { Beat.check(); MusicHaptics.refresh() }
 
     // MARK: Remembering
 

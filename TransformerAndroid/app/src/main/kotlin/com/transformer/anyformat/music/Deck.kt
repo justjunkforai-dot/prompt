@@ -210,9 +210,9 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     private fun plain(from: DataSource.Factory, address: Uri): MediaSource =
         ProgressiveMediaSource.Factory(from, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)).setLoadErrorHandlingPolicy(Patience).createMediaSource(MediaItem.fromUri(address))
 
-    /** The whole song as soon as it can be had: then the phone's radio may sleep, and a tunnel doesn't matter. On the mobile network only two minutes, in case the song is skipped. */
+    /** The whole song as soon as it can be had: then the phone's radio may sleep, and a tunnel doesn't matter. On the mobile network only two minutes, in case the song is skipped; but what's to be felt has to be known. */
     private class Room : DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), 90_000, 50_000, 30 * 60_000, 30 * 60_000, 800, 500, 1500, 800, C.LENGTH_UNSET, false, false, 0, false) {
-        override fun shouldContinueLoading(parameters: LoadControl.Parameters) = super.shouldContinueLoading(parameters) && !(SoundQuality.isMobile && parameters.bufferedDurationUs > 120_000_000)
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters) = super.shouldContinueLoading(parameters) && !(SoundQuality.isMobile && !MusicHaptics.isOn && parameters.bufferedDurationUs > 120_000_000)
     }
 
     /** While there's something left to play, it goes on trying. */

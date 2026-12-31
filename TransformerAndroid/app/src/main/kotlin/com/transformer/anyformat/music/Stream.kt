@@ -272,7 +272,7 @@ class Stream private constructor(
         /** The whole piece was read, so the connection can be used for the next one. */
         private fun finishPiece() { runCatching { stream?.close() }; stream = null; connection = null }
         private fun drop() { if (stream != null) runCatching { connection?.disconnect() }; stream = null; connection = null }
-        private fun finished() { if (file == null && folder != null && !isFilling && spec?.length == C.LENGTH_UNSET.toLong() && !SoundQuality.isMobile) fill() }
+        private fun finished() { if (file == null && folder != null && !isFilling && spec?.length == C.LENGTH_UNSET.toLong() && (!SoundQuality.isMobile || MusicHaptics.isOn)) fill() }
 
         override fun close() {
             drop()
