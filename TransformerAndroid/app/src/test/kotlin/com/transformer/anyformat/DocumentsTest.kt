@@ -91,6 +91,58 @@ class DocumentsTest : EngineTest() {
     }
 
     /** Lines of a PDF grow together again. */
+    /** The same few files as LibreOffice saves them in every format. */
+    private suspend fun office(): Map<String, java.io.File> {
+        val out = HashMap<String, java.io.File>()
+        java.util.zip.ZipInputStream(javaClass.getResourceAsStream("/office.zip")!!).use { zip -> while (true) { val entry = zip.nextEntry ?: break; out[entry.name.substringAfter('.')] = file(entry.name, zip.readBytes()) } }
+        return out
+    }
+    @Test fun documentsOfOtherPrograms() = test {
+        val files = office()
+        for (kind in listOf("docx", "doc", "odt", "rtf")) {
+            val doc = RichDoc.read(files.getValue(kind), FileKind.DOCUMENT)!!
+            val items = doc.blocks.filterIsInstance<RichDoc.Block.Item>()
+            assertEquals(kind, listOf("dot", "inner dot", "one", "two", "inner one"), items.map { item -> item.runs.joinToString("") { it.text } })
+            assertEquals(kind, listOf(false, false, true, true, true), items.map { it.ordered })
+            if (kind == "docx") assertEquals(listOf(0, 1, 0, 0, 1), items.map { it.level })
+            assertEquals(kind, "Annual report", doc.blocks.filterIsInstance<RichDoc.Block.Heading>().first().runs.joinToString("") { it.text })
+            val table = doc.blocks.filterIsInstance<RichDoc.Block.Table>().single().rows
+            assertEquals(kind, 46, table.size)
+            assertEquals(kind, listOf("Row 0", "text", "0.0", "multi\nline"), table[1].map { it.trim() })
+            assertEquals(kind, 1, doc.blocks.count { it is RichDoc.Block.Picture })
+            val runs = doc.blocks.filterIsInstance<RichDoc.Block.Paragraph>().first { it.runs.size > 5 }.runs
+            assertTrue(kind, runs.any { it.bold && it.text == "bold" } && runs.any { it.italic && it.text == "italic" } && runs.any { it.underline && it.text == "underlined" } && runs.any { it.strike && it.text == "struck" })
+        }
+    }
+    @Test fun slidesOfOtherPrograms() = test {
+        val files = office()
+        for (kind in listOf("pptx", "ppt", "odp")) {
+            val show = SlideShow.read(files.getValue(kind))
+            assertEquals(kind, 3, show.slides.size)
+            assertEquals(kind, 0xFF1F2A44.toInt(), show.slides[0].color)
+            assertEquals(kind, -1, show.slides[0].shapes.first { it.isTitle }.lines[0].looks[0].color)
+            assertEquals(kind, listOf(0, 1, 2, 0), show.slides[1].shapes.flatMap { it.lines }.filter { it.isItem }.map { it.level })
+            val shapes = show.slides[2].shapes
+            // Seven boxes in seven colours, the turned one and the two lines.
+            val boxes = shapes.filter { shape -> shape.lines.any { line -> line.runs.any { it.text == "Box" } } }
+            assertEquals(kind, listOf(0x4472C4, 0xED7D31, 0x70AD47, 0xFFC000, 0x5B9BD5, 0xA5A5A5, 0x264478), boxes.map { it.fill!! and 0xFFFFFF })
+            assertEquals(kind, 30.0, shapes.first { shape -> shape.lines.any { line -> line.runs.any { it.text == "Turned" } } }.box!!.turn, 0.5)
+            if (kind != "odp") assertEquals(kind, listOf("line", "lineUp"), shapes.map { it.form }.filter { "line" in it }.take(2))
+            assertEquals(kind, 1, shapes.count { it.picture != null && it.crop!![0] > 0.05 })
+            assertTrue(kind, shapes.flatMap { it.lines }.any { line -> line.align == 1 && line.runs.any { it.text == "right red" } })
+        }
+    }
+    @Test fun tablesOfOtherPrograms() = test {
+        val files = office()
+        for (kind in listOf("xls", "ods", "xlsx")) {
+            val sheets = Tables.read(files.getValue(kind))!!
+            assertEquals(kind, listOf("Sales", "Wide"), sheets.map { it.name })
+            assertEquals(kind, listOf("2024-01-01", "Item 1", "10"), sheets[0].rows[1].take(3))
+            assertEquals(kind, if (kind == "xlsx") "=C2*2" else "20", sheets[0].rows[1][3])
+            assertEquals(kind, 25, sheets[1].rows[0].size)
+        }
+    }
+
     @Test fun linesBecomeParagraphs() {
         assertEquals(listOf("The first line goes on in the second one.", "A new one that is broken in the middle."), Converter.paragraphs(listOf("The first line goes on in", "the second one.", "A new one that is bro-", "ken in the middle.")))
         assertEquals(listOf("one", "two", "• a", "• b"), Converter.paragraphs(listOf("one", "", "two", "• a", "• b")))

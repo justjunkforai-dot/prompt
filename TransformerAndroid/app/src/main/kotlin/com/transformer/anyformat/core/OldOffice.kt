@@ -213,7 +213,8 @@ internal object OldExcel {
 
 internal object OldWord {
     private class Look(val bold: Boolean = false, val italic: Boolean = false, val underline: Boolean = false, val strike: Boolean = false, val hidden: Boolean = false, val size: Int = 0, val picture: Int = -1, val special: Boolean = false)
-    private class Shape(val style: Int = 0, val inTable: Boolean = false, val endsRow: Boolean = false, val list: Int = 0, val level: Int = 0)
+    private class Shape(val style: Int = 0, val inTable: Boolean = false, val endsRow: Boolean = false, /** Nothing said: as the style has it */ val list: Int? = null, val level: Int? = null)
+    private class Style(val heading: Int?, val base: Int, val list: Int?, val level: Int?)
 
     fun read(file: File): RichDoc = Compound.reading("Word document") {
         val files = Compound(file)
@@ -274,13 +275,12 @@ internal object OldWord {
             var at = page + w.u8(page + (count + 1) * 4 + i * 13) * 2
             if (at == page) Shape() else {
                 val size = w.u8(at++).let { if (it == 0) w.u8(at++) * 2 else it * 2 - 1 }
-                var inTable = false; var endsRow = false; var list = 0; var level = 0
+                var inTable = false; var endsRow = false; var list: Int? = null; var level: Int? = null
                 changes(w, at + 2, at + size) { code, p -> when (code) { 0x2416 -> inTable = w.u8(p) == 1; 0x2417 -> endsRow = w.u8(p) == 1; 0x460B -> list = w.i16(p); 0x260A -> level = w.u8(p) } }
                 Shape(w.u16(at), inTable, endsRow, list, level)
             }
         }
-        val headings = headings(table, w.i32(0xA2), w.i32(0xA6))
-        val maker = Maker(headings, data)
+        val maker = Maker(styles(table, w.i32(0xA2), w.i32(0xA6)), numbered(table, w.i32(0x2E2), w.i32(0x2E6), w.i32(0x2EA), w.i32(0x2EE)), data)
 
         // The text lies in pieces all over the file.
         var at = w.i32(0x1A2)
@@ -311,18 +311,56 @@ internal object OldWord {
         return maker.finish()
     }
 
-    /** Which styles are headings: the first ones always, and "Title". */
-    private fun headings(t: Bytes, from: Int, size: Int): Map<Int, Int> {
-        val out = (1..9).associateWith { it }.toMutableMap()
+    /** Which styles are headings (the first ones always, and "Title") and which are lists. */
+    private fun styles(t: Bytes, from: Int, size: Int): Map<Int, Style> {
+        val out = HashMap<Int, Style>()
+        for (n in 1..9) out[n] = Style(n, -1, null, null)
         runCatching {
             val count = t.u16(from + 2)
+            val head = t.u16(from + 4)
             var at = from + 2 + t.u16(from)
-            for (i in 0 until count) { if (at + 4 > from + size) break; val long = t.u16(at); if (long > 0 && t.u16(at + 2) and 0xFFF == 62) out[i] = 1; at += 2 + long + (long and 1) }
+            for (i in 0 until count) {
+                if (at + 4 > from + size) break
+                val long = t.u16(at)
+                if (long >= head && head >= 10) {
+                    val known = t.u16(at + 2) and 0xFFF
+                    val kind = t.u16(at + 4)
+                    var list: Int? = null
+                    // "List Bullet 2" to 5 and "List Number 2" to 5 go inwards without a word about it.
+                    var level = if (known in 54..61) (known - 54) % 4 + 1 else null
+                    if (kind and 15 == 1) {
+                        val looks = at + 2 + head + 4 + t.u16(at + 2 + head) * 2
+                        val end = looks + 2 + t.u16(looks)
+                        if (end <= at + 2 + long) changes(t, looks + 4, end) { code, p -> when (code) { 0x460B -> list = t.i16(p); 0x260A -> level = maxOf(level ?: 0, t.u8(p)) } }
+                    }
+                    out[i] = Style(if (known in 1..9) known else if (known == 62) 1 else null, kind shr 4, list, level)
+                }
+                at += 2 + long + (long and 1)
+            }
+        }
+        return out
+    }
+    /** For every list: which of its levels count and which have dots. */
+    private fun numbered(t: Bytes, from: Int, size: Int, uses: Int, usesSize: Int): Map<Int, List<Boolean>> {
+        val out = HashMap<Int, List<Boolean>>()
+        if (size > 0 && usesSize > 0) runCatching {
+            val kinds = HashMap<Int, List<Boolean>>()
+            var at = from + 2 + t.u16(from) * 28
+            for (i in 0 until t.u16(from)) {
+                val list = from + 2 + i * 28
+                kinds[t.i32(list)] = List(if (t.u8(list + 26) and 1 == 1) 1 else 9) {
+                    val counts = t.u8(at + 4) !in setOf(23, 255)
+                    at += 28 + t.u8(at + 24) + t.u8(at + 25)
+                    at += 2 + t.u16(at) * 2
+                    counts
+                }
+            }
+            for (i in 0 until t.i32(uses)) kinds[t.i32(uses + 4 + i * 16)]?.let { out[i + 1] = it }
         }
         return out
     }
 
-    private class Maker(val headings: Map<Int, Int>, val data: Bytes?) {
+    private class Maker(val styles: Map<Int, Style>, val numbered: Map<Int, List<Boolean>>, val data: Bytes?) {
         private val doc = DocMaker()
         /** Instructions of the fields that are open; what comes out of a field stands behind them. */
         private val fields = ArrayList<StringBuilder>()
@@ -350,9 +388,12 @@ internal object OldWord {
 
         private fun end(c: Char, shape: Shape) {
             if (shape.inTable) { if (c != '\u0007') doc.line(true, null) else if (shape.endsRow) doc.row() else doc.cell(); hasWords = false; return }
-            val heading = headings[shape.style]
+            val chain = generateSequence(styles[shape.style]) { styles[it.base] }.take(20).toList()
+            val heading = chain.firstOrNull()?.heading
+            val list = shape.list ?: chain.firstNotNullOfOrNull { it.list } ?: 0
+            val level = shape.level ?: chain.firstNotNullOfOrNull { it.level } ?: 0
             // A break of the page stands alone, or takes the end of the paragraph with it.
-            if (c != '\u000C' || hasWords) doc.line(false, if (heading != null) { runs -> RichDoc.Block.Heading(minOf(heading, 6), runs) } else if (shape.list != 0) { runs -> RichDoc.Block.Item(false, shape.level, runs) } else null)
+            if (c != '\u000C' || hasWords) doc.line(false, if (heading != null) { runs -> RichDoc.Block.Heading(minOf(heading, 6), runs) } else if (list != 0) { runs -> RichDoc.Block.Item(numbered[list]?.let { it.getOrNull(minOf(level, it.size - 1)) } == true, level.coerceIn(0, 8), runs) } else null)
             if (c == '\u000C') doc.rule()
             hasWords = false
         }
@@ -517,7 +558,7 @@ internal object OldPowerPoint {
                 val texts = ArrayList<Text>()
                 for (part in within) if (part.type == 0xF00D) words(b.records(part.at, part.size), { texts += it }) { if (it.type == 0x0F9E) { val n = b.i32(it.at); outline.getOrNull(n)?.let { t -> used += n; texts += t } } }
                 val out = if (isMaster) slide.decoration else slide.shapes
-                val image = facts[0x104]?.let(::picture)?.let(RichDoc::picture) as? RichDoc.Block.Picture
+                val image = facts[0x104]?.let(::picture)?.let(RichDoc::picture)
                 if (image != null) out += SlideShow.Shape(place2, picture = image, crop = listOf(0x102, 0x100, 0x103, 0x101).map { (facts[it] ?: 0) / 65536.0 }.takeIf { c -> c.any { it != 0.0 } && c.all { it in 0.0..0.9 } && c[0] + c[2] < 0.95 && c[1] + c[3] < 0.95 })
                 val said = texts.filter { it.text.isNotBlank() }
                 if (said.isEmpty()) { if (image == null && (fill != null || line != null)) out += SlideShow.Shape(place2, fill = fill, edge = line, edgeWidth = (facts[0x1CB] ?: 9525) / 12700.0, form = form) }

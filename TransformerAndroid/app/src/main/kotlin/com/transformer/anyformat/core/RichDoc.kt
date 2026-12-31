@@ -118,6 +118,22 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
         }
 
         private val space = Regex("[ \t\r\n]+")
+        /** The words of a table cell, with its line breaks. */
+        private fun cellText(cell: XNode): String {
+            val out = StringBuilder()
+            fun walk(node: XNode) {
+                if (node.name == XNode.TEXT) { out.append(node.value.replace('\n', ' ').replace('\r', ' ')); return }
+                if (node.name == "script" || node.name == "style") return
+                val isBlock = node.name == "br" || node.name in blockTags
+                if (isBlock) out.append('\n')
+                node.children.forEach(::walk)
+                if (isBlock && node.name != "br") out.append('\n')
+            }
+            cell.children.forEach(::walk)
+            return out.lines().map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        }
+        /** Lists that go inwards by their style alone: "List Bullet 2". */
+        private val inwards = Regex("list(?: |_20_)(?:bullet|number|continue)?(?: |_20_)?([2-5])", RegexOption.IGNORE_CASE)
         private val blockTags = setOf("p", "div", "section", "article", "header", "footer", "main", "nav", "aside", "tr", "dt", "dd", "figure", "figcaption", "address", "body", "td", "th", "center")
 
         private class HtmlReader(val image: (String) -> ByteArray?, val looks: Map<String, String>) {
@@ -164,7 +180,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                     "table" -> {
                         flush()
                         val rows = node.findAll("tr").map { tr ->
-                            tr.elements.filter { it.name == "td" || it.name == "th" }.flatMap { cell -> listOf(cell.text.trim().replace(Regex("\\s+"), " ")) + List(((cell["colspan"]?.toIntOrNull() ?: 1).coerceIn(1, 100)) - 1) { "" } }
+                            tr.elements.filter { it.name == "td" || it.name == "th" }.flatMap { cell -> listOf(cellText(cell)) + List(((cell["colspan"]?.toIntOrNull() ?: 1).coerceIn(1, 100)) - 1) { "" } }
                         }.filter { it.isNotEmpty() }
                         // A table around a single cell, or around other tables, is there for the look of the page.
                         if (node.find("table") == null && (rows.size > 1 || (rows.firstOrNull()?.size ?: 0) > 1)) { blocks += Block.Table(rows); return }
@@ -209,10 +225,12 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
             val headings = hashMapOf("Title" to 1)
             /** Which list a paragraph belongs to, for styles that say so. */
             val lists = HashMap<String, XNode>()
+            val depths = HashMap<String, Int>()
             for (style in zip.xml("word/styles.xml")?.all("style").orEmpty()) {
                 val name = style.first("name")?.get("val").orEmpty().lowercase()
                 if (name.startsWith("heading ")) name.drop(8).toIntOrNull()?.let { headings[style["styleId"] ?: ""] = it }
                 style.first("pPr")?.first("numPr")?.let { lists[style["styleId"] ?: ""] = it }
+                inwards.matchEntire(name)?.let { depths[style["styleId"] ?: ""] = it.groupValues[1].toInt() - 1 }
             }
             val numbering = zip.xml("word/numbering.xml")
             val formats = numbering?.all("abstractNum").orEmpty().associate { a -> a["abstractNumId"] to a.all("lvl").associate { it["ilvl"] to (it.first("numFmt")?.get("val") !in setOf("bullet", "none")) } }
@@ -259,11 +277,13 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                     val number = look?.first("numPr") ?: lists[style]
                     val id = number?.first("numId")?.get("val")
                     if (level != null && runs.isNotEmpty()) doc.blocks += Block.Heading(level.coerceIn(1, 6), runs)
-                    else if (id != null && id != "0") { val depth = number.first("ilvl")?.get("val") ?: "0"; doc.blocks += Block.Item(ordered[id]?.get(depth) == true, depth.toIntOrNull() ?: 0, runs) }
+                    else if (id != null && id != "0") { val depth = number.first("ilvl")?.get("val") ?: "0"; doc.blocks += Block.Item(ordered[id]?.get(depth) == true, maxOf(depth.toIntOrNull() ?: 0, depths[style] ?: 0), runs) }
                     else if (runs.isNotEmpty() || after.isEmpty()) doc.blocks += Block.Paragraph(runs)
                     for (more in after) more()
                 }
-                fun text(cell: XNode): String = cell.elements.flatMap { if (it.name == "tbl") it.findAll("p") else if (it.name == "p") listOf(it) else it.findAll("p") }.joinToString("\n") { p -> p.findAll("t").joinToString("") { it.text } }
+                fun text(cell: XNode): String = cell.elements.flatMap { if (it.name == "tbl") it.findAll("p") else if (it.name == "p") listOf(it) else it.findAll("p") }.joinToString("\n") { p ->
+                    p.findAll("r").filter { !isOn(it.first("rPr")?.first("vanish")) }.joinToString("") { r -> r.elements.joinToString("") { when (it.name) { "t" -> it.text; "br", "cr" -> "\n"; "tab" -> "\t"; "noBreakHyphen" -> "-"; else -> "" } } }
+                }
                 for (c in node.elements) when (c.name) {
                     "p" -> paragraph(c)
                     "tbl" -> doc.blocks += Block.Table(c.all("tr").map { row ->
@@ -295,7 +315,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                         val (runs, pictures) = reader.read(c)
                         val depth = c["outline-level"]?.toIntOrNull() ?: reader.outline(c["style-name"])
                         if (c.name == "h" || depth != null) doc.blocks += Block.Heading((depth ?: 1).coerceIn(1, 6), runs)
-                        else if (level >= 0) doc.blocks += Block.Item(ordered[list]?.get((level + 1).toString()) == true, level, runs)
+                        else if (level >= 0) doc.blocks += Block.Item(ordered[list]?.get((level + 1).toString()) == true, maxOf(level, reader.depth(c["style-name"])), runs)
                         else if (runs.isNotEmpty() || pictures.isEmpty()) doc.blocks += Block.Paragraph(runs)
                         doc.blocks += pictures
                     }
@@ -317,8 +337,8 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
         internal class OpenText(val zip: Package, roots: List<XNode>) {
             private val looks = HashMap<String, Run>()
             private val outlines = HashMap<String, Int>()
+            private val parents = HashMap<String, String>()
             init {
-                val parents = HashMap<String, String>()
                 for (style in roots.flatMap { it.findAll("style") }) {
                     val name = style["name"] ?: continue
                     val look = style.first("text-properties")
@@ -332,6 +352,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
                 for (name in parents.keys) { var up: String? = name; var n = 0; while (up != null && up !in outlines && n++ < 20) up = parents[up]; outlines[up]?.let { outlines[name] = it } }
             }
             fun outline(style: String?) = outlines[style]
+            fun depth(style: String?) = listOfNotNull(style, parents[style]).firstNotNullOfOrNull { inwards.matchEntire(it)?.groupValues?.get(1)?.toInt() }?.minus(1) ?: 0
             fun read(node: XNode): Pair<List<Run>, List<Block>> {
                 val runs = ArrayList<Run>()
                 val pictures = ArrayList<Block>()
