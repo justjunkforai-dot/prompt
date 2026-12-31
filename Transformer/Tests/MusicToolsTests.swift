@@ -148,4 +148,110 @@ final class MusicToolsTests: XCTestCase {
         try await wait("without the part it goes on") { player.index == 1 && player.clock.time > 0.3 }
         XCTAssertTrue(player.isPlaying)
     }
+
+    // MARK: Undo
+
+    func testSongsComeBackToTheirPlaces() {
+        let songs = "abcdef".map { tune(String($0)) }
+        func names(_ gone: String, _ now: String) -> String {
+            MusicStore.putBack(Set(gone.map { tune(String($0)).id }), from: songs, into: now.map { tune(String($0)) }).map(\.title).joined()
+        }
+        XCTAssertEqual(names("bc", "adef"), "abcdef")
+        XCTAssertEqual(names("af", "bcde"), "abcdef")
+        XCTAssertEqual(names("abcdef", ""), "abcdef")
+        XCTAssertEqual(names("b", "xacdef"), "xbacdef", "what came in the meantime stays")
+        XCTAssertEqual(names("bc", "acdef"), "abcdef", "nothing is there twice")
+        XCTAssertEqual(names("f", "a"), "af", "the end may be nearer now")
+    }
+
+    func testUndoInTheLibrary() throws {
+        let store = MusicStore.shared, player = Player.shared, mark = String(UUID().uuidString.prefix(5)), songs = (1...4).map { tune("\(mark) \($0)") }
+        let first = store.makePlaylist("Undo \(mark)", songs), other = store.makePlaylist("Other \(mark)")
+        defer { store.deletePlaylist(first.id); store.deletePlaylist(other.id); store.unlike(Set(songs.map(\.id))) }
+        let place = store.all.playlists.firstIndex { $0.id == first.id }
+        player.say("Removed 2 songs", undo: store.remove([songs[0].id, songs[2].id], from: first.id))
+        XCTAssertEqual(store.playlist(first.id)?.tunes, [songs[1], songs[3]])
+        XCTAssertNotNil(player.remedy)
+        player.takeBack()
+        XCTAssertEqual(store.playlist(first.id)?.tunes, songs)
+        XCTAssertNil(player.notice)
+        XCTAssertNil(player.remedy)
+        player.say("Deleted", undo: store.deletePlaylist(first.id))
+        XCTAssertNil(store.playlist(first.id))
+        player.takeBack()
+        XCTAssertEqual(store.playlist(first.id)?.tunes, songs)
+        XCTAssertEqual(store.all.playlists.firstIndex { $0.id == first.id }, place)
+        store.like(all: songs)
+        XCTAssertEqual(Array(store.all.liked.prefix(4)), songs)
+        let undo = store.unlike([songs[1].id, songs[2].id])
+        XCTAssertFalse(store.likes(songs[1]))
+        undo()
+        XCTAssertEqual(Array(store.all.liked.prefix(4)), songs)
+        player.say("Something else")
+        XCTAssertNil(player.remedy, "there's nothing to take back any more")
+    }
+
+    // MARK: A picture of one's own
+
+    func testAPictureForAPlaylist() async throws {
+        let store = MusicStore.shared, list = store.makePlaylist("Picture \(UUID().uuidString.prefix(5))", [tune("One")])
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 500)).image { c in
+            UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 900, height: 500))
+            UIColor.blue.setFill(); c.fill(CGRect(x: 200, y: 0, width: 500, height: 500))
+        }
+        let made = await Pictures.square(try XCTUnwrap(wide.pngData())), small = try XCTUnwrap(made), image = try XCTUnwrap(UIImage(data: small)?.cgImage)
+        XCTAssertEqual([image.width, image.height], [600, 600])
+        XCTAssertLessThan(small.count, 120_000)
+        let nothing = await Pictures.square(Data("no picture".utf8))
+        XCTAssertNil(nothing)
+        store.setPicture(small, of: list.id)
+        let name = try XCTUnwrap(store.playlist(list.id)?.picture)
+        XCTAssertEqual(Beside.data("covers", name), small)
+        let shown = await Covers.load(PlaylistCover.tune(name), 48)
+        XCTAssertNotNil(shown, "it's shown like any other cover")
+        // It moves to another phone with the backup.
+        let backup = try store.backup()
+        store.setPicture(nil, of: list.id)
+        XCTAssertNil(store.playlist(list.id)?.picture)
+        XCTAssertNil(Beside.data("covers", name))
+        try store.restore(backup)
+        XCTAssertEqual(store.playlist(list.id)?.picture, name)
+        XCTAssertEqual(Beside.data("covers", name), small)
+        store.setPicture(nil, of: list.id)
+        store.deletePlaylist(list.id)
+    }
+
+    /// Playlists from before there were pictures, and those of a newer app.
+    func testOldPlaylistsStillOpen() throws {
+        let id = UUID().uuidString
+        let old = try JSONDecoder().decode(MusicStore.Contents.self, from: Data(#"{"playlists":[{"id":"\#(id)","name":"Old","tunes":[]}],"something new":1}"#.utf8))
+        XCTAssertEqual(old.playlists.first?.name, "Old")
+        XCTAssertNil(old.playlists.first?.picture)
+        XCTAssertTrue(old.added.isEmpty)
+    }
+
+    // MARK: Picking songs
+
+    func testPickingSongs() {
+        let songs = "abcd".map { tune(String($0)) }
+        var picking = SongPicking()
+        picking.start()
+        XCTAssertTrue(picking.isOn)
+        XCTAssertFalse(picking.hasAll([]))
+        picking.toggle(songs[2])
+        picking.toggle(songs[0])
+        XCTAssertEqual(picking.chosen(songs), [songs[0], songs[2]], "in the order of the list")
+        XCTAssertEqual(picking.chosen(Array(songs.prefix(2))), [songs[0]], "what a search hides isn't touched")
+        picking.toggleAll(songs)
+        XCTAssertTrue(picking.hasAll(songs))
+        picking.toggle(songs[1])
+        XCTAssertEqual(picking.chosen(songs).count, 3)
+        picking.toggleAll(songs)
+        picking.toggleAll(songs)
+        XCTAssertTrue(picking.chosen(songs).isEmpty)
+        picking.toggle(songs[1])
+        picking.stop()
+        XCTAssertFalse(picking.isOn)
+        XCTAssertTrue(picking.picked.isEmpty)
+    }
 }
