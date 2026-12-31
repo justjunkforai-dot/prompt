@@ -42,7 +42,7 @@ final class Player: NSObject, ObservableObject {
     /// Something to read in passing, like a song that was skipped.
     @Published private(set) var notice: String?
     /// Takes back what the notice is about, while it can be read.
-    @Published private(set) var remedy: (() -> Void)?
+    @Published private(set) var remedy: Undo?
     /// Something that needs an answer.
     @Published var problem: Downloader.Problem?
     let clock = Clock()
@@ -903,7 +903,7 @@ final class Player: NSObject, ObservableObject {
     }
 
     /// `undo`: puts back what the user just took away. Then there's more time to read, and a button.
-    func say(_ text: String, undo: (() -> Void)? = nil) {
+    func say(_ text: String, undo: Undo? = nil) {
         remedy = undo
         notice = text
         noticing?.cancel()
@@ -914,7 +914,7 @@ final class Player: NSObject, ObservableObject {
         let undo = remedy
         noticing?.cancel()
         hush()
-        undo?()
+        undo?.act()
     }
     private func hush() { notice = nil; remedy = nil }
 

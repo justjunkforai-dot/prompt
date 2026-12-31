@@ -185,7 +185,7 @@ final class MusicToolsTests: XCTestCase {
         XCTAssertEqual(Array(store.all.liked.prefix(4)), songs)
         let undo = store.unlike([songs[1].id, songs[2].id])
         XCTAssertFalse(store.likes(songs[1]))
-        undo()
+        undo.act()
         XCTAssertEqual(Array(store.all.liked.prefix(4)), songs)
         player.say("Something else")
         XCTAssertNil(player.remedy, "there's nothing to take back any more")

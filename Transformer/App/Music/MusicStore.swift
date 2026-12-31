@@ -2,6 +2,9 @@ import Combine
 import Foundation
 import SwiftUI
 
+/// Puts back what was just taken away.
+struct Undo { let act: () -> Void }
+
 /// What the user keeps: likes, playlists, history, downloads. One small file in Application Support.
 @MainActor
 final class MusicStore: ObservableObject {
@@ -110,11 +113,11 @@ final class MusicStore: ObservableObject {
         new.forEach { likeChanged?($0, true) }
     }
     /// Returns what brings them back.
-    @discardableResult func unlike(_ gone: Set<String>) -> () -> Void {
+    @discardableResult func unlike(_ gone: Set<String>) -> Undo {
         let old = all.liked, tunes = old.filter { gone.contains($0.id) }
         all.liked.removeAll { gone.contains($0.id) }
         tunes.forEach { likeChanged?($0, false) }
-        return { [weak self] in
+        return Undo { [weak self] in
             guard let self else { return }
             self.all.liked = Self.putBack(gone, from: old, into: self.all.liked)
             tunes.forEach { self.likeChanged?($0, true) }
@@ -125,10 +128,10 @@ final class MusicStore: ObservableObject {
     func toggleSaved(_ tune: Tune) {
         if keeps(tune) { all.saved.removeAll { $0.id == tune.id } } else { note([tune]); all.saved.insert(tune, at: 0) }
     }
-    @discardableResult func unsave(_ gone: Set<String>) -> () -> Void {
+    @discardableResult func unsave(_ gone: Set<String>) -> Undo {
         let old = all.saved
         all.saved.removeAll { gone.contains($0.id) }
-        return { [weak self] in if let self { self.all.saved = Self.putBack(gone, from: old, into: self.all.saved) } }
+        return Undo { [weak self] in if let self { self.all.saved = Self.putBack(gone, from: old, into: self.all.saved) } }
     }
 
     /// Songs come back to where they were. What happened in the meantime stays.
@@ -177,23 +180,23 @@ final class MusicStore: ObservableObject {
         return added
     }
     /// Returns what brings it back, to where it was.
-    @discardableResult func deletePlaylist(_ id: UUID) -> () -> Void {
-        guard let place = all.playlists.firstIndex(where: { $0.id == id }) else { return {} }
+    @discardableResult func deletePlaylist(_ id: UUID) -> Undo {
+        guard let place = all.playlists.firstIndex(where: { $0.id == id }) else { return Undo {} }
         let old = all.playlists.remove(at: place)
         // As long as it can come back, its picture has to stay.
         if let picture = old.picture {
             Task { try? await Task.sleep(nanoseconds: 30_000_000_000); if !all.playlists.contains(where: { $0.picture == picture }) { Beside.remove("covers", picture) } }
         }
-        return { [weak self] in
+        return Undo { [weak self] in
             guard let self, self.playlist(id) == nil else { return }
             self.all.playlists.insert(old, at: min(place, self.all.playlists.count))
         }
     }
     /// Takes songs out of a playlist. Returns what puts them back.
-    @discardableResult func remove(_ gone: Set<String>, from id: UUID) -> () -> Void {
-        guard let old = playlist(id)?.tunes else { return {} }
+    @discardableResult func remove(_ gone: Set<String>, from id: UUID) -> Undo {
+        guard let old = playlist(id)?.tunes else { return Undo {} }
         change(id) { $0.tunes.removeAll { gone.contains($0.id) } }
-        return { [weak self] in self?.change(id) { $0.tunes = Self.putBack(gone, from: old, into: $0.tunes) } }
+        return Undo { [weak self] in self?.change(id) { $0.tunes = Self.putBack(gone, from: old, into: $0.tunes) } }
     }
     /// A cover of the user's own, as a small JPEG. Nil goes back to the covers of the songs.
     func setPicture(_ data: Data?, of id: UUID) {
