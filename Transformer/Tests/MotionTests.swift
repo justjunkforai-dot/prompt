@@ -68,6 +68,33 @@ final class MotionTests: XCTestCase {
         }
     }
 
+    /// Lying down, the page without any files is higher than the screen: its last button has to come out above the bars.
+    @MainActor func testEmptyPageLyingDown() async throws {
+        let folder = try Paths.temporary().appendingPathComponent("nothing", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for size in [CGSize(width: 874, height: 402), CGSize(width: 667, height: 375), CGSize(width: 320, height: 568)] {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = UIHostingController(rootView: TabView { NavigationStack { FolderView(folder: folder).endsAboveBars() }.tabItem { Text("Files") } }.environmentObject(Library()))
+            window.isHidden = false
+            func rooms(_ view: UIView) -> [UIScrollView] { ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(rooms) }
+            var found: UIScrollView?
+            for _ in 0..<100 where found == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                found = rooms(window).first { $0.contentSize.height > 250 && $0.bounds.width > size.width * 0.8 }
+            }
+            if found == nil { print("CHECKED empty page at \(size): only \(rooms(window).map { "\($0.bounds.size) with \($0.contentSize)" }) in \(window.bounds.size)") }
+            let room = try XCTUnwrap(found, "the page should scroll at \(size)")
+            let seen = room.bounds.height - room.adjustedContentInset.top - room.adjustedContentInset.bottom
+            print("CHECKED empty page at \(size): \(room.contentSize.height) high, \(seen) of it seen, room at the bottom \(room.adjustedContentInset.bottom), scrolls: \(room.isScrollEnabled)")
+            XCTAssert(room.isScrollEnabled)
+            if size.height < 420 { XCTAssertGreaterThan(room.contentSize.height, seen, "lying down there's more than fits") }
+            XCTAssertGreaterThan(room.adjustedContentInset.bottom, 30, "the last button ends above the bars")
+            window.isHidden = true
+        }
+    }
+
     /// The background is made from any cover, also from strange ones, and white text stays readable on it.
     @MainActor func testLivingBackgrounds() async throws {
         func plain(_ color: UIColor, _ size: CGSize) -> UIImage { UIGraphicsImageRenderer(size: size).image { color.setFill(); $0.fill(CGRect(origin: .zero, size: size)) } }

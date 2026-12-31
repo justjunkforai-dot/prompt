@@ -83,8 +83,9 @@ object Sheets { var open by mutableIntStateOf(0) }
 @Composable fun MenuLine() = Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 0.7.dp, max = 0.7.dp).background(Color.White.copy(0.10f)))
 
 /** A question in the middle of the screen. [buttons] stand below each other, the last one is the way out. */
-@Composable fun Alert(title: String, text: String? = null, close: () -> Unit, content: @Composable (ColumnScope.() -> Unit)? = null, buttons: List<AlertButton> = listOf(AlertButton("OK"))) = Dialog(close) {
-    Column(Modifier.widthIn(max = 330.dp).background(Color(0xFF1B1C20), RoundedCornerShape(28.dp)).border(0.7.dp, Theme.edge, RoundedCornerShape(28.dp)).padding(20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+@Composable fun Alert(title: String, text: String? = null, close: () -> Unit, content: @Composable (ColumnScope.() -> Unit)? = null, buttons: List<AlertButton> = listOf(AlertButton("OK"))) = Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    // With the usual width, a field for text in here never came to rest.
+    Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp).widthIn(max = 330.dp).background(Color(0xFF1B1C20), RoundedCornerShape(28.dp)).border(0.7.dp, Theme.edge, RoundedCornerShape(28.dp)).padding(20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
         Text(title, style = Type.headline, textAlign = TextAlign.Center)
         text?.let { Text(it, style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center) }
         content?.invoke(this)

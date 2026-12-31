@@ -1,3 +1,5 @@
+import SwiftUI
+import WidgetKit
 import XCTest
 @testable import Transformer
 
@@ -16,6 +18,20 @@ final class WidgetTests: XCTestCase {
         let url = try Paths.temporary().appendingPathComponent(name)
         try Samples.tone(seconds: 30, pitch: 330).write(to: url)
         return Tune.file(url)
+    }
+
+    // Each kind of button for Control Center for itself: WidgetKit stops the whole process when it doesn't like one.
+    func testControlForSearching() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no controls here") }
+        _ = ControlWidgetButton(action: GoIntent("search")) { Label("Search music", systemImage: "magnifyingglass") }
+    }
+    func testControlForPressing() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no controls here") }
+        _ = ControlWidgetButton(action: PressIntent("next")) { Label("Next song", systemImage: "forward.fill") }
+    }
+    func testControlForSwitching() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no controls here") }
+        _ = ControlWidgetToggle("Transformer", isOn: true, action: PlayingIntent()) { on in Label(on ? "Playing" : "Paused", systemImage: "play.fill") }
     }
 
     func testTimeGoingByIsNoNews() {

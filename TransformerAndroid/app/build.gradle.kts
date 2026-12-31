@@ -32,11 +32,21 @@ android {
         }
     }
     buildTypes {
+        // Everything that runs on a phone is in the app that gets installed, but not the samples for trying it out.
+        all { buildConfigField("boolean", "SAMPLES", "false") }
+        debug { buildConfigField("boolean", "SAMPLES", "true") }
         release {
             signingConfig = signingConfigs.findByName("own") ?: signingConfigs["debug"]
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The same as the installed app, with samples: what :walk walks through.
+        create("walk") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs["debug"]
+            buildConfigField("boolean", "SAMPLES", "true")
         }
     }
     compileOptions {
@@ -45,7 +55,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging {
-        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")
+        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES", "org/bouncycastle/pqc/**", "org/bouncycastle/x509/**")
         // Python looks for its own libraries as files.
         jniLibs.useLegacyPackaging = false
     }
@@ -55,6 +65,8 @@ android {
         unitTests.all {
             // The engines, built for this computer: scripts/build-native.sh linux
             it.systemProperty("java.library.path", rootProject.file("build/linux").path)
+            // Without this, Java can't write file names like “日本.txt” on some machines.
+            it.environment("LC_ALL", "C.UTF-8")
             it.systemProperty("fixtures", rootProject.file("../Transformer/Tests/Fixtures").path)
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true; events("failed", "skipped") }
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
