@@ -3,6 +3,7 @@ package com.transformer.anyformat.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,7 +100,8 @@ object Motion {
     val colors = darkColorScheme(primary = Color.White, onPrimary = Color.Black, secondary = Color(0xFFBFC2C8), background = Theme.ink, onBackground = Color.White, surface = Theme.charcoal, onSurface = Color.White,
         surfaceVariant = Color(0xFF26282C), onSurfaceVariant = Color(0xFFC9CBD0), surfaceContainer = Color(0xFF1B1C1F), surfaceContainerHigh = Color(0xFF232529), surfaceContainerHighest = Color(0xFF2B2D32), outline = Color(0xFF54565C))
     MaterialTheme(colors, typography = Typography(bodyLarge = Type.body, bodyMedium = Type.subheadline, bodySmall = Type.caption, titleLarge = Type.title2, titleMedium = Type.headline, labelLarge = Type.headline)) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        val usual = LocalOverscrollFactory.current
+        CompositionLocalProvider(LocalContentColor provides Color.White, LocalOverscrollFactory provides remember(usual) { usual as? LightStretch ?: usual?.let(::LightStretch) }, content = content)
     }
 }
 

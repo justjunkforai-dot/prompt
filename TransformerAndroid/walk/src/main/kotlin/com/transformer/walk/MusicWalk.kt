@@ -211,6 +211,27 @@ class MusicWalk : Walk() {
         assertTrue("the search bar didn't answer: $missed", missed.isEmpty())
     }
 
+    /** Buttons answer right after a list was pushed against its end, and also much later. */
+    @Test fun tapsAtTheEnd() {
+        shell("settings put system font_scale 1.5")
+        val missed = ArrayList<String>()
+        try {
+            start()
+            find(tag("music-search")); tap(By.desc("Library")); find(tag("library-Saved")); sleep(1000)
+            for (wait in longArrayOf(0, 150, 400, 1000, 5000)) {
+                // Quick, and further than the list goes.
+                repeat(3) { phone.swipe(width / 2, height * 7 / 10, width / 2, height * 3 / 10, 6) }
+                val at = find(tag("library-Saved")).visibleCenter
+                sleep(wait)
+                phone.click(at.x, at.y)
+                val opened = phone.wait(androidx.test.uiautomator.Until.gone(tag("library-Saved")), 10000) == true
+                say("a tap $wait ms after the end of the list: ${if (opened) "fine" else "NOT answered"}")
+                if (!opened) missed += "$wait ms" else { phone.pressBack(); find(tag("library-Saved")); sleep(1500) }
+            }
+        } finally { shell("settings put system font_scale 1.0") }
+        assertTrue("taps that did nothing, so long after the end of the list: $missed", missed.isEmpty())
+    }
+
     /** Very large letters, and the phone lying on its side: everything can still be reached. */
     @Test fun bigLettersAndLyingDown() {
         shell("settings put system font_scale 1.5")
