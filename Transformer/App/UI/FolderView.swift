@@ -148,12 +148,13 @@ struct FolderView: View {
                 if library.isPinned(item.url) { Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.silver).accessibilityLabel("Pinned") }
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
-            .contentShape(Rectangle())
+            // The whole pane is the button, up to its edges.
+            .padding(.horizontal, 14).padding(.vertical, 6).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .allowsHitTesting(!editMode.isEditing)
         .accessibilityIdentifier(item.url.lastPathComponent)
-        .padding(.horizontal, 14).padding(.vertical, 6).pane(18)
+        .pane(18)
         .modifier(PlainRow())
         .contextMenu { menu(for: item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -224,10 +225,10 @@ struct FolderView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityIdentifier(id)
-        .padding(.horizontal, 14).padding(.vertical, 10).pane(18)
+        .pane(18)
         .modifier(PlainRow())
     }
 

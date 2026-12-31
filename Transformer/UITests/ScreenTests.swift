@@ -270,6 +270,38 @@ final class ScreenTests: XCTestCase {
         if field.exists, field.isHittable { for (n, one) in frames.enumerated() { XCTAssertFalse(one.intersects(field.frame), "\(names[n]) covers the search") } }
     }
 
+    /// How often the first tap is lost, and when. A finger doesn't wait for a list to come to rest, and it doesn't always hit the middle.
+    func testFirstTaps() throws {
+        continueAfterFailure = true
+        var lost: [String] = []
+        for letters in ["", "UICTContentSizeCategoryAccessibilityL"] {
+            start(["-samples"] + (letters.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", letters]), in: "Files")
+            let zip = app.buttons["Holiday.zip"].firstMatch, open = app.buttons["Extract"].firstMatch, size = letters.isEmpty ? "normal letters" : "big letters"
+            XCTAssert(zip.waitForExistence(timeout: 20))
+            sleep(3)
+            func check(_ what: String, wait: Double, at place: CGVector = CGVector(dx: 0.5, dy: 0.5), before: () -> Void = {}) {
+                before()
+                usleep(UInt32(wait * 1_000_000))
+                guard zip.exists, zip.isHittable else { print("CHECKED first tap, \(size), \(what), \(wait) s: not in sight"); return }
+                let frame = zip.frame
+                zip.coordinate(withNormalizedOffset: place).tap()
+                let works = open.waitForExistence(timeout: 5)
+                print("CHECKED first tap, \(size), \(what), \(wait) s: \(works ? "opened" : "LOST"), \(frame) -> \(works ? .zero : zip.frame)")
+                if !works { lost.append("\(size), \(what), \(wait) s"); snap("120-lost-\(lost.count)"); if open.exists == false { zip.tap(); _ = open.waitForExistence(timeout: 5) } }
+                if open.exists { app.navigationBars.buttons.element(boundBy: 0).tap(); _ = zip.waitForExistence(timeout: 5) }
+            }
+            check("at rest", wait: 1)
+            for wait in [0, 0.5, 1.5] { check("after coming back", wait: wait) }
+            for (name, place) in [("left edge", CGVector(dx: 0.055, dy: 0.5)), ("right edge", CGVector(dx: 0.945, dy: 0.5)), ("upper edge", CGVector(dx: 0.5, dy: 0.12)), ("lower edge", CGVector(dx: 0.5, dy: 0.88))] { check(name, wait: 1, at: place) }
+            for wait in [0, 0.5, 1, 2, 4] { check("after pulling down", wait: wait) { app.swipeDown() } }
+            for wait in [0, 0.5, 1, 2] { check("after going down and up", wait: wait) { app.swipeUp(); app.swipeDown() } }
+            for wait in [0, 1] { check("after many swipes", wait: wait) { for _ in 0..<5 { app.swipeUp() }; for _ in 0..<5 where !(zip.exists && zip.isHittable) { app.swipeDown() } } }
+            app.terminate()
+        }
+        print("CHECKED first taps: \(lost.count) lost: \(lost.joined(separator: "; "))")
+        XCTAssert(lost.isEmpty, "\(lost.count) first taps were lost: \(lost.joined(separator: "; "))")
+    }
+
     /// The last line of a long list has to come out above the small player, not under it.
     private func checkEnd(_ what: String) {
         for _ in 0..<5 { app.swipeUp() }
@@ -600,11 +632,14 @@ extension ScreenTests {
         app.buttons["loop"].tap()
 
         app.buttons["now-queue"].tap()
-        XCTAssert(app.buttons["queue-save"].waitForExistence(timeout: 10))
+        // iOS 27 doesn't always call a menu a button.
+        let save = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'queue-save' OR label == 'Save the queue as a playlist'")).firstMatch
+        if !save.waitForExistence(timeout: 10) { for start in 0..<4 { print("CHECKED tree queue: " + app.debugDescription.dropFirst(start * 900).prefix(900).replacingOccurrences(of: "\n", with: " | ")) } }
+        XCTAssert(save.exists, "the queue can be saved")
         // The queue has to have come to rest first.
         sleep(2)
-        app.buttons["queue-save"].tap()
-        if !app.buttons["Save as a new playlist…"].waitForExistence(timeout: 6) { print("CHECKED the queue's menu didn't open at first"); snap("108b-queue-menu"); app.buttons["queue-save"].tap() }
+        save.tap()
+        if !app.buttons["Save as a new playlist…"].waitForExistence(timeout: 6) { print("CHECKED the queue's menu didn't open at first"); snap("108b-queue-menu"); save.tap() }
         XCTAssert(app.buttons["Save as a new playlist…"].waitForExistence(timeout: 10))
         app.buttons["Save as a new playlist…"].tap()
         XCTAssert(app.alerts.buttons["Save"].waitForExistence(timeout: 10))
@@ -1140,7 +1175,10 @@ extension ScreenTests {
         // Widgets come and go while they're drawn anew, so only their places at one moment count.
         let area = board.frame
         let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { !$0.isEmpty && area.contains($0) }
-        let highest = try XCTUnwrap(searches.min { $0.minY < $1.minY })
+        print("CHECKED widgets: called Search are \(searches)")
+        // iOS 27 doesn't tell about each button in a widget any more. The four lie in the four corners of the first widget, and this one comes first.
+        let first = try XCTUnwrap(board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { $0.width > 120 && $0.width < 200 && area.contains($0) }.min { $0.minY < $1.minY })
+        let highest = searches.filter { $0.midY < area.midY }.min { $0.minY < $1.minY } ?? CGRect(x: first.minX + first.width * 0.27, y: first.minY + first.height * 0.27, width: 0, height: 0)
         board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: highest.midX - area.minX, dy: highest.midY - area.minY)).tap()
         XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
         XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "at the search")
