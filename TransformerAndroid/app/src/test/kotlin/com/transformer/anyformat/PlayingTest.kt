@@ -32,7 +32,7 @@ import org.junit.Test
 
 /** The player's thinking, without sound and by a clock that jumps. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PlayerTest {
+class PlayingTest {
     private val clock = TestCoroutineScheduler()
     private val decks = ArrayList<FakeDeck>()
     private val stage = FakeStage()
