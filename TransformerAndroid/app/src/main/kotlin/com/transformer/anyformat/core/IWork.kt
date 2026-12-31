@@ -34,6 +34,9 @@ internal object IWork {
     private class Objects(val zip: Package) {
         private val places = HashMap<Long, Triple<ByteArray, Int, Int>>()
         val kinds = HashMap<Long, Int>()
+        /** In a broken file a group can hold itself. */
+        var depth = 0
+        var steps = 0
         init {
             if (zip.members.any { it.endsWith(".iwpv2") || it.endsWith(".iwph") }) Compound.locked()
             // Some versions put everything into a zip within the zip.
@@ -196,6 +199,11 @@ internal object IWork {
     private fun drawable(objects: Objects, reference: Message, doc: RichDoc, role: Int = 0) { objects.at(reference)?.let { drawable(objects, it, objects.kind(reference), doc, role) } }
     private fun drawable(objects: Objects, d: Message, doc: RichDoc) = drawable(objects, d, 2011, doc, 0)
     private fun drawable(objects: Objects, d: Message, kind: Int, doc: RichDoc, role: Int) {
+        if (objects.depth > 40 || objects.steps++ > 200_000) return
+        objects.depth++
+        try { draw(objects, d, kind, doc, role) } finally { objects.depth-- }
+    }
+    private fun draw(objects: Objects, d: Message, kind: Int, doc: RichDoc, role: Int) {
         when (kind) {
             3005 -> d[11]?.n(1)?.let { id -> objects.zip.members.firstOrNull { Regex(".*-$id\\.\\w+").matches(it) && "small" !in it } ?: objects.zip.members.firstOrNull { Regex(".*-$id\\.\\w+").matches(it) } }?.let(objects.zip::data)?.let(RichDoc::picture)?.let { doc.blocks += it }
             3008 -> for (child in d.all(2)) drawable(objects, child, doc)

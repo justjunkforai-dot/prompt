@@ -101,7 +101,7 @@ private class Pptx(val zip: Package) {
             break
         }
         // Logos and lines that are the same on every slide.
-        if (sheet.xml!!["showMasterSp"] != "0") for (s in chain.drop(1).asReversed()) if (s !== master || layout?.xml?.get("showMasterSp") != "0") s.xml?.first("cSld")?.first("spTree")?.let { shapes(it, s, emptyList(), { b -> b }, true, out.decoration) }
+        if (sheet.xml!!["showMasterSp"] != "0") for (s in chain.drop(1).asReversed()) if (s !== master || layout.xml?.get("showMasterSp") != "0") s.xml?.first("cSld")?.first("spTree")?.let { shapes(it, s, emptyList(), { b -> b }, true, out.decoration) }
         sheet.xml.first("cSld")?.first("spTree")?.let { shapes(it, sheet, chain.drop(1), { b -> b }, false, out.shapes) }
         return out
     }
@@ -343,7 +343,7 @@ private class Odp(val zip: Package) {
         node.first("image")?.get("href")?.let(zip::data)?.let(RichDoc::picture)?.let { picture ->
             // Top, right, bottom and left, measured on the whole picture.
             val cut = ask(family, style, "graphic-properties", "clip")?.substringAfter("rect(", "")?.substringBefore(')')?.split(',', ' ')?.filter { it.isNotBlank() }?.map { length(it.trim()) ?: 0.0 }
-            out += SlideShow.Shape(box, picture = picture, crop = if (cut?.size == 4 && picture is RichDoc.Block.Picture) listOf(cut[3] / picture.width / 0.75, cut[0] / picture.height / 0.75, cut[1] / picture.width / 0.75, cut[2] / picture.height / 0.75).takeIf { it.all { c -> c in 0.0..0.9 } && it[0] + it[2] < 0.95 && it[1] + it[3] < 0.95 } else null)
+            out += SlideShow.Shape(box, picture = picture, crop = if (cut?.size == 4) listOf(cut[3] / picture.width / 0.75, cut[0] / picture.height / 0.75, cut[1] / picture.width / 0.75, cut[2] / picture.height / 0.75).takeIf { it.all { c -> c in 0.0..0.9 } && it[0] + it[2] < 0.95 && it[1] + it[3] < 0.95 } else null)
             return
         }
         node.first("table")?.let { table ->

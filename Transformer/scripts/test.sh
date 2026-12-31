@@ -103,7 +103,15 @@ if [ $status -ne 0 ]; then
   # A crash report of the widgets doesn't say what went wrong in there, the simulator's own diary does.
   xcrun simctl spawn "$DEVICE" log show --style compact --last 75m --predicate 'process BEGINSWITH "TransformerWid" OR (process == "chronod" AND eventMessage CONTAINS "transformer")' > /tmp/results/widgets.log 2>&1 || true
   echo "DIARY $(wc -l < /tmp/results/widgets.log) lines"
-  grep -iE "fatal|assert|precondition|exception|crash|unable|fail|error|denied" /tmp/results/widgets.log | sed -E 's/^[0-9-]+ //; s/0x[0-9a-f]+//g' | awk '{k=$0; sub(/^[^ ]+ +/, "", k); if (!seen[k]++) print}' | cut -c1-420 | head -n 45 | sed 's/^/DIARY /'
+  # What the widgets say themselves comes first, and most of all why they stopped.
+  { grep -iE "fatal error|precondition|assertion fail|^[0-9: .-]+ F +Transformer" /tmp/results/widgets.log | head -n 12
+    grep -E "TransformerWid" /tmp/results/widgets.log | grep -iE "error|fail|unable|metadata|intent" | grep -v "SecTask\|XPCErrors" | head -n 40
+    grep -iE "chronod.*(crash|terminated|fail|error)" /tmp/results/widgets.log | grep -v "placeholder.store\|archiving\|replication" | head -n 20
+  } | sed -E 's/^[0-9-]+ //; s/0x[0-9a-f]+//g' | awk '{k=$0; sub(/^[^ ]+ +/, "", k); if (!seen[k]++) print}' | cut -c1-600 | sed 's/^/DIARY /'
+  # The descriptions of the buttons' actions, without which iOS doesn't know them.
+  find build/simulator/Build/Products -name "extract.actionsdata" | grep -v "Tests\|\.framework" | while read -r file; do
+    echo "ACTIONS $file: $(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1])).get("actions", {})))' "$file" 2>&1 | cut -c1-600)"
+  done
 fi
 # Small copies of the screenshots in the log, for reviewing a run without downloading its results.
 for shot in /tmp/results/screens/*.png; do

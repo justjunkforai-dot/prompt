@@ -7,6 +7,7 @@ object Start {
         com.transformer.anyformat.ui.LastFront.readAhead()
         com.transformer.anyformat.music.Offline.start()
         com.transformer.anyformat.music.Player.start()
+        com.transformer.anyformat.music.WidgetFeed.start()
         Downloader.warmUp()
     }
 }

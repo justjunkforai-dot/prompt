@@ -1,0 +1,5 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="10dp">
+    <ImageView android:id="@+id/sign" android:layout_width="24dp" android:layout_height="24dp" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textColor="#FFFFFFFF" android:textSize="14dp" android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:layout_weight="1" android:layout_marginStart="12dp"/>
+    <ImageView android:id="@+id/pill" android:layout_width="46dp" android:layout_height="46dp" android:padding="11dp" android:src="@drawable/w_play" android:background="@drawable/w_silver" android:scaleType="fitCenter" android:tint="#FF0B0C0D" android:layout_marginStart="8dp"/>
+</LinearLayout>
