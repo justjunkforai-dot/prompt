@@ -19,5 +19,8 @@ object Places {
             Regex("REG_\\w+\\s+(.+)").find(said)?.groupValues?.get(1)?.trim()?.replace(Regex("%([^%]+)%")) { System.getenv(it.groupValues[1]) ?: it.value }?.let(::File)?.takeIf { it.isAbsolute }
         }.getOrNull() else null) ?: File(home, name)
     }
+    /** Windows takes dots and spaces away from the end of a name, and a few old names still belong to machines, with any ending. */
+    fun tidy(name: String): String = name.trimEnd(' ', '.').let { if (machines.matches(it)) "_$it" else it }
+    private val machines = Regex("(con|prn|aux|nul|conin\\$|conout\\$|com[1-9¹²³]|lpt[1-9¹²³])( *\\..*)?", RegexOption.IGNORE_CASE)
     private val known = java.util.concurrent.ConcurrentHashMap<String, File>()
 }

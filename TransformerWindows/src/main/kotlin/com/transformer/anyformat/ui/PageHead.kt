@@ -1,6 +1,12 @@
 package com.transformer.anyformat.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.platform.testTag
+import com.transformer.anyformat.music.Player
+import com.transformer.anyformat.music.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,4 +34,11 @@ internal val headTitle: TextStyle get() = Type.largeTitle.copy(fontSize = 40.sp,
             Column(Modifier.widthIn(max = 460.dp), Arrangement.spacedBy(4.dp), content = buttons)
         }
     }
+}
+
+/** Play and shuffle, as wide as their words. */
+@Composable fun PlayButtons(tunes: List<Tune>, modifier: Modifier = Modifier) = Row(modifier.heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    if (tunes.isEmpty()) return@Row
+    BigButton("Play", Icons.Rounded.PlayArrow, true, Modifier.testTag("play-all")) { Feel.tap(); Player.play(tunes) }
+    if (tunes.size > 1) BigButton("Shuffle", Icons.Rounded.Shuffle, false, Modifier.testTag("shuffle-all")) { Feel.tap(); Player.play(tunes, shuffled = true) }
 }

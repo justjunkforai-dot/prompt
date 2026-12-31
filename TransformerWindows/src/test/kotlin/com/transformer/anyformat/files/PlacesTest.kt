@@ -34,6 +34,13 @@ class PlacesTest {
         try { assertTrue(Paths.isOurs(own)); assertFalse(Paths.isOurs(inside)); assertFalse(Paths.isOurs(Paths.documents)) } finally { own.delete() }
     }
 
+    @Test fun `names that Windows doesn't allow`() {
+        for ((name, seen) in listOf("What is this...?" to "What is this..._", "Vol. 1." to "Vol. 1", "aux.c" to "_aux.c", "CON" to "_CON", "Com1.tar.gz" to "_Com1.tar.gz", "Console.txt" to "Console.txt", "nul .txt" to "_nul .txt", ".." to "", "12:30 a/b.mp3" to "12_30 a_b.mp3", "Zoë 🎵.mp3" to "Zoë 🎵.mp3")) {
+            assertEquals(seen, Paths.clean(name)); assertEquals(seen, Paths.clean(seen), "once is enough")
+            if (seen.isNotEmpty()) { val made = file(folder.toFile(), seen); assertTrue(made.isFile); assertEquals(seen, folder.toFile().list()!!.single { it == seen }) }
+        }
+    }
+
     @Test fun `what was deleted goes back to where it was`() {
         val home = File(folder.toFile(), "documents"); val trash = Trash(home)
         for ((one, seen) in listOf(file(home, "a/b/c.txt") to "a/b", file(home, "top.txt") to "", file(folder.toFile(), "elsewhere/d.txt").let { it to it.parent })) {

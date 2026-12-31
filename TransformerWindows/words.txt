@@ -44,3 +44,13 @@ Same as on Wi-Fi => Same as everywhere
 "Music settings" => "Settings"
 if (folder == Paths.documents) "Transformer" => if (folder == Paths.documents) "Files"
 if (App.isTested) return null => if (App.isTested && !com.transformer.anyformat.core.Wished.isReal) return null
+# A list of one's own looks like all the others: columns that sort, and a field to find something in it.
+@Composable fun PlayButtons( => @Composable private fun WideButtons(
+val shown = arranged(playlist.tunes, order, "") => var words by rememberSaveable { mutableStateOf("") }; val shown = arranged(playlist.tunes, order, words)
+low = { PickingBar(picking, shown, playlist.name, remover) }, end = { => low = { PickingBar(picking, shown, playlist.name, remover) }, end = { if (!picking.isOn && !isEditing && playlist.tunes.size > 1) SlimField(words, { words = it }, "Find in this list", Modifier.widthIn(max = 210.dp))
+tuneRows(shown, keys, after = 1, picking = picking) { n -> { close -> MenuItem("Remove from this playlist" => listColumns(shown, order) { order = it }; tuneRows(shown, keys, after = 1, picking = picking) { n -> { close -> MenuItem("Remove from this playlist"
+MusicStore.removeAt(if (order == Order.own) n => MusicStore.removeAt(if (order == Order.own && words.isBlank()) n
+item("trash", whole, "place") => item("trash", null, "place")
+item("private", whole, "place") => item("private", null, "place")
+# Windows has names that no file can have.
+.joinToString("").trimEnd(' ') => .joinToString("").let(com.transformer.anyformat.pc.Places::tidy)
