@@ -1,12 +1,15 @@
 package com.transformer.anyformat
 
 import android.content.pm.ProviderInfo
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.os.CancellationSignal
 import android.graphics.Point
 import android.provider.DocumentsContract.Document
 import com.transformer.anyformat.core.Converter
 import com.transformer.anyformat.core.FileKind
+import com.transformer.anyformat.core.Paper
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.TargetGroup
@@ -42,7 +45,14 @@ import org.robolectric.annotation.GraphicsMode
 class FilesTest {
     private val home get() = Paths.documents
     private fun put(name: String, text: String = "x") = File(home, name).apply { parentFile!!.mkdirs(); writeText(text) }
-    @Before fun clean() { home.listFiles()?.forEach { it.deleteRecursively() } }
+    /** Android's PDF writer is missing here: whatever is set on pages, this one comes out. */
+    private class AnyPages(val target: File) : Paper.Sheets {
+        override fun begin(width: Int, height: Int) = Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
+        override fun end() {}
+        override fun finish() { File(System.getProperty("fixtures"), "sample.pdf").copyTo(target, true) }
+        override fun close() {}
+    }
+    @Before fun clean() { Paper.sheets = ::AnyPages; home.listFiles()?.forEach { it.deleteRecursively() } }
 
     @Test fun folders() {
         put("a10.txt"); put("a2.txt", "long enough"); put("B.txt"); put("Zoo/plan b.txt"); put(".hidden")

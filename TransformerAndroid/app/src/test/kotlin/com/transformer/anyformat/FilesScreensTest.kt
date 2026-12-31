@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,18 +21,24 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import com.transformer.anyformat.core.Archive
 import com.transformer.anyformat.core.Downloader
-import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.ui.Covers
+import com.transformer.anyformat.ui.Everywhere
 import com.transformer.anyformat.ui.Library
+import com.transformer.anyformat.ui.MediaPreview
 import com.transformer.anyformat.ui.Root
+import com.transformer.anyformat.ui.TransformerTheme
+import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -255,5 +262,40 @@ class FilesScreensTest : ScreenTest() {
         Library.linking = "https://example.com/v"; find("choice-q180"); settle(40); shoot("link-one-big")
         Library.linking = null; settle(); Library.linking = "https://example.com/someone"; find("choice-posts"); settle(); tap("choice-posts"); find("download-part"); shoot("link-part-big")
         tap("Back"); tap("Open the browser"); find("Address or search".takeIf(::has) ?: "Close the browser"); shoot("browser")
+    }
+
+    @Test fun locksAndSwiping() {
+        fill()
+        done { withContext(Dispatchers.IO) { Archive.create(File(home, "Secret.7z"), listOf(File(home, "Beach.jpg")), "7z", "key") {} } }
+        File(System.getProperty("fixtures"), "locked.rar").copyTo(File(home, "Locked.rar"))
+        show()
+        open("Secret.7z", "zip-locked"); open("Locked.rar", "rar-locked")
+        Library.path = listOf(File(home, "Beach.jpg")); settle(60)
+        rule.onAllNodes(isRoot())[0].performTouchInput { down(center); up() }; settle(20)
+        shoot("see-picture-bare"); assertTrue(Library.isSelecting)
+        rule.onAllNodes(isRoot())[0].performTouchInput { down(center); repeat(10) { moveBy(Offset(-width * 0.07f, 0f)) }; up() }; settle(40)
+        shoot("see-picture-next")
+        back(); settle(20); if (Library.path.isNotEmpty()) { back(); settle(20) }
+        assertFalse(Library.isSelecting)
+    }
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun onATablet() {
+        fill()
+        show(); settle(40); shoot("tablet")
+        Everywhere.places = listOf(Everywhere.Place("This phone", File("/storage/emulated/0"), false), Everywhere.Place("USB stick", File("/storage/1234"), true)); settle(); reach("This phone"); find("USB stick"); shoot("tablet-places")
+        open("Notes.txt", "tablet-text"); open("Holiday.zip", "tablet-zip")
+        Library.linking = ""; settle(); shoot("tablet-link")
+        Everywhere.places = emptyList()
+    }
+
+    /** No computer plays films for Android, but the buttons over them can be seen: here a sound poses as one. */
+    @Test fun film() = filming("film")
+    @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun filmLyingDown() = filming("film-land")
+    private fun filming(name: String) {
+        val file = put("Film.wav", Samples.song(20, 262.0))
+        put("Film.srt", "1\n00:00:00,000 --> 00:00:30,000\nHello there, and welcome\n".encodeToByteArray())
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TransformerTheme { MediaPreview(file, true, Paths.fresh(), false, {}, {}, PaddingValues(top = 60.dp, bottom = 20.dp), null, { null }) { throw AssertionError(it) } } }
+        settle(60); shoot("see-$name")
+        rule.onAllNodes(isRoot())[0].performTouchInput { down(center); up() }; settle(12); shoot("see-$name-tapped")
     }
 }

@@ -245,7 +245,7 @@ private val sorts = listOf("date" to "Newest first", "name" to "Name", "size" to
         buttons = deleting.let { files -> listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(files); endPicking() }, AlertButton("Cancel")) })
     if (isAsking) Alert("Browse the whole phone", "Android shows this app only its own files. To open, convert and unpack everything else on this phone, memory cards and USB sticks right here, turn on “All files access” on the next page.\n\nNothing leaves your phone.", { isAsking = false },
         buttons = listOf(AlertButton("Open the settings", strong = true) { Everywhere.ask() }, AlertButton("Not now")))
-    DownloaderAlerts()
+    if (Library.linking == null) DownloaderAlerts()
 }
 
 /** Words on glass, for a header. */
