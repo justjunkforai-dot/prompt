@@ -153,8 +153,9 @@ class ShellOnWindowsTest {
             val old = box(); press(caption(), 2); assertTrue(until(5.0) { shell.isMaximized }, "a double click makes it big"); Thread.sleep(700); shot("shell-big")
             assertEquals("b91c1c", colour(300, 1), "nothing is cut off at the top when it's big"); assertEquals("14532d", colour(300, 7))
             press(Point(300, 17), 2); assertTrue(until(5.0) { !shell.isMaximized }, "and small again"); Thread.sleep(700); assertEquals(old, box(), "back to where it was")
-            drag(caption(), 60, 40); assertEquals(Rectangle(old.x + 60, old.y + 40, old.width, old.height), box(), "the strip at the top moves it")
-            drag(Point(box().x + 300, box().y + 1), 0, -30); assertEquals(Rectangle(old.x + 60, old.y + 10, old.width, old.height + 30), box(), "its upper edge can be pulled")
+            // To the left: the screen of the test computer is 1024 dots wide, and what is outside of it can't be clicked.
+            drag(caption(), -60, 40); assertEquals(Rectangle(old.x - 60, old.y + 40, old.width, old.height), box(), "the strip at the top moves it")
+            drag(Point(box().x + 300, box().y + 1), 0, -30); assertEquals(Rectangle(old.x - 60, old.y + 10, old.width, old.height + 30), box(), "its upper edge can be pulled")
             // Over the button for the size, Windows 11 offers its layouts. That can only be seen on the picture.
             val big = button(1); robot.mouseMove(big.x, big.y); Thread.sleep(1800); shot("shell-layouts"); press(big); assertTrue(until(5.0) { shell.isMaximized }, "the button makes it big"); Thread.sleep(700)
             press(Point(button(1).x, 17)); assertTrue(until(5.0) { !shell.isMaximized }, "and small again"); Thread.sleep(700)
