@@ -192,6 +192,8 @@ class HapticsTest {
         // Android doesn't allow it while the battery is saved.
         shadowOf(ApplicationProvider.getApplicationContext<Context>().getSystemService(PowerManager::class.java)).setIsPowerSaveMode(true)
         val file = File(done { Paths.temporary() }, "quiet.wav").apply { writeBytes(drums(30.0).first.readBytes()) }
+        // Over and over: time goes by quickly in here, and on a busy computer the song would end before its beat is known.
+        Player.repeats = Player.Repeat.one
         Player.play(listOf(Tune.file(file)))
         wait("it plays") { Beat.isLive && Player.now > 1 }
         idle(1000)
