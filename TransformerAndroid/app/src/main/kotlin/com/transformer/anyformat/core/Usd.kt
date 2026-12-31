@@ -22,7 +22,7 @@ internal object Usd {
             val near = scene.substringBeforeLast('/', "")
             model(scene(zip.data(scene) ?: throw failure)) { zip.data("$near/$it") ?: zip.data(it) }
         }
-        return model(scene(file.readBytes())) { path -> File(file.parentFile, path).takeIf { it.isFile && it.canonicalPath.startsWith(file.absoluteFile.parentFile!!.canonicalPath + "/") }?.readBytes() }
+        return model(scene(file.readBytes())) { path -> File(file.parentFile, path).takeIf { it.isFile && Paths.inside(it.canonicalFile, file.absoluteFile.parentFile!!.canonicalFile) != null }?.readBytes() }
     }
     private fun scene(d: ByteArray): Prim = if (d.size > 8 && String(d, 0, 8, Charsets.ISO_8859_1) == "PXR-USDC") Crate(d).read() else UsdText(String(d, Charsets.UTF_8)).read()
 

@@ -41,6 +41,11 @@ object Frame {
     var grab: () -> Boolean = { false }
 }
 
+/** Waits until the mouse takes along what it holds. A plain click isn't that: Windows would go on carrying the window when the button is up again by the time it hears of it. */
+internal suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.isPulled(first: androidx.compose.ui.input.pointer.PointerInputChange): Boolean {
+    while (true) { val now = awaitPointerEvent().changes.first(); if (!now.pressed) return false; if ((now.position - first.position).getDistance() > 3 * density) return true }
+}
+
 /** Empty places up there move the window, and two quick clicks make it as big as the screen. */
 fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
     var last = 0L
@@ -50,6 +55,7 @@ fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
         val window = Frame.window ?: return@awaitEachGesture
         if (first.uptimeMillis - last < 400) { last = 0; Frame.toggle(); return@awaitEachGesture }
         last = first.uptimeMillis
+        if (!isPulled(first)) return@awaitEachGesture
         if (Frame.grab()) return@awaitEachGesture
         val from = window.location; val mouse = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
         while (true) {

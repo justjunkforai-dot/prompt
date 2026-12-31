@@ -116,14 +116,14 @@ internal object Walk {
 
     /** What's really out there. Sites don't trust computers in data centres, so a song that doesn't play here is worth a note, but it's no mistake of the app. */
     private suspend fun real() {
-        part("home") { find("front"); repeat(300) { if (see("Trending") != null) return@repeat; delay(100) }; delay(4000); rest(); shot("real home"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(3000); shot("real home below") }
+        part("home") { find("front"); for (n in 0 until 300) { if (see("Trending") != null) break; delay(100) }; delay(4000); rest(); shot("real home"); point(find("front"), 0.5f, 0.6f); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(3000); shot("real home below") }
         part("YouTube") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); type("daft punk get lucky"); delay(5000); shot("real palette"); press(KeyEvent.VK_ENTER); delay(4000); if (Player.tune == null) click("Play"); plays("YouTube") }
         part("player") { press(KeyEvent.VK_F); delay(3500); shot("real player"); press(KeyEvent.VK_Y); delay(6000); shot("real lyrics") }
         part("SoundCloud") { look("SoundCloud", "lofi"); plays("SoundCloud") }
         part("radio") { look("Radio stations", "jazz"); plays("radio") }
     }
     private suspend fun look(where: String, what: String) {
-        Player.pause(); click("side-search"); delay(900); click(where); click("music-search"); type(what); press(KeyEvent.VK_ENTER)
+        Player.pause(); click("side-search"); delay(900); click(where); click("music-field"); type(what); press(KeyEvent.VK_ENTER)
         var first: Rect? = null
         for (n in 0 until 300) { first = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minByOrNull { it.top }; if (first != null) break; delay(100) }
         delay(3000); shot("real $where")
@@ -155,7 +155,9 @@ internal object Walk {
 
     private suspend fun walk() {
         // Nobody has touched anything yet. Without a click, not every desktop gives a new window the keyboard.
-        window.toFront(); window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300)
+        window.toFront(); window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300)
+        // The keyboard belongs to the app from the very first moment on.
+        part("first keys") { val who = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager(); notes += "the keyboard: ${who.focusOwner?.javaClass?.simpleName}, in front: ${window.isFocused}"; press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
         if (com.transformer.anyformat.core.Wished.isReal) return real()
         if ("online" in com.transformer.anyformat.core.Wished.all) return online()
         val songs = LocalMusic.known.values.sortedBy { it.title }
@@ -171,7 +173,7 @@ internal object Walk {
         part("keys") { press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
         part("palette") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); delay(300); shot("palette"); type("night"); delay(500); shot("palette typed"); press(KeyEvent.VK_ENTER); check("Enter goes to the playlist") { Library.music.lastOrNull() is MusicRoute.Playlist }; delay(900); shot("playlist") }
         part("mini") { if (Player.tune == null) { Player.play(songs); check("it plays") { Player.isPlaying } }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_M); check("the mini player opens") { MiniWindow.isOpen }; delay(1200); shot("mini"); MiniWindow.isOpen = false; delay(300); window.toFront(); window.requestFocus() }
-        part("back") { click("side-liked-songs"); click("Night drive"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); check("Alt and the arrow go back") { Library.music.lastOrNull() == MusicRoute.Liked }; click("side-home"); delay(700); shot("home again") }
+        part("back") { click("side-liked-songs"); click("playlist-Night drive"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); check("Alt and the arrow go back") { Library.music.lastOrNull() == MusicRoute.Liked }; click("side-home"); delay(700); shot("home again") }
         part("search") { click("side-search"); delay(800); shot("search") }
         part("replay") { click("side-replay"); delay(1500); shot("replay") }
         part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }

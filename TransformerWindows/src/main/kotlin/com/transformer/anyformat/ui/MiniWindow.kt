@@ -97,7 +97,7 @@ private fun placeOfMini(size: DpSize): WindowPosition {
         .pointerInput(window) {
             // The whole of it can be taken and put somewhere else.
             awaitEachGesture {
-                awaitFirstDown()
+                if (!isPulled(awaitFirstDown())) return@awaitEachGesture
                 val shell = ShellWindow.of(window)
                 if (shell.grab()) return@awaitEachGesture
                 val from = window.location; val start = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture

@@ -39,7 +39,7 @@ object SongCache {
         val old = place(name, quality)
         val new = place(ready.item, quality)
         val file = ready.file
-        if (name.source != "match" || old == new || file == null || !file.startsWith(old.path + "/")) return ready
+        if (name.source != "match" || old == new || file == null || Paths.inside(File(file), old).isNullOrEmpty()) return ready
         // Maybe it was played before under its real name.
         find(ready.item, quality)?.let { if (it.file != null) { old.deleteRecursively(); return it } }
         new.deleteRecursively()
@@ -52,7 +52,7 @@ object SongCache {
         for (name in setOf(asked.id, ready.item.id)) {
             // The file is only in the folder it was fetched into.
             val folder = place("$name|${quality.name}")
-            if (ready.file == null || ready.file.startsWith(folder.path + "/")) runCatching { File(folder, NOTE).writeJson(note) }
+            if (ready.file == null || !Paths.inside(File(ready.file), folder).isNullOrEmpty()) runCatching { File(folder, NOTE).writeJson(note) }
         }
     }
 

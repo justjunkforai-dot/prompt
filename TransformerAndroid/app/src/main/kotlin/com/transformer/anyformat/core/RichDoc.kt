@@ -97,7 +97,7 @@ class RichDoc(var title: String = "", blocks: List<Block> = emptyList()) {
         private fun beside(folder: File?): (String) -> ByteArray? = { source ->
             if (source.startsWith("data:")) embedded(source)
             else if (folder == null || "://" in source) null
-            else File(folder, unescaped(source.substringBefore('?').substringBefore('#'))).canonicalFile.takeIf { it.isFile && (Paths.isOurs(it) || it.path.startsWith(folder.canonicalPath + "/")) }?.let { runCatching { it.readBytes() }.getOrNull() }
+            else File(folder, unescaped(source.substringBefore('?').substringBefore('#'))).canonicalFile.takeIf { it.isFile && (Paths.isOurs(it) || Paths.inside(it, folder.canonicalFile) != null) }?.let { runCatching { it.readBytes() }.getOrNull() }
         }
         private fun embedded(source: String): ByteArray? {
             val body = source.substringAfter(',', "")

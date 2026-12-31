@@ -189,6 +189,7 @@ private sealed interface PlainLook { class Pages(val paper: Paper) : PlainLook; 
         if (hit.top < top + 40 || hit.bottom > top + tall - 60) model.go(((hit.top - tall / 3) * now.scale).roundToInt(), smooth = abs(hit.top - top) < 3 * tall)
         if (across.maxValue > 0) across.animateScrollTo((hit.left * now.scale - size.width / 3).roundToInt().coerceIn(0, across.maxValue))
     }
+    DisposableEffect(Unit) { Keys.documents++; onDispose { Keys.documents-- } }
     LaunchedEffect(finder.isOpen) { if (!finder.isOpen) runCatching { focus.requestFocus() } }
 
     fun point(at: Offset): Offset? { val now = model.sheet ?: return null; return Offset(((at.x + across.value - ((size.width - now.wide) / 2).coerceAtLeast(0)) / now.scale).toFloat(), ((at.y + model.at) / now.scale).toFloat()) }

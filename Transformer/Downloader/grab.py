@@ -524,9 +524,39 @@ def qualities(info, plan):
 
 # MARK: gallery-dl
 
+def together(extractor):
+    """gallery-dl gets to know its hundreds of sites one after the other, while it looks for the right one. Two links at once would trip over each other there, so they go on together."""
+    with _together_lock:
+        if getattr(extractor, 'is_together', False):
+            return
+        extractor.is_together = True
+        lock = threading.Lock()
+
+        def classes():
+            at = 0
+            while True:
+                if at >= len(extractor._cache):
+                    with lock:
+                        while at >= len(extractor._cache):
+                            module = next(extractor._module_iter, None)
+                            if module is None:
+                                return
+                            extractor.add_module(module)
+                yield extractor._cache[at]
+                at += 1
+
+        # Only while it still works like this. After an update it may do it another way.
+        if all(hasattr(extractor, name) for name in ('_cache', '_module_iter', 'add_module', '_list_classes')):
+            extractor._list_classes = classes
+
+
+_together_lock = threading.Lock()
+
+
 def gallery(arg):
     """gallery-dl, set up for this request."""
     from gallery_dl import config, extractor
+    together(extractor)
     cache = os.environ.get('TRANSFORMER_CACHE', '/tmp')
     config.clear()
     config.set((), 'input', False)

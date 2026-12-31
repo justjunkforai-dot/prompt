@@ -240,7 +240,7 @@ object MusicStore {
         removed -= tune.id
         all = all.copy(downloads = all.downloads + (tune.id to Download(tune, path, format, kind.name)))
     }
-    private fun inside(file: File): String? = file.path.takeIf { it.startsWith(Paths.documents.path + "/") }?.removePrefix(Paths.documents.path + "/")
+    private fun inside(file: File): String? = Paths.inside(file, Paths.documents)?.ifEmpty { null }
     /** What's saved in this folder, or as this file. */
     fun downloads(at: File): Map<String, Download> {
         val path = inside(at) ?: return emptyMap()

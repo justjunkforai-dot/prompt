@@ -50,13 +50,12 @@ import kotlinx.serialization.Serializable
     val albumPage: Tune? get() = albumId?.let { Tune("album", "youtube", it, album ?: "", art = art) }
 
     /** Where one of the user's own files is. */
-    val file: File? get() = if (source != "file") null else if (key.startsWith("/")) File(key) else File(Paths.documents, key)
+    val file: File? get() = if (source != "file") null else if (Paths.isWhole(key)) File(key) else File(Paths.documents, key)
 
     companion object {
         private val sizes = Regex("=w\\d+-h\\d+")
         fun file(file: File): Tune {
-            val home = Paths.documents.path + "/"
-            return Tune("song", "file", if (file.path.startsWith(home)) file.path.removePrefix(home) else file.path, Paths.stem(file.name))
+            return Tune("song", "file", Paths.inside(file, Paths.documents)?.ifEmpty { null } ?: file.path, Paths.stem(file.name))
         }
     }
 }

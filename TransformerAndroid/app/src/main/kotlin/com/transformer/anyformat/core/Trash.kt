@@ -38,7 +38,7 @@ class Trash(val documents: File) {
     fun put(file: File, songs: ByteArray? = null, now: Long = System.currentTimeMillis()): Item = synchronized(lock) {
         if (!file.exists()) throw AppError("“${file.name}” isn't there any more.")
         val parent = file.absoluteFile.parentFile!!
-        val item = Item(UUID.randomUUID().toString(), file.name, if (parent.startsWith(documents)) parent.toRelativeString(documents) else parent.path, now, songs?.let { Base64.getEncoder().encodeToString(it) })
+        val item = Item(UUID.randomUUID().toString(), file.name, Paths.inside(parent, documents) ?: parent.path, now, songs?.let { Base64.getEncoder().encodeToString(it) })
         if (!place(item.id).mkdirs()) throw AppError("“${file.name}” couldn't be deleted.")
         if (!file.renameTo(file(item))) { place(item.id).delete(); throw AppError("“${file.name}” couldn't be deleted.") }
         save(listOf(item) + items())
@@ -47,7 +47,7 @@ class Trash(val documents: File) {
 
     /** Back to where it was. The folder is made again if it's gone. */
     fun restore(item: Item): File = synchronized(lock) {
-        val old = if (item.folder.startsWith("/")) File(item.folder) else if (item.folder.isEmpty()) documents else File(documents, item.folder)
+        val old = if (Paths.isWhole(item.folder)) File(item.folder) else if (item.folder.isEmpty()) documents else File(documents, item.folder)
         // By now a file can have the folder's name. Then it goes to the top.
         val folder = if (old.isDirectory || old.mkdirs()) old else documents
         val target = Paths.unique(item.name, folder)

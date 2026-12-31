@@ -7,7 +7,7 @@
 struct Bar {
     WNDPROC before = nullptr;
     std::map<HWND, WNDPROC> inside;      // the windows in the window: Compose draws in one of them, and it covers everything
-    int height = 0;                      // of the title bar, 0: Windows draws its own
+    int height = 0;                      // of the title bar, 0: Windows draws its own, 1: there's none, and the app moves the window with grab()
     vector<RECT> holes;                  // what's in the title bar but isn't for moving the window: buttons, the search field
     RECT buttons[3]{};                   // minimize, maximize, close
     bool resizable = true, full = false;
@@ -39,14 +39,18 @@ static LRESULT place(HWND window, const Bar &bar, POINT p) {
     }
     for (int i = 0; i < 3; i++) if (in(bar.buttons[i])) return i == 1 && !bar.resizable ? HTCLIENT : names[i];
     for (auto &r : bar.holes) if (in(r)) return HTCLIENT;
-    return p.y < bar.height ? HTCAPTION : HTCLIENT;
+    return bar.height > 1 && p.y < bar.height ? HTCAPTION : HTCLIENT;
 }
 static bool is_button(WPARAM w) { return w == HTMINBUTTON || w == HTMAXBUTTON || w == HTCLOSE; }
 
 /// Passes on what the mouse does in the title bar to what draws it, so buttons light up and click like all others.
 static LRESULT pass(const Bar &bar, UINT message, WPARAM w, LPARAM l, bool screen = true) {
+    // A film may have a window of its own in there. The one that's on top at this place gets it.
+    HWND top = nullptr; POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+    if (screen && !bar.inside.empty()) if (HWND window = GetAncestor(bar.inside.begin()->first, GA_ROOT)) { ScreenToClient(window, &at); top = ChildWindowFromPointEx(window, at, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT); }
+    if (!bar.inside.count(top)) top = nullptr;
     for (auto &[inner, before] : bar.inside) {
-        if (!IsWindow(inner) || GetParent(inner) == nullptr) continue;
+        if (!IsWindow(inner) || GetParent(inner) == nullptr || (top && inner != top)) continue;
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)}; if (screen) ScreenToClient(inner, &p);
         WNDPROC to = before; return CallWindowProcW(to, inner, message, w, MAKELPARAM(p.x, p.y));
     }

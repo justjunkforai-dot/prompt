@@ -44,8 +44,8 @@ class SnakeTest {
     @AfterEach fun end() { site.close(); Snake.end(); System.clearProperty("compose.application.resources.dir"); Downloader.forgetUpdates() }
 
     private fun look(address: String, slot: Int = 0): JsonObject = json.parseToJsonElement(Snake.call("look", buildJsonObject { put("url", address) }.toString(), slot)) as JsonObject
-    /** The program of ours that's running. */
-    private fun child(): ProcessHandle = ProcessHandle.current().children().filter { it.info().command().orElse("").contains("python") }.findFirst().get()
+    /** The Python that's running. Elsewhere than on Windows the stand-in for the web engine is one, too, but not this one. */
+    private fun child(): ProcessHandle = ProcessHandle.current().children().filter { it.info().run { "bridge.py" in commandLine().orElse("") || "pythonw" in command().orElse("") } }.findFirst().get()
 
     @Test fun everythingItNeedsWorks() = runBlocking {
         val said = Downloader.selfTest()

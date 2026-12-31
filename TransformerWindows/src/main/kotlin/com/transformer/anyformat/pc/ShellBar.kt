@@ -44,13 +44,15 @@ import kotlin.math.roundToInt
  * Windows has to know what's where, so the parts say so with [titleBar], [barButton] and, for everything else in it that can be clicked, [barHole].
  * The window itself stays a normal one ("undecorated" would take away its shadow, its corners and snapping).
  */
-class ShellBar(val window: ShellWindow, private val resizable: Boolean = true) {
+class ShellBar internal constructor(val window: ShellWindow) {
     enum class Button { Minimize, Maximize, Close }
     internal enum class Kind { Bar, Minimize, Maximize, Close, Hole }
+    internal var resizable = true
     private val areas = LinkedHashMap<Any, Pair<Kind, Rect>>()
     internal fun put(who: Any, kind: Kind, where: Rect) { areas[who] = kind to where; tell() }
     internal fun drop(who: Any) { if (areas.remove(who) != null) tell() }
-    private fun tell() {
+    /** Also takes away the bar of Windows, even before there are any buttons. */
+    internal fun tell() {
         fun real(r: Rect) = java.awt.Rectangle(r.left.roundToInt(), r.top.roundToInt(), r.width.roundToInt(), r.height.roundToInt())
         fun one(kind: Kind) = areas.values.lastOrNull { it.first == kind && !it.second.isEmpty }?.let { real(it.second) }
         // At least one dot: with none Windows would draw its own again.
@@ -58,7 +60,8 @@ class ShellBar(val window: ShellWindow, private val resizable: Boolean = true) {
         window.bar(height, listOf(one(Kind.Minimize), one(Kind.Maximize), one(Kind.Close)), areas.values.filter { it.first == Kind.Hole && !it.second.isEmpty }.map { real(it.second) }, resizable)
     }
 }
-@Composable fun rememberShellBar(window: java.awt.Window, resizable: Boolean = true): ShellBar = remember(window, resizable) { ShellBar(ShellWindow.of(window), resizable) }
+/** One for each window: when a page over another one goes away with its buttons, those below are still known. */
+@Composable fun rememberShellBar(window: java.awt.Window, resizable: Boolean = true): ShellBar = remember(window, resizable) { ShellWindow.of(window).bar.also { it.resizable = resizable } }
 
 /** The strip at the top that moves the window. It counts from the top edge down to the lower edge of this. */
 fun Modifier.titleBar(bar: ShellBar): Modifier = this then AreaElement(bar, ShellBar.Kind.Bar)

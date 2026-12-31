@@ -26,6 +26,9 @@ object Keys {
         "Files" to listOf(Line("Ctrl  O", "Add files"), Line("Ctrl  V", "Get what a copied link leads to"), Line("Ctrl  1", "Music"), Line("Ctrl  2", "Files"), Line("Ctrl  ,", "Settings"), Line("F1", "These keys")),
     )
 
+    /** Open documents look for words in themselves when Ctrl and F are pressed. */
+    var documents = 0
+
     /** How big everything is. */
     var zoom by mutableStateOf(Prefs.double("zoom", 1.0).toFloat()); private set
     fun zoomBy(steps: Int) { zoom = if (steps == 0) 1f else (zoom + steps * 0.05f).coerceIn(0.7f, 1.6f); Prefs.set("zoom", zoom.toDouble()); Player.say("${(zoom * 100).toInt()} %") }
@@ -41,7 +44,7 @@ object Keys {
         when {
             key == Key.F11 -> { Desk.isFull = !Desk.isFull; return true }
             key == Key.F1 -> { showsAll = true; return true }
-            ctrl && (key == Key.K || key == Key.F) && !(alt || shift) -> { Palette.toggle(); return true }
+            ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { Palette.toggle(); return true }
         }
         val isBusy = Sheets.open > 0 || Sheets.menus > 0 || Palette.isOpen || Library.tool != null
         if (key == Key.Escape && !isBusy) {

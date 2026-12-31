@@ -1,10 +1,16 @@
 package com.transformer.anyformat.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.pc.*
 import java.awt.Font
@@ -59,10 +65,10 @@ class ShellOnWindowsTest {
     }
 
     @Test fun `files go to the recycle bin`() = runBlocking {
-        val deep = (1..14).fold(folder.toFile()) { f, i -> File(f, "a folder with a long name $i") }; val long = File("\\\\?\\${deep.path}").let { it.mkdirs(); File(it, "far down 🎵.txt").apply { writeText("x") } }
+        val deep = (1..14).fold(folder.toFile()) { f, i -> File(f, "a folder with a long name $i") }; deep.mkdirs(); val long = File(deep, "far down 🎵.txt").apply { writeText("x") }; assertTrue(long.path.length > 300)
         val files = listOf(file("bin 🎵.txt"), file("Łukasz.txt")); assertTrue(files.all { it.exists() })
         val left = ShellFiles.recycle(files); assertTrue(left.isEmpty(), "still there: $left"); assertTrue(files.none { it.exists() })
-        val stays = ShellFiles.recycle(listOf(File(long.path.removePrefix("\\\\?\\")))).size
+        val stays = ShellFiles.recycle(listOf(long)).size
         says("files go to the recycle bin; one ${long.path.length} letters down ${if (long.exists()) "stays, and the app is told ($stays)" else "goes too"}"); assertEquals(long.exists(), stays == 1)
     }
 
@@ -120,33 +126,79 @@ class ShellOnWindowsTest {
     private fun until(seconds: Double, test: () -> Boolean): Boolean { val end = System.nanoTime() + (seconds * 1e9).toLong(); while (System.nanoTime() < end) { if (test()) return true; Thread.sleep(50) }; return test() }
     private fun press(at: Point, times: Int = 1) { robot.mouseMove(at.x, at.y); robot.delay(200); repeat(times) { robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK) }; robot.delay(100) }
 
+    /** Put together like the app: only the three buttons are known to Windows, and a strip at the top takes the window along with grab(). */
     @Test fun `the title bar is the app's own and still does what title bars do`() {
-        var closed = false; lateinit var window: ComposeWindow
+        var closed = false; var seen = -1; lateinit var window: ComposeWindow
         SwingUtilities.invokeAndWait {
             window = ComposeWindow().apply { title = "Transformer"; setBounds(140, 120, 900, 560); setContent {
-                val bar = rememberShellBar(this)
-                Box(Modifier.fillMaxSize().background(Color(0xFF14532D))) { Row(Modifier.fillMaxWidth().height(34.dp).titleBar(bar)) { Spacer(Modifier.weight(1f)); WindowButtons(bar, { closed = true }) } }
+                val shell = ShellWindow.of(this.window); LaunchedEffect(Unit) { shell.bar.tell(); shell.dress(true, 0x1DB954) }
+                Box(Modifier.fillMaxSize().background(Color(0xFF14532D))) {
+                    Box(Modifier.fillMaxWidth().height(34.dp).pointerInput(Unit) { var last = 0L; awaitEachGesture { val down = awaitFirstDown(); if (down.uptimeMillis - last < 400) { last = 0; shell.maximize() } else { last = down.uptimeMillis; shell.grab() } } })
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFFB91C1C)))
+                    WindowButtons(rememberShellBar(this@setContent.window), { closed = true }, Modifier.align(Alignment.TopEnd).height(34.dp), width = 44.dp)
+                }
             } }
-            window.isVisible = true; ShellWindow.of(window).apply { dress(true, 0x1DB954); toFront() }
+            window.addWindowListener(object : java.awt.event.WindowAdapter() { override fun windowOpened(e: java.awt.event.WindowEvent) { seen = window.insets.top } })
+            window.isVisible = true
         }
         try {
-            val shell = ShellWindow.of(window); assertTrue(until(10.0) { shell.handle != 0L && window.isShowing }); Thread.sleep(1500)
-            fun box() = window.bounds; fun bar(fromRight: Int) = Point(box().x + box().width - fromRight, box().y + 17); val caption = { Point(box().x + 300, box().y + 17) }
-            assertEquals(0x14532D, robot.getPixelColor(caption().x, caption().y).rgb and 0xFFFFFF, "the app paints up to the top edge")
+            val shell = ShellWindow.of(window); assertTrue(until(10.0) { shell.handle != 0L && window.isShowing }); shell.toFront(); Thread.sleep(1500)
+            fun box() = window.bounds
+            fun button(fromRight: Int) = Point(box().x + box().width - window.insets.right - fromRight * 44 - 22, box().y + 17)
+            fun caption() = Point(box().x + 300, box().y + 17)
+            fun colour(x: Int, y: Int) = Integer.toHexString(robot.getPixelColor(x, y).rgb and 0xFFFFFF)
+            fun drag(from: Point, x: Int, y: Int) { robot.mouseMove(from.x, from.y); robot.delay(300); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.delay(150); for (i in 1..10) robot.mouseMove(from.x + x * i / 10, from.y + y * i / 10); robot.delay(250); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); robot.delay(500) }
             shot("shell-window", box())
-            val old = box(); press(caption(), 2); assertTrue(until(5.0) { shell.isMaximized }, "a double click makes it big"); Thread.sleep(600); shot("shell-big")
-            press(Point(box().x + 300, 14), 2); assertTrue(until(5.0) { !shell.isMaximized }); Thread.sleep(600); assertEquals(old, box(), "and back to where it was")
-            val from = caption(); robot.mouseMove(from.x, from.y); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); for (i in 1..10) robot.mouseMove(from.x + i * 6, from.y + i * 4); robot.delay(200); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-            assertTrue(until(3.0) { box().x == old.x + 60 && box().y == old.y + 40 }, "the title bar moves it: ${old.location} to ${box().location}")
+            assertEquals(0, window.insets.top, "Windows' own bar is still there"); assertEquals("14532d", colour(caption().x, caption().y)); assertEquals("b91c1c", colour(caption().x, box().y + 2), "the app paints up to the top edge")
+            val old = box(); press(caption(), 2); assertTrue(until(5.0) { shell.isMaximized }, "a double click makes it big"); Thread.sleep(700); shot("shell-big")
+            assertEquals("b91c1c", colour(300, 1), "nothing is cut off at the top when it's big"); assertEquals("14532d", colour(300, 7))
+            press(Point(300, 17), 2); assertTrue(until(5.0) { !shell.isMaximized }, "and small again"); Thread.sleep(700); assertEquals(old, box(), "back to where it was")
+            drag(caption(), 60, 40); assertEquals(Rectangle(old.x + 60, old.y + 40, old.width, old.height), box(), "the strip at the top moves it")
+            drag(Point(box().x + 300, box().y + 1), 0, -30); assertEquals(Rectangle(old.x + 60, old.y + 10, old.width, old.height + 30), box(), "its upper edge can be pulled")
             // Over the button for the size, Windows 11 offers its layouts. That can only be seen on the picture.
-            val big = bar(46 + 23); robot.mouseMove(big.x, big.y); Thread.sleep(1800); shot("shell-layouts"); press(big); assertTrue(until(5.0) { shell.isMaximized }, "the button makes it big"); Thread.sleep(500)
-            press(bar(46 + 23)); assertTrue(until(5.0) { !shell.isMaximized }); Thread.sleep(500)
-            shell.fill(true); Thread.sleep(800); val screen = window.graphicsConfiguration.bounds; assertEquals(screen, box(), "a film fills the screen"); shell.fill(false); Thread.sleep(800); assertFalse(shell.isFull); assertEquals(old.size, box().size)
+            val big = button(1); robot.mouseMove(big.x, big.y); Thread.sleep(1800); shot("shell-layouts"); press(big); assertTrue(until(5.0) { shell.isMaximized }, "the button makes it big"); Thread.sleep(700)
+            press(Point(button(1).x, 17)); assertTrue(until(5.0) { !shell.isMaximized }, "and small again"); Thread.sleep(700)
+            val before = box(); shell.fill(true); Thread.sleep(800); assertEquals(window.graphicsConfiguration.bounds, box(), "a film fills the screen"); shell.fill(false); Thread.sleep(800); assertFalse(shell.isFull); assertEquals(before, box())
             shell.progress(ShellWindow.Progress.Works, 0.6); shell.badge(Symbol.Play, "Plays"); shell.thumbs(listOf(ShellWindow.Thumb(Symbol.Pause, "Pause") {})); Thread.sleep(600); shot("shell-taskbar"); shell.progress(ShellWindow.Progress.None); shell.badge(null)
-            press(bar(2 * 46 + 23)); assertTrue(until(5.0) { window.extendedState and java.awt.Frame.ICONIFIED != 0 }, "the button puts it away"); shell.toFront(); assertTrue(until(5.0) { window.extendedState and java.awt.Frame.ICONIFIED == 0 }); Thread.sleep(600)
-            press(bar(23)); assertTrue(until(5.0) { closed }, "the button for closing asks the app")
-            says("the title bar: double click, moving, the three buttons, a full screen and back")
+            press(button(2)); assertTrue(until(5.0) { window.extendedState and java.awt.Frame.ICONIFIED != 0 }, "the button puts it away"); shell.toFront(); assertTrue(until(5.0) { window.extendedState and java.awt.Frame.ICONIFIED == 0 }, "and it comes back"); Thread.sleep(700)
+            press(button(0)); assertTrue(until(5.0) { closed }, "the button for closing asks the app")
+            says("the title bar: moving, both sizes, its edge, the three buttons, a full screen and back; Windows' own bar was $seen dots high when the window opened")
         } finally { shot("shell-end"); SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    /** The mini player has no edge at all, and no bar that Windows knows of. It's moved by whatever is in it, and stays as big as it is. */
+    @Test fun `a window without an edge can be moved too`() {
+        lateinit var window: ComposeWindow
+        SwingUtilities.invokeAndWait {
+            window = ComposeWindow().apply { isUndecorated = true; isResizable = false; isAlwaysOnTop = true; setBounds(500, 300, 300, 200); setContent {
+                val shell = ShellWindow.of(this.window); LaunchedEffect(Unit) { shell.dress(); shell.stayOnTop(true) }
+                Box(Modifier.fillMaxSize().background(Color(0xFF14532D)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); shell.grab() } })
+            } }
+            window.isVisible = true
+        }
+        try {
+            Thread.sleep(1500); shot("shell-mini", window.bounds)
+            for ((x, y) in listOf(150 to 100, 20 to 2)) {
+                val at = window.location; robot.mouseMove(at.x + x, at.y + y); robot.delay(300); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.delay(150); for (i in 1..10) robot.mouseMove(at.x + x - i * 5, at.y + y + i * 3); robot.delay(250); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); robot.delay(500)
+                assertEquals(Rectangle(at.x - 50, at.y + 30, 300, 200), window.bounds, "taken at $x, $y")
+            }
+            says("a window without an edge can be moved too")
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    /** The browser lies over the other pages and brings buttons of its own. When it goes, Windows still has to know those below. */
+    @Test fun `buttons of a page that goes away don't take the others with them`() {
+        lateinit var window: ComposeWindow; val over = mutableStateOf(false)
+        SwingUtilities.invokeAndWait {
+            window = ComposeWindow().apply { setBounds(200, 200, 700, 400); setContent {
+                Box(Modifier.fillMaxSize()) { WindowButtons(rememberShellBar(this@setContent.window), {}, Modifier.align(Alignment.TopEnd).height(34.dp)); if (over.value) WindowButtons(rememberShellBar(this@setContent.window), {}, Modifier.align(Alignment.TopEnd).height(34.dp)) }
+            } }
+            window.isVisible = true
+        }
+        try {
+            Thread.sleep(1000); val first = ShellWindow.of(window).areas.orEmpty(); assertTrue(first.take(12).count { it > 0 } >= 9, "$first")
+            for (on in listOf(true, false)) { SwingUtilities.invokeAndWait { over.value = on }; Thread.sleep(600); assertEquals(first, ShellWindow.of(window).areas, "over: $on") }
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
     }
 
     @Test fun `music shows up next to the volume`() {

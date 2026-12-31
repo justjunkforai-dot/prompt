@@ -150,9 +150,14 @@ object Paths {
     fun fresh(home: File = caches): File = File(home, "work-" + UUID.randomUUID()).apply { mkdirs() }
     fun cleanTemporary() { caches.listFiles { f -> f.name.startsWith("work-") }?.forEach { it.deleteRecursively() } }
 
-    /** Where a file is, seen from [folder]: "" for the folder itself, nothing when it's somewhere else. */
-    fun inside(file: File, folder: File): String? = if (file.path == folder.path) "" else file.path.takeIf { it.startsWith(folder.path + "/") }?.drop(folder.path.length + 1)
-    fun isOurs(file: File) = file.canonicalPath.startsWith(documents.canonicalPath + "/")
+    /** Where a file is, seen from [folder], with "/" between the names on every system: "" for the folder itself, nothing when it's somewhere else. */
+    fun inside(file: File, folder: File): String? {
+        val home = folder.path.trimEnd(File.separatorChar)
+        return if (file.path == folder.path) "" else file.path.takeIf { it.startsWith(home + File.separator) }?.drop(home.length + 1)?.replace(File.separatorChar, '/')
+    }
+    /** Whether a place is written from the very beginning ("/storage/…", on a PC "C:\…") and not from the first folder of the app. */
+    fun isWhole(path: String): Boolean = path.startsWith("/") || File(path).isAbsolute
+    fun isOurs(file: File) = !inside(file.canonicalFile, documents.canonicalFile).isNullOrEmpty()
     /** The folder where something was started, or the first one when that's gone by now. */
     fun remaining(folder: File): File = if (folder.isDirectory && folder.canWrite()) folder else (if (Vault.holds(folder)) Vault.home else documents).apply { mkdirs() }
 

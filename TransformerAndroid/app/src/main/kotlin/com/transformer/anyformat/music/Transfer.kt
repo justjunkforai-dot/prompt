@@ -164,7 +164,7 @@ object Transfer {
         } else {
             val folder = Paths.temporary()
             try { Archive.extract(file, folder) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw AppError("“$name” couldn’t be opened. ${e.told}") }
-            for (one in folder.walk().filter { it.isFile && isUseful(it.path.removePrefix(folder.path + "/")) }.sortedBy { it.path }) {
+            for (one in folder.walk().filter { it.isFile && isUseful(Paths.inside(it, folder).orEmpty()) }.sortedBy { it.path }) {
                 currentCoroutineContext().ensureActive()
                 haul += ListReader.read(one.readBytes(), one.name)
             }

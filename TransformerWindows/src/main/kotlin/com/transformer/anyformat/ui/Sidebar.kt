@@ -1,5 +1,11 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Path
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -115,13 +121,24 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
 /** A key, as it's printed on the keyboard. */
 @Composable internal fun KeyCap(text: String, modifier: Modifier = Modifier) = Text(text, modifier.background(Color.White.copy(0.08f), RoundedCornerShape(5.dp)).border(0.6.dp, Color.White.copy(0.10f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Theme.second, style = Type.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false)
 
-/** Two shapes that turn into each other: the sign of the app. */
+/** The sign of the app. */
 @Composable internal fun Mark(modifier: Modifier = Modifier) = Spacer(modifier.drawBehind {
-    val side = size.minDimension
-    drawRoundRect(Theme.silver, cornerRadius = CornerRadius(side * 0.27f))
-    val ink = Color(0xFF101114)
-    drawRoundRect(ink, Offset(side * 0.20f, side * 0.24f), Size(side * 0.60f, side * 0.15f), CornerRadius(side * 0.075f))
-    drawRoundRect(ink, Offset(side * 0.425f, side * 0.24f), Size(side * 0.15f, side * 0.54f), CornerRadius(side * 0.075f))
+    // The same zip as on the desktop and in the taskbar, drawn, so that it's sharp at every size.
+    val side = size.minDimension; fun at(x: Float, y: Float) = Offset(side * x, side * y)
+    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF3A3B41), Color(0xFF0E0F12))), cornerRadius = CornerRadius(side * 0.23f))
+    drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(0.42f), Color.White.copy(0.10f))), at(0.012f, 0.012f), Size(side * 0.976f, side * 0.976f), CornerRadius(side * 0.22f), style = Stroke(maxOf(1f, side * 0.018f)))
+    val metal = Brush.verticalGradient(listOf(Color.White, Color(0xFFB9BBC2)))
+    for (n in 0 until 6) drawRoundRect(metal, at(if (n % 2 == 0) 0.36f else 0.51f, 0.14f + n * 0.074f), Size(side * 0.13f, side * 0.062f), CornerRadius(side * 0.02f))
+    val pull = Path().apply {
+        fillType = PathFillType.EvenOdd
+        moveTo(side * 0.44f, side * 0.60f); lineTo(side * 0.56f, side * 0.60f)
+        quadraticTo(side * 0.59f, side * 0.60f, side * 0.60f, side * 0.64f); lineTo(side * 0.64f, side * 0.81f)
+        quadraticTo(side * 0.65f, side * 0.87f, side * 0.59f, side * 0.87f); lineTo(side * 0.41f, side * 0.87f)
+        quadraticTo(side * 0.35f, side * 0.87f, side * 0.36f, side * 0.81f); lineTo(side * 0.40f, side * 0.64f)
+        quadraticTo(side * 0.41f, side * 0.60f, side * 0.44f, side * 0.60f); close()
+        addRoundRect(RoundRect(Rect(at(0.465f, 0.72f), at(0.535f, 0.81f)), CornerRadius(side * 0.03f)))
+    }
+    drawPath(pull, metal)
 })
 
 @Composable private fun Heading(text: String, isSlim: Boolean, end: @Composable RowScope.() -> Unit = {}) =
@@ -169,7 +186,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
                 Box(Modifier.size(if (isSlim) 48.dp else 30.dp, 40.dp), Alignment.Center) { if (playlist.tunes.isEmpty() && playlist.picture == null) Box(Modifier.size(30.dp).pane(7.dp), Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.size(16.dp), Theme.second) } else PlaylistCover(playlist.tunes, Modifier.size(30.dp), 7.dp, playlist.picture) }
                 if (!isSlim) {
                     Text(playlist.name, Modifier.weight(1f), style = word, color = if (isHere(route)) Color.White else Color.White.copy(0.84f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (Player.isPlaying && playlist.tunes.isNotEmpty() && Player.queue.firstOrNull()?.tune?.id == playlist.tunes.first().id && playlist.tunes.any { it.id == Player.tune?.id }) PlayingBars(Modifier.size(15.dp))
+                    if (sounds(playlist.tunes)) PlayingBars(Modifier.size(15.dp))
                 }
             }
         }

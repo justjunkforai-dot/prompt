@@ -136,7 +136,17 @@ import kotlinx.coroutines.launch
 private val day = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 internal fun greeting(hour: Int) = when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
 
-private fun sounds(tunes: List<Tune>) = Player.isPlaying && Player.tune?.id.let { id -> tunes.any { it.id == id } }
+/** Whether what plays comes from this list, and not only from another one with some of the same songs. */
+@Composable internal fun sounds(tunes: List<Tune>): Boolean {
+    if (!Player.isPlaying || tunes.isEmpty()) return false
+    val queue = Player.queue
+    val isIt = remember(tunes, queue) {
+        val ids = tunes.mapTo(HashSet()) { it.id }; val chosen = queue.filter { !it.automatic }
+        val both = chosen.count { it.tune.id in ids }
+        both >= chosen.size * 0.8 && both >= ids.size * 0.6
+    }
+    return isIt && Player.tune?.id.let { id -> tunes.any { it.id == id } }
+}
 
 // MARK: Spotlight
 

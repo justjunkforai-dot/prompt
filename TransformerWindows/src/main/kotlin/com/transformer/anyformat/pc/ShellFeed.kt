@@ -41,7 +41,8 @@ internal object ShellFeed {
 
     fun begin(window: java.awt.Frame, leave: () -> Unit) {
         this.window = window; this.leave = leave
-        val shell = ShellWindow.of(window)
+        // First of all: nobody should see two title bars, not even for a moment.
+        val shell = ShellWindow.of(window).apply { bar.tell() }
         if (window.iconImages.isEmpty()) picture?.let { all -> window.iconImages = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map { ShellIcons.fit(all, it) } }
         shell.dress()
         Edge.window = window; Edge.close = ::close; Edge.grab = shell::grab

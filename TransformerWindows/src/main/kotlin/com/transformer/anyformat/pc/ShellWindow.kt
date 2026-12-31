@@ -46,12 +46,14 @@ class ShellWindow private constructor(private val window: Window) {
     }
 
     // The title bar that the app draws itself, see ShellBar. All in real dots of the screen.
-    private var told: List<Int>? = null
+    internal val bar by lazy { ShellBar(this) }
+    /** What Windows was told last: four numbers for each area, then the height. */
+    internal var areas: List<Int>? = null; private set
     internal fun bar(height: Int, buttons: List<java.awt.Rectangle?>, holes: List<java.awt.Rectangle>, resizable: Boolean) {
-        val areas = (buttons + holes).flatMap { r -> if (r == null) listOf(0, 0, 0, 0) else listOf(r.x, r.y, r.x + r.width, r.y + r.height) }
-        val all = areas + height + (if (resizable) 1 else 0)
-        if (all == told || handle == 0L) return
-        told = all; ask(Unit) { titleBar(it, height, areas.toIntArray(), resizable) }
+        val places = (buttons + holes).flatMap { r -> if (r == null) listOf(0, 0, 0, 0) else listOf(r.x, r.y, r.x + r.width, r.y + r.height) }
+        val all = places + height + (if (resizable) 1 else 0)
+        if (all == areas || handle == 0L) return
+        areas = all; ask(Unit) { titleBar(it, height, places.toIntArray(), resizable) }
     }
 
     /** The whole screen, and back to where it was. Others screens stay as they are. */
