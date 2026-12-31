@@ -12,7 +12,8 @@ class MusicWalk : Walk() {
     private fun songs() {
         find(tag("music-search"))
         tap(By.desc("Library"))
-        seek(tag("library-On this phone")).click()
+        // A slow phone may still be busy with the page when it's touched.
+        for (attempt in 1..3) { seek(tag("library-On this phone")).click(); if (has(tag("tune-Harbour"), 12)) return; if (!has(tag("library-On this phone"))) break }
         find(tag("tune-Harbour"))
     }
 
@@ -114,7 +115,7 @@ class MusicWalk : Walk() {
         phone.click(x, y); phone.click(x, y)
         snap("71c-hearts")
         sleep(1500)
-        assertTrue("two taps on the cover like the song", find(tag("like")).contentDescription == "Remove from liked")
+        assertTrue("two taps on the cover like the song", has(By.desc("Remove from liked"), 5))
         tap(tag("now-toggle")); sleep(1000); snap("72-paused"); tap(tag("now-toggle"))
         sleep(800)
         tap(tag("now-next"))
@@ -227,6 +228,16 @@ class MusicWalk : Walk() {
         sleep(4000)
         snap("42-results")
         tap(tags("tune-"))
+        // YouTube turns away computers like this one. Then the app has to say so, and offer to sign in.
+        if (has(By.text("This didn't play"), 45)) {
+            snap("45-turned-away")
+            say("the site turned this computer away")
+            find(By.text("Sign in to YouTube"))
+            tap(By.text("OK"))
+            goes(By.text("This didn't play"))
+            find(tag("mini-player"))
+            assumeTrue("the site let this computer play", false)
+        }
         find(tag("mini-player"))
         tap(tag("mini-player"))
         find(tag("now-toggle"))
