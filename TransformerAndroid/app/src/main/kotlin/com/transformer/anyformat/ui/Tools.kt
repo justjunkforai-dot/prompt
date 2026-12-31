@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import com.transformer.anyformat.core.Vault
 import java.io.File
 
 /** The bigger tools, each with a screen of its own. */
@@ -25,6 +27,8 @@ sealed interface Tool {
     val file: File? get() = null
     data class Cutting(override val file: File) : Tool
     data class Editing(override val file: File) : Tool
+    /** Its work outlives a visit to another app's files. */
+    class Sorting(override val file: File) : Tool { val model = PagesModel(file) }
 }
 
 /** They cover the whole screen, because sheets would move away under a finger that drags something. */
@@ -45,6 +49,10 @@ sealed interface Tool {
                     when (shown) {
                         is Tool.Cutting -> CutScreen(shown.file, leave)
                         is Tool.Editing -> EditScreen(shown.file, leave)
+                        is Tool.Sorting -> {
+                            DisposableEffect(Unit) { onDispose { if (Library.tool !== shown) shown.model.close() } }
+                            if (Vault.holds(shown.file)) PrivateGate({ Library.tool === shown }) { PagesScreen(shown.model, leave) } else PagesScreen(shown.model, leave)
+                        }
                     }
                 }
             }

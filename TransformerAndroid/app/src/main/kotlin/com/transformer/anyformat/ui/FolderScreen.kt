@@ -297,7 +297,8 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
 }
 private fun addFiles() = expecting().also { Pick.files { Library.add(it) } }
 private fun addPhotos() = expecting().also { Pick.photos { Library.add(it) } }
-private fun expecting() { Vault.isExpectingFiles = Library.path.lastOrNull()?.let(Vault::holds) == true }
+/** The window for choosing files is another app's: Private closes, but its place stays. */
+internal fun expecting() { Vault.isExpectingFiles = Library.path.lastOrNull()?.let(Vault::holds) == true }
 
 @Composable private fun ColumnScope.FileMenu(item: FileItem, doer: FileDoer, close: () -> Unit, rename: (File) -> Unit) {
     val file = item.file

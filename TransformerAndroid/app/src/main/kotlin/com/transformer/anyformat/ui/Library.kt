@@ -17,6 +17,8 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.NeedsPassword
+import com.transformer.anyformat.core.PageSource
+import com.transformer.anyformat.core.PageStack
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.PictureEdit
@@ -41,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as Running
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -463,6 +466,19 @@ object Library {
         }
     }
 
+    fun savePages(file: File, source: PageSource, pages: List<PageStack.Page>, password: String?, over: Boolean, name: String) {
+        if (pages.isEmpty()) return
+        val folder = file.parentFile ?: Paths.documents
+        source.keep()
+        enqueue("Saving $name", name) {
+            try {
+                val made = File(Paths.temporary(), name)
+                source.write(pages, made, password)
+                Made(if (over) listOf(replace(file, made)) else keep(listOf(made), name, folder))
+            } finally { withContext(NonCancellable) { source.leave() } }
+        }
+    }
+
     /** Whether the old one is still there after something was saved over it. */
     fun staysAfter(file: File) = !Vault.holds(file) && Trash.shared.takes(file)
     /** Puts [made] in the place of a file. Not on the main thread. */
@@ -493,7 +509,8 @@ object Library {
         if (converting?.any(Vault::holds) == true) converting = null
         if (moving?.any(Vault::holds) == true) moving = null
         if (informing?.let(Vault::holds) == true) informing = null
-        if (tool?.file?.let(Vault::holds) == true) tool = null
+        // Whoever is choosing pages for a private PDF comes back to it, behind the same door.
+        if (tool?.file?.let(Vault::holds) == true && !(Vault.isExpectingFiles && tool is Tool.Sorting)) tool = null
         if (result?.let(Vault::holds) == true) result = null
         // The questions for passwords have names of files in them.
         waitingForPassword.removeAll { it.isPrivate }

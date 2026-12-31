@@ -6,7 +6,13 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.Looper
 import androidx.exifinterface.media.ExifInterface
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.AppError
 import com.transformer.anyformat.core.Area
 import com.transformer.anyformat.core.Cut
 import com.transformer.anyformat.core.Extent
@@ -14,12 +20,16 @@ import com.transformer.anyformat.core.FileFacts
 import com.transformer.anyformat.core.Images
 import com.transformer.anyformat.core.Media
 import com.transformer.anyformat.core.Native
+import com.transformer.anyformat.core.NeedsPassword
+import com.transformer.anyformat.core.PageSource
+import com.transformer.anyformat.core.PageStack
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.PictureEdit
 import com.transformer.anyformat.core.Quality
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
+import com.transformer.anyformat.core.WrongPassword
 import com.transformer.anyformat.core.cut
 import com.transformer.anyformat.core.still
 import com.transformer.anyformat.music.MusicStore
@@ -35,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -393,5 +404,67 @@ class FileToolsTest {
             assertTrue(file.delete())
         }
         Trash.shared.remove(Trash.shared.items().filter { it.name == "Replace test.txt" })
+    }
+
+    // MARK: Pages
+
+    @Test fun pageStack() {
+        var stack = PageStack().add(3, 0).add(1, 1)
+        val ids = stack.pages.map { it.id }
+        fun order() = stack.pages.map { "${it.source}${it.number}" }
+        stack = stack.move(ids[0], ids[2])
+        assertEquals(listOf("01", "02", "00", "10"), order())
+        stack = stack.move(ids[3], ids[1])
+        assertEquals(listOf("10", "01", "02", "00"), order())
+        stack = stack.move(ids[3], 1)
+        assertEquals(listOf("01", "10", "02", "00"), order())
+        stack = stack.move(ids[1], -1)
+        assertEquals("there's nothing before the first one", listOf("01", "10", "02", "00"), order())
+        stack = stack.turn(setOf(ids[3])).turn(setOf(ids[3], ids[0]))
+        assertEquals(listOf(0, 2, 0, 1), stack.pages.map { it.turns })
+        stack = stack.remove(setOf(ids[1], ids[2]))
+        assertEquals(listOf("10", "00"), order())
+    }
+
+    /** On pages that lie on their side every letter is a line of its own. */
+    private fun words(document: PDDocument, page: Int) = PDFTextStripper().apply { startPage = page + 1; endPage = page + 1 }.getText(document).filterNot(Char::isWhitespace)
+    @Test fun sortedPages() = runBlocking {
+        val one = booklet(File(work, "One.pdf"), 3)
+        val two = booklet(File(work, "Two.pdf"), 1)
+        val source = PageSource()
+        var stack = PageStack()
+        for (file in listOf(one, two)) { val (number, count) = source.add(file); stack = stack.add(count, number) }
+        val ids = stack.pages.map { it.id }
+        stack = stack.move(ids[3], ids[0]).turn(setOf(ids[0])).remove(setOf(ids[1]))
+        assertTrue(source.picture(stack.pages[0], 200) != null)
+        val made = File(work, "made.pdf")
+        val locked = File(work, "locked.pdf")
+        val open = File(work, "open.pdf")
+        source.write(stack.pages, made)
+        PDDocument.load(made).use { document ->
+            assertEquals(3, document.numberOfPages)
+            assertEquals(listOf("Twopage1", "Onepage1", "Onepage3"), List(3) { words(document, it) })
+            assertEquals(listOf(0, 90, 0), List(3) { document.getPage(it).rotation })
+            // The links of the first page led to the others. One of them is gone, and nothing of it is left.
+            val links = document.getPage(1).annotations.map { it as PDAnnotationLink }
+            assertEquals(1, links.size)
+            assertEquals(document.getPage(2).cosObject, (links[0].destination as PDPageDestination).page.cosObject)
+            assertEquals("no pages that nobody sees", 3, document.document.getObjectsByType(COSName.PAGE).size)
+        }
+        // With a password, and without it again.
+        source.write(stack.pages, locked, "test 1")
+        val other = PageSource()
+        assertThrows(NeedsPassword::class.java) { runBlocking { other.add(locked) } }
+        assertThrows(WrongPassword::class.java) { runBlocking { other.add(locked, "wrong") } }
+        assertThrows(AppError::class.java) { runBlocking { source.write(stack.pages, File(work, "no.pdf"), "schön") } }
+        val (number, count) = other.add(locked, "test 1")
+        assertEquals(3, count)
+        other.write(PageStack().add(count, number).pages, open)
+        PDDocument.load(open).use { assertFalse(it.isEncrypted); assertEquals("Onepage1", words(it, 1)) }
+        // What's still being saved keeps the files open.
+        source.keep(); source.leave()
+        assertTrue(source.picture(stack.pages[1], 100) != null)
+        source.leave(); other.leave()
+        assertNull(source.picture(stack.pages[1], 100))
     }
 }

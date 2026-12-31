@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -160,4 +161,46 @@ class FileToolsScreensTest : FilesWalk() {
     @Test @Config(fontScale = 1.5f) fun editingInLargeLetters() = editing("edit-big")
     @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun editingLyingDown() = editing("edit-land")
     @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun editingOnATablet() = editing("edit-tablet")
+
+    // MARK: Pages
+
+    @Test fun sorting() {
+        booklet(File(home, "Manual.pdf"), 7); show()
+        hold("Manual.pdf"); reachInMenu("Pages…"); tap("Pages…"); find("page 7"); settle(60); shoot("pages")
+        // The first page goes to the fifth place: down a row, and to the middle.
+        val from = find("page 1").fetchSemanticsNode().boundsInRoot
+        val to = find("page 5").fetchSemanticsNode().boundsInRoot
+        val way = to.center - from.center
+        rule.onAllNodes(isRoot())[0].performTouchInput { down(from.center); advanceEventTime(700); repeat(12) { moveBy(way / 12f, 30) } }; settle(10); shoot("pages-dragged")
+        rule.onAllNodes(isRoot())[0].performTouchInput { up() }; settle()
+        val model = (Library.tool as Tool.Sorting).model
+        assertEquals(listOf(1, 2, 3, 4, 0, 5, 6), model.stack.pages.map { it.number })
+        assertTrue("dragging doesn't choose", model.selection.isEmpty())
+        tap("page 1"); tap("page 3"); tap("Rotate"); settle(); shoot("pages-chosen")
+        tap("Take out"); wait("a part of it is saved") { File(home, "Manual pages.pdf").isFile && Library.jobs.isEmpty() }; settle(); shoot("pages-out")
+        tap("page 2"); tap("pages-Delete"); assertEquals(6, model.stack.pages.size)
+        tap("More"); shoot("pages-menu"); tap("Lock with a password…"); find("New password").performTextInput("test 1"); shoot("pages-lock"); tap("Lock"); assertEquals("test 1", model.password)
+        tap("Save"); shoot("pages-save"); tap("Save over the original"); wait("it's saved") { Trash.shared.items().size == 1 && Library.jobs.isEmpty() }; settle()
+        assertNull(Library.tool)
+        // And back into it.
+        rule.runOnUiThread { Library.result = null; Library.tool = Tool.Sorting(File(home, "Manual.pdf")) }
+        find("Password needed"); find("Password").performTextInput("wrong"); tap("Open"); find("That password didn't work. “Manual.pdf” is locked."); shoot("pages-wrong")
+        find("Password").performTextInput("test 1"); tap("Open"); find("page 6"); assertFalse(has("page 7"))
+        tap("Cancel"); settle(); assertNull(Library.tool)
+    }
+    @Test fun sortingBehindTheDoor() {
+        Owner.stub = { null }
+        Vault.open(); val file = booklet(File(Vault.home, "Secret.pdf"), 2); show(); Library.path = listOf(Vault.home); settle()
+        rule.runOnUiThread { Library.tool = Tool.Sorting(file) }; find("page 2"); tap("page 1"); tap("pages-Delete"); settle()
+        // The user goes to another app to choose more pages, and comes back.
+        Owner.stub = { "" }
+        rule.runOnUiThread { Vault.isExpectingFiles = true; Library.leavePrivate() }; settle(); find("Only for you"); assertFalse(has("page 1")); shoot("pages-private")
+        Owner.stub = { null }; tap("open-private"); find("page 1"); assertFalse("nothing is lost", has("page 2"))
+        // Simply leaving the app closes it.
+        rule.runOnUiThread { Library.leavePrivate() }; settle(); assertNull(Library.tool); assertFalse(has("page 1"))
+    }
+    private fun sorting(name: String) { val file = booklet(File(home, "Manual.pdf"), 14); show(); settle(); rule.runOnUiThread { Library.tool = Tool.Sorting(file) }; find("page 5"); settle(60); tap("page 2"); shoot(name) }
+    @Test @Config(fontScale = 1.5f) fun sortingInLargeLetters() = sorting("pages-big")
+    @Test @Config(qualifiers = "w915dp-h412dp-land-420dpi") fun sortingLyingDown() = sorting("pages-land")
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun sortingOnATablet() = sorting("pages-tablet")
 }

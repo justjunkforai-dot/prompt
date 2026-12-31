@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CopyAll
 import androidx.compose.material.icons.rounded.CropRotate
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -19,6 +20,7 @@ import java.io.File
 @Composable fun FileTools(file: File, kind: FileKind, close: () -> Unit) {
     if (kind == FileKind.VIDEO || kind == FileKind.AUDIO) MenuItem("Cut…", Icons.Rounded.ContentCut) { close(); Library.tool = Tool.Cutting(file) }
     if (kind == FileKind.IMAGE) MenuItem("Edit…", Icons.Rounded.CropRotate) { close(); Library.tool = Tool.Editing(file) }
+    if (kind == FileKind.PDF && file.extension.lowercase() == "pdf") MenuItem("Pages…", Icons.Rounded.GridView) { close(); Library.tool = Tool.Sorting(file) }
 }
 
 /** Where a file is and how it's kept, for every menu that a file has. */

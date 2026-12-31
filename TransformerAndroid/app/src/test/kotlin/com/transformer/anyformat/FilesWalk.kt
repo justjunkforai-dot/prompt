@@ -19,6 +19,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination
+import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Prefs
@@ -152,4 +161,19 @@ abstract class FilesWalk : ScreenTest() {
         throw AssertionError("“$name” isn't anywhere in the list")
     }
     protected fun wait(what: String, until: () -> Boolean) { val end = System.currentTimeMillis() + 60_000; while (!until()) { if (System.currentTimeMillis() > end) { shoot("missing"); throw AssertionError("waited too long: $what") }; settle(3) } }
+}
+
+/** A PDF with its name and the number of the page on every page. The first one leads to the second and the third. */
+internal fun booklet(file: File, count: Int): File {
+    PDFBoxResourceLoader.init(App.context)
+    PDDocument().use { document ->
+        val pages = List(count) { PDPage(PDRectangle(300f, 400f)).also(document::addPage) }
+        for ((n, page) in pages.withIndex()) PDPageContentStream(document, page).use {
+            it.setNonStrokingColor(40 + n * 53 % 180, 90, 200 - n * 37 % 150); it.addRect(30f, 60f, 240f, 200f); it.fill()
+            it.setNonStrokingColor(0, 0, 0); it.beginText(); it.setFont(PDType1Font.HELVETICA_BOLD, 24f); it.newLineAtOffset(30f, 330f); it.showText("${file.nameWithoutExtension} page ${n + 1}"); it.endText()
+        }
+        for (target in pages.drop(1).take(2)) pages[0].annotations = pages[0].annotations + PDAnnotationLink().apply { rectangle = PDRectangle(30f, 320f, 200f, 30f); destination = PDPageFitDestination().apply { page = target } }
+        document.save(file)
+    }
+    return file
 }

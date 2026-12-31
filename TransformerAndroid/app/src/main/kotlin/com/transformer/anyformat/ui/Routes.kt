@@ -45,5 +45,5 @@ object Go {
         val route = MusicRoute.Page(tune)
         if (Library.music.lastOrNull() != route) Library.music = Library.music + route
     }
-    fun back() { when (Library.tab) { Library.Tab.music -> Library.music = Library.music.dropLast(1); Library.Tab.files -> Library.path = Library.path.dropLast(1) } }
+    fun back() { if (Library.tool != null) Library.tool = null else when (Library.tab) { Library.Tab.music -> Library.music = Library.music.dropLast(1); Library.Tab.files -> Library.path = Library.path.dropLast(1) } }
 }
