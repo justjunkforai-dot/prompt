@@ -307,6 +307,8 @@ final class ScreenTests: XCTestCase {
         snap("70-big-files")
         let zip = app.buttons["Holiday.zip"].firstMatch
         for _ in 0..<5 where !(zip.exists && zip.isHittable) { app.swipeDown() }
+        // A list that still moves only stops when it's touched.
+        sleep(2)
         zip.tap()
         XCTAssert(app.buttons["Extract"].waitForExistence(timeout: 20))
         checkEnd("the archive")
@@ -1126,7 +1128,7 @@ extension ScreenTests {
         sleep(5)
         snap("89-mix")
         // The Home Screen has a button of the same name at the bottom.
-        let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.filter { $0.isHittable }
+        let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.filter { !$0.frame.isEmpty && board.frame.contains($0.frame) }
         let highest = try XCTUnwrap(searches.min { $0.frame.minY < $1.frame.minY })
         highest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
