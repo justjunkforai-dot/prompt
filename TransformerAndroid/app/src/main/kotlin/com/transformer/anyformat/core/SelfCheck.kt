@@ -29,6 +29,13 @@ object SelfCheck {
             check(withContext(Dispatchers.IO) { Engine.runBlocking { Native.ffmpeg(listOf("ffmpeg", "-y", "-v", "error", "-i", note.path, "-filter_complex", "[0:a]showwaves=s=320x240:mode=line,format=yuv420p[v]", "-map", "[v]", "-map", "0:a", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", file.path)) } } == 0) { Native.ffmpegProblem() }
             "${Native.probe(file.path)}"
         }
+        step("knows 7-Zip's formats") {
+            val log = File(room, "formats.txt")
+            withContext(Dispatchers.IO) { Engine.runBlocking { Native.sevenZip(listOf("7zz", "i"), log.path) } }
+            val names = log.readText().substringAfter("Formats:").substringBefore("Codecs:").lines().filter { it.isNotBlank() }
+            check(names.size >= 50) { "only ${names.size}" }
+            "${names.size} formats"
+        }
         step("packs and lists 7z") {
             val file = File(room, "all.7z")
             val log = File(room, "log.txt")
