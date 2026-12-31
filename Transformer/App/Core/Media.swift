@@ -34,11 +34,12 @@ enum Media {
         throw AppError.message("This file couldn't be converted (\(reason)).")
     }
 
-    static func convert(_ input: URL, to output: URL, ext: String, quality: Quality, progress: @escaping (Double) -> Void) async throws {
+    /// With a `part`, only that is converted.
+    static func convert(_ input: URL, to output: URL, ext: String, quality: Quality, part: Cut? = nil, sound: Bool = true, progress: @escaping (Double) -> Void) async throws {
         guard let info = probe(input) else { throw AppError.message("No playable audio or video was found in this file.") }
-        let hasVideo = info.has_video != 0, hasAudio = info.has_audio != 0
-        let run = { (args: [String]) in try await ffmpeg(args + [output.path], duration: info.duration, progress: progress) }
-        let source = ["-i", input.path]
+        let hasVideo = info.has_video != 0, hasAudio = info.has_audio != 0 && sound, length = part?.duration ?? info.duration
+        let run = { (args: [String]) in try await ffmpeg(args + [output.path], duration: length, progress: progress) }
+        let source = (part?.arguments ?? []) + ["-i", input.path]
 
         if audioTargets.contains(ext) {
             guard hasAudio else { throw AppError.message("This video has no sound, so it can't become an audio file.") }
@@ -54,9 +55,9 @@ enum Media {
             if ext == "apng" { return try await run(source + ["-an", "-vf", shrink, "-plays", "0"]) }
             // Two passes. In one, FFmpeg would hold every frame in memory while it works out the colours.
             let palette = try Paths.temporary().appendingPathComponent("palette.png")
-            try await ffmpeg(source + ["-an", "-vf", shrink + ",palettegen", "-frames:v", "1", "-update", "1", palette.path], duration: info.duration) { progress($0 / 2) }
+            try await ffmpeg(source + ["-an", "-vf", shrink + ",palettegen", "-frames:v", "1", "-update", "1", palette.path], duration: length) { progress($0 / 2) }
             return try await ffmpeg(source + ["-i", palette.path, "-an", "-filter_complex", "[0:v:0]\(shrink)[v];[v][1:v]paletteuse", output.path],
-                                    duration: info.duration) { progress(0.5 + $0 / 2) }
+                                    duration: length) { progress(0.5 + $0 / 2) }
         }
         // Everything below makes a video.
         var even = "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
@@ -69,7 +70,7 @@ enum Media {
         var inputs = source
         var filter: [String]
         if hasVideo {
-            filter = ["-map", "0:v:0", "-map", "0:a:0?", "-vf", even]
+            filter = ["-map", "0:v:0"] + (sound ? ["-map", "0:a:0?"] : []) + ["-vf", even]
         } else {
             // Audio only: draw its waveform so there is something to watch.
             (width, height) = (1280, 720)
@@ -100,7 +101,7 @@ enum Media {
         let mpeg4Family = ["mp4", "mov", "m4v", "mkv"].contains(ext)
 
         // Same codecs, different container: repackage without losing quality. Instant.
-        if hasVideo, mpeg4Family, quality != .small, ["h264", "hevc"].contains(video) {
+        if hasVideo, mpeg4Family, quality != .small, part == nil, ["h264", "hevc"].contains(video) {
             let tag = video == "hevc" && ext != "mkv" ? ["-tag:v", "hvc1"] : []
             let keepAudio = ["aac", "alac", "mp3"].contains(audio) && !(ext == "mov" && audio == "mp3")
             var args = source + ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"]

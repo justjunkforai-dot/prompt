@@ -161,6 +161,14 @@ enum Paths {
         url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/")
     }
 
+    /// The same place has two names, with and without "/private" in front. This is always the short one.
+    static func plain(_ url: URL) -> String { let path = url.standardizedFileURL.path; return path.hasPrefix("/private/") ? String(path.dropFirst(8)) : path }
+    /// Where something is below a folder, like "Music/Song.mp3". Empty for the folder itself, nil when it's somewhere else.
+    static func inside(_ url: URL, _ folder: URL) -> String? {
+        let home = plain(folder), path = plain(url)
+        return path == home ? "" : path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : nil
+    }
+
     /// The folder where something was started, or the first one when that's gone by now.
     static func remaining(_ folder: URL) -> URL {
         var isFolder: ObjCBool = false

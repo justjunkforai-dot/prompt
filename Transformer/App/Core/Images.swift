@@ -106,7 +106,8 @@ enum Images {
 
     // MARK: Writing
 
-    static func write(_ image: CGImage, to url: URL, ext: String, quality: Quality) async throws {
+    /// `details` are what else is written in the file, like the camera and the place, for the formats of the system.
+    static func write(_ image: CGImage, to url: URL, ext: String, quality: Quality, details: [CFString: Any] = [:]) async throws {
         let failure = AppError.message("This picture couldn't be saved as .\(ext).")
         if let type = system[ext] {
             var image = image
@@ -114,7 +115,7 @@ enum Images {
             if ["jpg", "bmp"].contains(ext), hasAlpha(image), let flat = resized(image, width: image.width, height: image.height, opaque: true) { image = flat }
             guard let out = CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil) else { throw failure }
             let level = quality == .small ? 0.5 : quality == .balanced ? 0.8 : 0.95
-            CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: level] as CFDictionary)
+            CGImageDestinationAddImage(out, image, details.merging([kCGImageDestinationLossyCompressionQuality: level]) { _, new in new } as CFDictionary)
             guard CGImageDestinationFinalize(out) else { throw failure }
             return
         }
