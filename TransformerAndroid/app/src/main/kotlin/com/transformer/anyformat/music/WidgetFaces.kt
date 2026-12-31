@@ -53,7 +53,7 @@ class WidgetFaces(private val context: Context) {
     private fun glow(size: SizeF, tint: Int?): Bitmap {
         // Older phones don't cut the corners of widgets.
         val isCut = Build.VERSION.SDK_INT >= 31
-        val scale = if (isCut) 0.5f else density
+        val scale = if (isCut) 0.5f else min(density, 1.5f)
         val w = max(1, (size.width * scale).roundToInt()); val h = max(1, (size.height * scale).roundToInt())
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
@@ -94,33 +94,43 @@ class WidgetFaces(private val context: Context) {
         val w = size.width; val h = size.height
         val isLine = h < 116
         val isSmall = !isLine && w < 220
-        val face = views(when { isLine -> R.layout.widget_now_line; isSmall -> R.layout.widget_now_small; h < 200 -> R.layout.widget_now_medium; h < 340 -> R.layout.widget_now_tall; else -> R.layout.widget_now_large })
-        val big = if (isLine) 14f else if (isSmall) 15f else if (h < 200) 16f else 18f
-        face.setImageViewBitmap(R.id.cover, cover(now.song, if (isLine || isSmall) 0.18f else 0.12f))
+        // Nothing to list, or no room for it: then the cover gets the place.
+        val isPoster = h >= 270 && (isSmall || h >= 340 && board.next.isEmpty())
+        val face = views(when { isLine -> R.layout.widget_now_line; isPoster -> R.layout.widget_now_poster; isSmall -> R.layout.widget_now_small; h < 200 -> R.layout.widget_now_medium; h < 340 -> R.layout.widget_now_tall; else -> R.layout.widget_now_large })
+        val hasKeys = !isSmall || isPoster && w >= 150
+        // Beside the cover there'd be no room for the title and a heart.
+        val hasHeart = isPoster || !isSmall && w >= 300
+        val big = if (isLine) 14f else if (isSmall) 15f else if (h < 200 || !hasHeart) 16f else 18f
+        face.setImageViewBitmap(R.id.cover, cover(now.song, if (isLine || isSmall && !isPoster) 0.18f else 0.12f))
         face.words(R.id.title, now.song.title, big)
         face.words(R.id.artist, now.song.artist, big - 2.5f)
         face.show(R.id.artist, now.song.artist.isNotEmpty() && (!isLine || h >= 66))
         face.setImageViewResource(R.id.toggle, if (now.isPlaying) R.drawable.w_pause else R.drawable.w_play)
         face.button(R.id.toggle, "toggle", if (now.isPlaying) "Pause" else "Play")
         face.show(R.id.progress, now.length > 0 && !(isLine && h < 80) && !(isSmall && h < 150))
-        if (now.length > 0) face.setProgressBar(R.id.progress, 1000, (now.time / now.length * 1000).toInt().coerceIn(0, 1000), false)
-        if (!isSmall) {
+        if (now.length > 0) face.setProgressBar(R.id.progress, 1000, part(now), false)
+        if (!isSmall || isPoster) {
             face.button(R.id.previous, "previous", "Previous song"); face.button(R.id.next, "next", "Next song")
-            if (isLine) { face.show(R.id.previous, w >= 300); face.show(R.id.next, w >= 190) }
+            face.show(R.id.previous, if (isLine) w >= 330 else hasKeys); face.show(R.id.next, if (isLine) w >= 280 else hasKeys)
         }
-        if (!isLine && !isSmall) {
+        if (isLine) face.show(R.id.cover, w >= 230)
+        if (!isLine && !isSmall && h < 340) face.setInt(R.id.cover, "setMaxWidth", (min(w * if (hasHeart) 0.42f else 0.36f, 190f) * density).toInt())
+        if (!isLine && (!isSmall || isPoster)) {
             face.setImageViewResource(R.id.like, if (now.isLiked) R.drawable.sign_liked else R.drawable.w_like)
+            face.show(R.id.like, hasHeart)
             face.button(R.id.like, "like", if (now.isLiked) "Remove from liked songs" else "Like")
         }
-        if (!isLine && !isSmall && h >= 200) times(face, now)
-        if (h >= 340 && !isSmall) {
+        if (isPoster || !isLine && !isSmall && h >= 200) times(face, now)
+        if (h >= 340 && !isPoster) {
             // As many as there's room for, each high enough for a finger.
             val songs = board.next.take(((h - 256) / 46).toInt().coerceIn(1, 6))
-            face.show(R.id.heading, songs.isNotEmpty()); face.show(R.id.list, songs.isNotEmpty()); face.show(R.id.empty, songs.isEmpty())
             list(face, songs) { "jump:" + it.id }
         }
         return room(size, now.song.tint, "player", face)
     }
+    /** Only what goes on with the time. */
+    fun time(now: Board.Now) = views(R.layout.widget_room).apply { setProgressBar(R.id.progress, 1000, part(now), false); setTextViewText(R.id.time, clock(now.time)) }
+    private fun part(now: Board.Now) = (now.time / now.length * 1000).toInt().coerceIn(0, 1000)
     private fun times(face: RemoteViews, now: Board.Now) {
         // The launcher counts by itself, as long as a second is a second.
         val counts = now.isMoving && now.length > 0 && now.speed == 1f
@@ -170,6 +180,7 @@ class WidgetFaces(private val context: Context) {
         if (now == null && Quick.mix !in board.ready) { setOnClickPendingIntent(R.id.toggle, door("music")); setContentDescription(R.id.toggle, "Open Transformer") }
         else button(R.id.toggle, "toggle", if (now?.isPlaying == true) "Pause ${now.song.title}" else if (now != null) "Play ${now.song.title}" else "Play my mix")
     }
+    fun ring(now: Board.Now, size: SizeF) = views(R.layout.widget_disc).apply { setImageViewBitmap(R.id.cover, disc(now, min(size.width, size.height))) }
     private fun disc(now: Board.Now?, side: Float): Bitmap {
         val room = (side.coerceIn(40f, 160f) * density).roundToInt()
         val image = Bitmap.createBitmap(room, room, Bitmap.Config.ARGB_8888)
@@ -226,6 +237,8 @@ class WidgetFaces(private val context: Context) {
         setImageViewBitmap(R.id.cover, fan(mix, size))
         words(R.id.title, mix.title, (min(size.width, size.height) * 0.115f).coerceIn(12f, 17f))
         setImageViewResource(R.id.sign, if (mix.plays) R.drawable.w_play else R.drawable.w_stack)
+        // On narrow ones the name needs the room.
+        show(R.id.sign, size.width >= 108)
         if (mix.plays) button(R.id.tap, "mix:" + mix.id, "Play ${mix.title}") else { setOnClickPendingIntent(R.id.tap, door("show:" + mix.id)); setContentDescription(R.id.tap, mix.title) }
     }
     /** The fanned covers from the app. */
@@ -263,7 +276,7 @@ class WidgetFaces(private val context: Context) {
         val songs = board.fresh
         val first = songs.firstOrNull() ?: return room(size, null, "music", hint(size, R.drawable.w_bolt, "Just Out", "New songs of the artists you like come here by themselves."))
         val isSmall = size.width < 220
-        val isLarge = !isSmall && size.height >= 260
+        val isLarge = !isSmall && (size.height >= 260 || size.width < 300)
         val face = views(if (isSmall) R.layout.widget_fresh_small else if (isLarge) R.layout.widget_fresh_large else R.layout.widget_fresh_medium)
         face.setTextViewTextSize(R.id.heading, TypedValue.COMPLEX_UNIT_DIP, 13 * letters)
         face.show(R.id.count, board.unseen > 0)
@@ -283,8 +296,10 @@ class WidgetFaces(private val context: Context) {
         val face = views(R.layout.widget_quick)
         val isWide = size.width >= 220
         val isHigh = size.height >= 130
+        val edge = if (size.height < 84 || size.width < 150) 6f else 12f
+        (edge * density).toInt().let { face.setViewPadding(R.id.quick, it, it, it, it) }
         val rest = Quick.entries.filter { it !in chosen }
-        val rows = when { isWide && isHigh -> listOf(chosen, rest.take(4)); isWide -> listOf(chosen); isHigh -> chosen.chunked(2); else -> listOf(chosen.take(if (size.width < 150) 2 else 3)) }
+        val rows = when { isWide && isHigh -> listOf(chosen, rest.take(4)); isWide -> listOf(chosen); isHigh -> chosen.chunked(2); else -> listOf(chosen.take(((size.width - edge * 2 + 10) / 54).toInt().coerceIn(1, 4))) }
         face.show(R.id.more, rows.size > 1)
         for ((n, id) in listOf(R.id.list, R.id.more).withIndex()) {
             face.removeAllViews(id)

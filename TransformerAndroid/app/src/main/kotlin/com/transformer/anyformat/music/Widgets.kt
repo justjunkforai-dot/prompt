@@ -18,6 +18,7 @@ import com.transformer.anyformat.R
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Prefs
 import kotlin.reflect.KClass
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,16 +37,26 @@ object Widgets {
     val areThere: Boolean get() = kinds.isNotEmpty() || Tiles.areThere
     val showProgress: Boolean get() = Kind.now in kinds || Kind.play in kinds
     internal fun changed() { there = null }
+    /** Where they're drawn. */
+    internal var place: CoroutineDispatcher = Dispatchers.Default
 
     suspend fun show(board: Board, which: Set<Kind>) {
         val mine = which.filter { it in kinds }
         if (mine.isEmpty()) return
-        withContext(Dispatchers.Default) {
+        withContext(place) {
             val manager = manager() ?: return@withContext
             val faces = WidgetFaces(App.context)
             // One that can't be shown right now mustn't keep the others from it.
             for (kind in mine) for (id in ids(kind)) runCatching { manager.updateAppWidget(id, views(kind, faces, board, id, manager.getAppWidgetOptions(id))) }
         }
+    }
+    /** Only the time went on. The pictures stay where they are, so the home screen isn't disturbed. */
+    suspend fun move(board: Board) = withContext(place) {
+        val now = board.now ?: return@withContext
+        val manager = manager() ?: return@withContext
+        val faces = WidgetFaces(App.context)
+        for (id in ids(Kind.now)) runCatching { manager.partiallyUpdateAppWidget(id, faces.time(now)) }
+        for (id in ids(Kind.play)) runCatching { manager.partiallyUpdateAppWidget(id, faces.ring(now, sizes(manager.getAppWidgetOptions(id)).first())) }
     }
     private fun views(kind: Kind, faces: WidgetFaces, board: Board, id: Int, options: Bundle): RemoteViews {
         fun face(size: SizeF) = when (kind) {

@@ -1,13 +1,13 @@
 <resources>
     <dimen name="widget_radius">24dp</dimen>
     <string name="widget_now">Now playing</string>
-    <string name="widget_now_about">The song that's playing, with buttons that work right here.</string>
+    <string name="widget_now_about">The song that\'s playing, with buttons that work right here.</string>
     <string name="widget_play">Play button</string>
     <string name="widget_play_about">Play and pause, with the cover and how far the song is.</string>
     <string name="widget_mixes">Made for you</string>
     <string name="widget_mixes_about">Your mixes. A tap plays them, and the app stays closed.</string>
     <string name="widget_fresh">Just Out</string>
-    <string name="widget_fresh_about">New songs of the artists you like, as soon as they're out.</string>
+    <string name="widget_fresh_about">New songs of the artists you like, as soon as they\'re out.</string>
     <string name="widget_quick">Quick buttons</string>
     <string name="widget_quick_about">Search, your mix, liked songs, a link to download. Hold the widget to choose others.</string>
     <string name="widget_one">Quick button</string>

@@ -40,6 +40,7 @@ object WidgetFeed {
     /** For tests, which have no covers and no home screen. */
     internal var draw: suspend (Tune, Int) -> Bitmap? = { tune, size -> CoverProvider.picture(tune, size) }
     internal var tell: suspend (Board, Set<Widgets.Kind>) -> Unit = { board, kinds -> Widgets.show(board, kinds) }
+    internal var move: suspend (Board) -> Unit = { Widgets.move(it) }
 
     fun start() {
         if (isStarted || !App.hasPhone) return
@@ -50,6 +51,8 @@ object WidgetFeed {
         App.scope.launch { for (change in changes) Snapshot.sendApplyNotifications() }
         App.scope.launch { snapshotFlow { listOf(MusicStore.all, ForYou.page, Fresh.memory, Offline.cached) }.drop(1).collect { sortSoon() } }
         App.scope.launch { snapshotFlow { MusicHaptics.isOn }.drop(1).collect { soon() } }
+        // Android may have ended the app in the middle of a song. Then they still show it as playing.
+        App.scope.launch { delay(3000); if (Widgets.areThere) { Player.awake(); publish(Widgets.Kind.entries.toSet()); Tiles.refresh() } }
     }
 
     /** Several things change at once when a song ends. The widgets hear of it once. */
@@ -67,7 +70,7 @@ object WidgetFeed {
     /** [anew]: also what hasn't changed, for widgets that have just been put somewhere. */
     suspend fun publish(anew: Set<Widgets.Kind> = emptySet()) {
         waiting?.cancel(); waiting = null
-        if (shelves == null) sort()
+        if (shelves == null || anew.isNotEmpty()) sort()
         val old = board
         val new = make()
         val kinds = HashSet(anew)
@@ -90,12 +93,12 @@ object WidgetFeed {
         if (now?.isMoving != true || now.length <= 0 || !Widgets.showProgress) { ticking?.cancel(); ticking = null; return }
         if (ticking?.isActive == true) return
         ticking = App.scope.launch {
-            while (true) {
+            while (Widgets.showProgress) {
                 delay((board.now?.length ?: 200.0).let { (it * 1000 / 30).toLong().coerceIn(4000, 20_000) })
                 if (!App.context.getSystemService(PowerManager::class.java).isInteractive) continue
                 val new = board.now?.let { board.copy(now = it.copy(time = Player.now)) } ?: break
                 if (new.now?.isMoving != true) break
-                tell(new, setOf(Widgets.Kind.now, Widgets.Kind.play))
+                move(new)
             }
         }
     }
