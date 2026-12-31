@@ -20,6 +20,8 @@ struct PreviewView: View {
     @State private var kind = FileKind.other
     @State private var choice = "auto"
     @State private var scratch: URL?
+    /// When the file on screen was last changed.
+    @State private var stamp: Date?
 
     var body: some View {
         content
@@ -30,8 +32,13 @@ struct PreviewView: View {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Menu {
                         Picker("View as", selection: $choice) { Text("Best view").tag("auto"); Text("Plain text").tag("text"); Text("Bytes").tag("hex"); Text("Archive contents").tag("archive") }
-                        if kind == .audio, peek == nil { Button { Player.shared.play([.file(url)]) } label: { Label("Play in the background", systemImage: "play") } }
+                        if kind == .audio, peek == nil, !Vault.holds(url) { Button { Player.shared.play([.file(url)]) } label: { Label("Play in the background", systemImage: "play") } }
+                        if peek == nil { FileTools(url: url, kind: kind, library: library) }
                         ShareLink(item: url)
+                        if peek == nil {
+                            Divider()
+                            FileKeeping(url: url, library: library)
+                        }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
                     if let peek {
                         if let save = peek.save { Button("Save", action: save).fontWeight(.semibold) }
@@ -43,6 +50,8 @@ struct PreviewView: View {
                 ToolbarItem(placement: .navigationBarLeading) { if let peek { Button("Done", action: peek.close) } }
             }
             .task(id: choice) { await load() }
+            // Saved over by one of the tools.
+            .onChange(of: library.version) { _ in if let stamp, let now = Self.changed(url), now != stamp { Task { await load() } } }
             .onDisappear { discard() }
     }
 
@@ -65,6 +74,8 @@ struct PreviewView: View {
         }
     }
 
+    private static func changed(_ url: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
+
     /// Temporary copies are only needed while on screen; `load` runs again when the view comes back.
     private func discard() {
         if let scratch { try? FileManager.default.removeItem(at: scratch) }
@@ -74,6 +85,7 @@ struct PreviewView: View {
     private func load() async {
         mode = .loading
         discard()
+        stamp = Self.changed(url)
         let url = url, choice = choice
         do {
             let folder = try Paths.temporary()

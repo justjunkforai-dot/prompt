@@ -290,7 +290,7 @@ final class MusicStore: ObservableObject {
         let home = plain(Paths.documents) + "/", path = plain(url)
         return path.hasPrefix(home) ? String(path.dropFirst(home.count)) : nil
     }
-    private func downloads(at url: URL) -> [String: Download] {
+    func downloads(at url: URL) -> [String: Download] {
         guard let path = Self.inside(url) else { return [:] }
         return all.downloads.filter { $0.value.path == path || $0.value.path.hasPrefix(path + "/") }
     }
@@ -316,6 +316,35 @@ final class MusicStore: ObservableObject {
         guard !mine.isEmpty else { return }
         removed.formUnion(mine.keys)
         all.downloads = all.downloads.filter { mine[$0.key] == nil }
+    }
+
+    /// What was deleted comes back, maybe under another name. `old` is where it was, seen from the app's folder.
+    func restored(_ mine: [String: Download], from old: String, to new: URL) {
+        guard !mine.isEmpty, let to = Self.inside(new) else { return }
+        var next = all.downloads
+        for (id, download) in mine {
+            // It may have been saved again in the meantime.
+            if let other = next[id], FileManager.default.fileExists(atPath: other.url.path) { continue }
+            next[id] = download
+            next[id]?.path = to + download.path.dropFirst(old.count)
+        }
+        all.downloads = next
+        removed.subtract(mine.keys)
+    }
+    /// A file or a folder went into the private folder. Nothing in here may tell any more that it was played.
+    func forget(_ url: URL) {
+        guard let path = Self.inside(url) else { return }
+        func isIt(_ tune: Tune) -> Bool { tune.source == "file" && (tune.key == path || tune.key.hasPrefix(path + "/")) }
+        var next = all
+        for tune in next.recent + next.liked + next.playlists.flatMap(\.tunes) where isIt(tune) { next.plays[tune.id] = nil }
+        next.recent.removeAll(where: isIt)
+        next.liked.removeAll(where: isIt)
+        for i in next.playlists.indices { next.playlists[i].tunes.removeAll(where: isIt) }
+        all = next
+        ForYou.shared.forget(where: isIt)
+        let player = Player.shared, ahead = player.comingUp.indices.filter { isIt(player.comingUp[$0].tune) }
+        if !ahead.isEmpty { player.remove(IndexSet(ahead)) }
+        if player.queue.contains(where: { isIt($0.tune) }) { player.close() }
     }
 
     /// The saved file, if the user hasn't moved or deleted it since.

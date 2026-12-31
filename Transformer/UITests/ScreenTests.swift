@@ -122,6 +122,132 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.buttons["Notes.txt"].firstMatch.waitForExistence(timeout: 10), "the file should be in the new folder")
     }
 
+    /// Rows further down only exist once they've been scrolled to.
+    @discardableResult private func reach(_ name: String) -> XCUIElement {
+        let row = app.buttons[name].firstMatch
+        for _ in 0..<5 where !(row.waitForExistence(timeout: 2) && row.isHittable) { app.swipeUp(velocity: .slow) }
+        if !(row.exists && row.isHittable) { for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeDown(velocity: .slow) } }
+        XCTAssert(row.exists, "\(name) isn't in the list")
+        return row
+    }
+    /// Holds a file, and chooses something from its menu.
+    private func useMenu(_ item: String, of file: String) {
+        reach(file).press(forDuration: 1.2)
+        let button = app.buttons[item].firstMatch
+        XCTAssert(button.waitForExistence(timeout: 10), "\(item) isn't in the menu of \(file)")
+        if !button.isHittable { app.swipeUp(velocity: .slow) }
+        button.tap()
+    }
+    private func goBack() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+
+    /// The trash, the private folder and every tool for single files. The camera and Face ID don't exist here.
+    func testFileTools() throws {
+        continueAfterFailure = false
+        start(["-samples", "-tools", "-open-private"], in: "Files")
+
+        // Deleted, and back again.
+        useMenu("Delete", of: "Notes.txt")
+        XCTAssert(app.staticTexts["It stays in Recently deleted for 30 days."].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("110-delete")
+        app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch.tap()
+        XCTAssert(app.buttons["Notes.txt"].firstMatch.waitToVanish(timeout: 10))
+        reach("recently-deleted").tap()
+        XCTAssert(app.buttons["restore Notes.txt"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("111-recently-deleted")
+        app.buttons["restore Notes.txt"].tap()
+        XCTAssert(app.buttons["restore Notes.txt"].waitToVanish(timeout: 10))
+        goBack()
+        reach("Notes.txt")
+
+        useMenu("Info", of: "Photo.jpg")
+        XCTAssert(app.navigationBars["Info"].waitForExistence(timeout: 10))
+        XCTAssert(app.descendants(matching: .any)["info Picture"].firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        snap("112-info")
+        app.navigationBars["Info"].buttons["Done"].tap()
+        XCTAssert(app.navigationBars["Info"].waitToVanish(timeout: 10))
+
+        useMenu("Pin to the top", of: "Report.docx")
+        app.buttons["More"].firstMatch.tap()
+        XCTAssert(app.buttons["Grid"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Grid"].firstMatch.tap()
+        sleep(3)
+        snap("113-grid")
+        app.buttons["More"].firstMatch.tap()
+        XCTAssert(app.buttons["List"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["List"].firstMatch.tap()
+        sleep(1)
+
+        useMenu("Edit…", of: "Photo.jpg")
+        XCTAssert(app.buttons["Square"].waitForExistence(timeout: 20))
+        app.buttons["Square"].tap()
+        app.buttons["Rotate"].firstMatch.tap()
+        sleep(1)
+        let sides = app.staticTexts["edit-size"].label.components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }
+        XCTAssert(sides.count == 2 && sides[0] == sides[1], "a square has equal sides: \(sides)")
+        snap("114-edit")
+        tapLow("edit-save")
+        reach("Photo 2.jpg")
+
+        XCTAssert(app.buttons["Clip.mp4"].firstMatch.waitForExistence(timeout: 90), "the sample video should be ready by now")
+        useMenu("Cut…", of: "Clip.mp4")
+        XCTAssert(app.buttons["cut-play"].waitForExistence(timeout: 60))
+        let handle = app.descendants(matching: .any)["cut-handle-End"].firstMatch
+        XCTAssert(handle.waitForExistence(timeout: 10))
+        let grip = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.2, thenDragTo: grip.withOffset(CGVector(dx: -140, dy: 0)))
+        sleep(2)
+        XCTAssertNotEqual(app.staticTexts["cut-End"].label, "0:08.0", "the handle should move with the finger")
+        snap("115-cut")
+        tapLow("cut-save")
+        reach("Clip cut.mp4")
+
+        useMenu("Pages…", of: "Booklet.pdf")
+        XCTAssert(app.buttons["page 3"].waitForExistence(timeout: 20))
+        app.buttons["page 2"].tap()
+        app.buttons["pages-Rotate"].tap()
+        sleep(2)
+        snap("116-pages")
+        app.buttons["pages-Delete"].tap()
+        XCTAssert(app.buttons["page 3"].waitToVanish(timeout: 10))
+        app.buttons["pages-save"].firstMatch.tap()
+        XCTAssert(app.buttons["Save as a copy"].waitForExistence(timeout: 10))
+        app.buttons["Save as a copy"].tap()
+        reach("Booklet 2.pdf")
+
+        app.buttons["More"].firstMatch.tap()
+        XCTAssert(app.buttons["Send to a computer"].waitForExistence(timeout: 10))
+        app.buttons["Send to a computer"].tap()
+        XCTAssert(app.navigationBars["Send to a computer"].waitForExistence(timeout: 10))
+        // A machine without a network has no address to show.
+        print("CHECKED address for the computer: \(app.descendants(matching: .any)["desk-address"].firstMatch.waitForExistence(timeout: 10))")
+        sleep(1)
+        snap("117-send")
+        app.navigationBars["Send to a computer"].buttons["Done"].tap()
+
+        useMenu("Move to Private", of: "Budget.csv")
+        XCTAssert(app.buttons["Budget.csv"].firstMatch.waitToVanish(timeout: 10))
+        reach("private").tap()
+        XCTAssert(app.buttons["Budget.csv"].firstMatch.waitForExistence(timeout: 10), "it should be in the private folder now")
+        sleep(1)
+        snap("118-private")
+        // Closed as soon as the app isn't in front.
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssert(app.tabBars.buttons["Files"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Budget.csv"].firstMatch.waitForExistence(timeout: 3), "nothing private should still be open")
+    }
+    /// Buttons at the end of a small page inside the screen.
+    private func tapLow(_ name: String) {
+        let button = app.buttons[name].firstMatch
+        XCTAssert(button.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !button.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        button.tap()
+    }
+
     /// The app begins with music. Everything else is one tap away.
     private func start(_ arguments: [String], in tab: String = "Music") {
         app.launchArguments = arguments

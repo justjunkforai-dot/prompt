@@ -31,6 +31,19 @@ Have a Mac? Run `scripts/build-deps.sh iphoneos`, then `xcodegen` (`brew install
 | Subtitles, 3D, fonts | srt, vtt, ass; obj, stl, ply, usdz; ttf, otf | each other; pictures; sample sheets |
 | Anything else | shown as text or bytes | any archive, base64, hex, readable text |
 
+### Looking after your files
+
+Hold a file, or open it and tap •••, for everything that can be done with it.
+
+- **Recently deleted.** What you delete stays for 30 days. The first folder leads there as long as there's something in it. Songs you get back are in your music again, too.
+- **Private.** A folder that only opens with Face ID, Touch ID or the code of your iPhone, and closes when you leave the app. Other apps and the Files app can't see it, and what's in it doesn't show up in your music. Deleting something in there is final.
+- **Duplicate, Info, Pin to the top**, and folders as a list or a grid. Info also tells the size and length of pictures and videos, how they're encoded and the SHA-256; every line can be copied.
+- **Cut…** for videos and sounds: two handles over the pictures or the sound wave, exact to a tenth of a second (move the finger away from them to be more precise). Saves the part as a new file without losing quality, or as an *exact cut*; also as a ringtone, a single picture, or the video without its sound.
+- **Edit…** for pictures: cut out a part (freely, square, 4:3 or 16:9), rotate, mirror, straighten, make it smaller, and remove the place and the camera from the file. Saves a copy, or over the original, which then goes to *Recently deleted*.
+- **Pages…** for PDFs: drag pages to sort them, rotate or delete them, take some out into a PDF of their own, add other PDFs and pictures, and lock the PDF with a password or remove the one it has.
+- **Send to a computer** (••• in the Files tab). As long as this screen is open, a computer in the same Wi-Fi finds your files in its browser: it shows an address and a code. The page downloads files and whole folders, and takes files you drop on it. Private is never shown there, and ten wrong codes close it.
+- **Scan paper** (+ in the Files tab) with the camera. All pages become one PDF.
+
 ### Downloading from links
 
 Tap the link button in the Files tab and paste a link. Transformer finds videos and music (yt-dlp, over a thousand sites), pictures and albums (gallery-dl), profiles, and plain files, and offers what's there.

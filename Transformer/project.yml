@@ -53,7 +53,9 @@ targets:
         # iOS ends apps that ask for something without saying why. The last one is for "Save Image" in the share sheet,
         # camera and microphone for "Take Photo or Video" on a page in the built-in browser.
         NSAppleMusicUsageDescription: Reads the names of the songs in your playlists, so that you can bring them into Transformer.
-        NSCameraUsageDescription: Takes a picture or video when a page in the built-in browser asks you for one.
+        NSCameraUsageDescription: Scans paper into a PDF, and takes a picture or video when a page in the built-in browser asks you for one.
+        NSFaceIDUsageDescription: Opens your private folder, so that nobody else can.
+        NSLocalNetworkUsageDescription: Shows your files to your computer in the same Wi-Fi, while you have “Send to a computer” open.
         NSMicrophoneUsageDescription: Records the sound when you take a video for a page in the built-in browser.
         NSPhotoLibraryAddUsageDescription: Saves pictures and videos you convert to your photo library.
         LSSupportsOpeningDocumentsInPlace: true

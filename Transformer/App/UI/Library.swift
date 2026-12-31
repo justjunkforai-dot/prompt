@@ -40,9 +40,11 @@ final class Library: ObservableObject {
         var detail = ""
         /// For several songs in one job: which one, and how many.
         var part = 0, parts = 1
+        /// Its name is nobody's business once Private is closed.
+        var isPrivate = false
     }
-    struct Selection: Identifiable { let id = UUID(); let urls: [URL] }
-    struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void }
+    struct Selection: Identifiable { let id = UUID(); let urls: [URL]; var isPrivate: Bool { urls.contains(where: Vault.holds) } }
+    struct PasswordRequest { let name: String; let wasWrong: Bool; let retry: (String) -> Void; var isPrivate = false }
 
     /// The app begins with music.
     @Published var tab = Library.firstTab
@@ -69,6 +71,24 @@ final class Library: ObservableObject {
     @Published var converting: Selection?
     /// Bumped whenever files change, so open folders reload.
     @Published var version = 0
+    /// The files whose details are on screen.
+    @Published var informing: Selection?
+    /// A screen of its own for something bigger.
+    @Published var tool: Tool?
+    enum Tool: Identifiable {
+        case cut(URL), edit(URL), pages(URL), send, scan
+        var id: String { "\(self)" }
+        var file: URL? {
+            switch self {
+            case .cut(let url), .edit(let url), .pages(let url): return url
+            case .send, .scan: return nil
+            }
+        }
+    }
+    /// What stays at the top, as places seen from the first folder.
+    @Published private(set) var pins = Set(UserDefaults.standard.stringArray(forKey: "pinned-files") ?? []) {
+        didSet { UserDefaults.standard.set(pins.sorted(), forKey: "pinned-files") }
+    }
 
     private var running: [UUID: Task<Void, Never>] = [:]
 
@@ -82,7 +102,8 @@ final class Library: ObservableObject {
 
     /// Where new files go: the folder on screen.
     var currentFolder: URL {
-        guard let last = path.last else { return Paths.documents }
+        // Nothing new belongs into what was deleted.
+        guard let last = path.last, Paths.inside(last, Trash.shared.home) == nil else { return Paths.documents }
         return FileKind.quick(last) == .folder ? last : last.deletingLastPathComponent()
     }
 
@@ -95,7 +116,7 @@ final class Library: ObservableObject {
     // MARK: Queue
 
     private func enqueue(_ title: String, name: String, lane: Lane = .files, id: UUID = UUID(), retry: ((String) -> Void)? = nil, _ work: @escaping Work) {
-        jobs.append(Job(id: id, lane: lane, title: title, work: work, name: name, retry: retry))
+        jobs.append(Job(id: id, lane: lane, title: title, work: work, name: name, retry: retry, isPrivate: lane == .files && Vault.holds(currentFolder)))
         startWaiting()
     }
 
@@ -134,15 +155,20 @@ final class Library: ObservableObject {
             }
             do {
                 let made = try await Task.detached(priority: .userInitiated) { [work = job.work] in
-                    try await Paths.cleaningUp { try await work(report) }
+                    try await Paths.cleaningUp {
+                        let made = try await work(report)
+                        for url in made.urls where Vault.holds(url) { Vault.protect(url) }
+                        return made
+                    }
                 }.valueCancellingInner()
                 UINotificationFeedbackGenerator().notificationOccurred(made.note == nil ? .success : .warning)
                 if let text = made.note { note = note.map { $0 + "\n\n" + text } ?? text }
-                if made.opens, let url = made.urls.first { open(url) } else { result = made.urls.first }
+                let isHidden = job.isPrivate && !Vault.shared.isOpen
+                if made.opens, !isHidden, let url = made.urls.first { open(url) } else { result = isHidden ? nil : made.urls.first }
             } catch is CancellationError {
             } catch AppError.needsPassword { askPassword(job, wasWrong: false)
             } catch AppError.wrongPassword { askPassword(job, wasWrong: true)
-            } catch { fail(error.localizedDescription, about: job.name) }
+            } catch { if job.isPrivate, !Vault.shared.isOpen { fail("Something with a private file didn't work.", about: "") } else { fail(error.localizedDescription, about: job.name) } }
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
             jobs.removeAll { $0.id == job.id }
             running[job.id] = nil
@@ -165,8 +191,9 @@ final class Library: ObservableObject {
     }
 
     private func askPassword(_ job: Job, wasWrong: Bool) {
+        guard !job.isPrivate || Vault.shared.isOpen else { return fail("A private file is locked with a password. Open Private and try again.", about: "") }
         guard let retry = job.retry else { return fail(AppError.needsPassword.localizedDescription, about: job.name) }
-        let request = PasswordRequest(name: job.name, wasWrong: wasWrong, retry: retry)
+        let request = PasswordRequest(name: job.name, wasWrong: wasWrong, retry: retry, isPrivate: job.isPrivate)
         if passwordRequest == nil { passwordRequest = request } else { waitingForPassword.append(request) }
     }
 
@@ -304,9 +331,15 @@ final class Library: ObservableObject {
     }
 
     func move(_ urls: [URL], to folder: URL) {
+        let hides = Vault.holds(folder)
+        if hides { Vault.prepare() }
         for url in urls where url.deletingLastPathComponent().standardizedFileURL != folder.standardizedFileURL {
             let target = Paths.unique(url.lastPathComponent, in: folder)
-            do { try FileManager.default.moveItem(at: url, to: target); MusicStore.shared.moved(url, to: target) } catch { fail(error.localizedDescription, about: url.lastPathComponent) }
+            do { try FileManager.default.moveItem(at: url, to: target) } catch { fail(error.localizedDescription, about: url.lastPathComponent); continue }
+            if hides || Vault.holds(url) { Vault.protect(target, hides) }
+            if hides { MusicStore.shared.forget(url); MusicStore.shared.deleted(url) } else { MusicStore.shared.moved(url, to: target) }
+            pinned(url, isNow: hides ? nil : target)
+            if path.last == url { path.removeLast() }
         }
         result = nil
         version += 1
@@ -373,17 +406,176 @@ final class Library: ObservableObject {
         }
     }
 
+    /// Into the trash, for 30 days. What's private goes at once, because everybody can look into the trash.
     func delete(_ urls: [URL]) {
-        for url in urls { do { try FileManager.default.removeItem(at: url); MusicStore.shared.deleted(url) } catch { failure = error.localizedDescription } }
+        for url in urls {
+            do {
+                if Vault.holds(url) { try FileManager.default.removeItem(at: url); continue }
+                try Trash.shared.put(url, songs: try? JSONEncoder().encode(MusicStore.shared.downloads(at: url)))
+                MusicStore.shared.deleted(url)
+                pinned(url, isNow: nil)
+            } catch { failure = error.localizedDescription }
+        }
         if let result, urls.contains(result) { self.result = nil }
         version += 1
+    }
+
+    func restore(_ items: [Trash.Item]) {
+        for item in items {
+            do {
+                let url = try Trash.shared.restore(item)
+                guard let songs = item.songs, let mine = try? JSONDecoder().decode([String: MusicStore.Download].self, from: songs) else { continue }
+                MusicStore.shared.restored(mine, from: item.path, to: url)
+            } catch { fail(error.localizedDescription, about: item.name) }
+        }
+        version += 1
+    }
+
+    /// For good.
+    func empty(_ items: [Trash.Item]) {
+        Task {
+            await Task.detached(priority: .userInitiated) { Trash.shared.remove(items) }.value
+            version += 1
+        }
+    }
+
+    func duplicate(_ urls: [URL]) {
+        enqueue(urls.count == 1 ? "Duplicating \(urls[0].lastPathComponent)" : "Duplicating \(urls.count) items", name: "") { _ in
+            Made(urls: try urls.map { url in
+                let target = Paths.unique(url.lastPathComponent, in: url.deletingLastPathComponent())
+                try FileManager.default.copyItem(at: url, to: target)
+                return target
+            })
+        }
+    }
+
+    // MARK: Cutting
+
+    func cut(_ url: URL, _ part: Cut, exact: Bool, sound: Bool) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Cutting \(name)", name: name) { progress in
+            let made = try await Media.cut(url, part, exact: exact, sound: sound, into: try Paths.temporary(), progress: progress)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    func ringtone(_ url: URL, _ part: Cut) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Making a ringtone", name: name) { progress in
+            let made = try Paths.temporary().appendingPathComponent(Paths.stem(name) + ".m4r")
+            try await Media.convert(url, to: made, ext: "m4r", quality: .best, part: part.atMost(30), progress: progress)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    func still(_ url: URL, at time: Double) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Saving a picture", name: name) { _ in
+            let made = try Paths.temporary().appendingPathComponent(Paths.stem(name) + ".jpg")
+            try await Media.still(url, at: time, to: made)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    // MARK: Pictures
+
+    func edit(_ url: URL, _ edit: PictureEdit, over: Bool) {
+        let folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        enqueue("Saving \(name)", name: name) { _ in
+            let made = try await edit.save(url, into: try Paths.temporary())
+            return Made(urls: over ? [try Self.replace(url, with: made)] : try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    // MARK: Pages
+
+    /// Makes a PDF of what was just scanned.
+    func save(_ paper: Paper) {
+        let folder = currentFolder, name = ScanPages.name(), count = paper.count
+        enqueue("Saving \(name)", name: name) { progress in
+            let home = try Paths.temporary(), made = home.appendingPathComponent(name)
+            var pages: [URL] = []
+            for n in 0..<count {
+                try Task.checkCancellation()
+                let picture = await paper.picture(n), page = home.appendingPathComponent("\(n).jpg")
+                try autoreleasepool { try ScanPages.write(picture, to: page) }
+                pages.append(page)
+                progress(Double(n + 1) / Double(count) * 0.9)
+            }
+            try ScanPages.join(pages, to: made)
+            return Made(urls: try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    /// Writes a PDF with these pages. All of them, or only some for one of their own.
+    func savePages(_ url: URL, _ source: PageSource, _ pages: [PageStack.Page], password: String?, over: Bool, name: String) {
+        guard !pages.isEmpty else { return }
+        let folder = url.deletingLastPathComponent()
+        enqueue("Saving \(name)", name: name) { _ in
+            let made = try Paths.temporary().appendingPathComponent(name)
+            try await source.write(pages, to: made, password: password)
+            return Made(urls: over ? [try Self.replace(url, with: made)] : try Self.keep([made], name: name, in: folder))
+        }
+    }
+
+    /// Puts something new where a file was. That one goes into the trash, or away when it's private.
+    nonisolated static func replace(_ url: URL, with made: URL) throws -> URL {
+        let fm = FileManager.default, folder = url.deletingLastPathComponent()
+        if Vault.holds(url) {
+            // First the new one, so that there's never none.
+            let target = Paths.unique(made.lastPathComponent, in: folder)
+            try fm.moveItem(at: made, to: target)
+            try fm.removeItem(at: url)
+            let own = folder.appendingPathComponent(made.lastPathComponent)
+            guard target != own, !fm.fileExists(atPath: own.path) else { return target }
+            try fm.moveItem(at: target, to: own)
+            return own
+        }
+        let old = try Trash.shared.put(url), target = Paths.unique(made.lastPathComponent, in: folder)
+        do { try fm.moveItem(at: made, to: target) } catch { _ = try? Trash.shared.restore(old); throw error }
+        return target
+    }
+
+    // MARK: At the top
+
+    func isPinned(_ url: URL) -> Bool { Paths.inside(url, Paths.documents).map(pins.contains) ?? false }
+    func togglePin(_ url: URL) {
+        guard let place = Paths.inside(url, Paths.documents), !place.isEmpty else { return }
+        if pins.remove(place) == nil { pins.insert(place) }
+    }
+    /// A file or a folder is somewhere else now, or gone.
+    private func pinned(_ old: URL, isNow new: URL?) {
+        guard let from = Paths.inside(old, Paths.documents), !from.isEmpty else { return }
+        let to = new.flatMap { Paths.inside($0, Paths.documents) }
+        let next = Set(pins.compactMap { pin -> String? in
+            guard pin == from || pin.hasPrefix(from + "/") else { return pin }
+            return to.map { $0 + pin.dropFirst(from.count) }
+        })
+        if next != pins { pins = next }
+    }
+
+    // MARK: Private
+
+    /// The app is left, which closes it: nothing from it stays on screen.
+    func leavePrivate() {
+        // Paper that was meant for Private would end up outside.
+        if tool?.id == Tool.scan.id, Vault.holds(currentFolder) { tool = nil }
+        if let first = path.firstIndex(where: { Vault.holds($0) }) { path.removeSubrange(first...); isSelecting = false }
+        if converting?.isPrivate == true { converting = nil }
+        if moving?.isPrivate == true { moving = nil }
+        if informing?.isPrivate == true { informing = nil }
+        if let file = tool?.file, Vault.holds(file) { tool = nil }
+        if let result, Vault.holds(result) { self.result = nil }
+        // The questions for passwords have names of files in them.
+        if passwordRequest?.isPrivate == true { passwordRequest = nil }
+        waitingForPassword.removeAll(where: \.isPrivate)
     }
 
     func rename(_ url: URL, to name: String) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
         guard !clean.isEmpty, clean != url.lastPathComponent, !clean.hasPrefix(".") else { return }
         let target = Paths.unique(clean, in: url.deletingLastPathComponent())
-        do { try FileManager.default.moveItem(at: url, to: target); MusicStore.shared.moved(url, to: target) } catch { failure = error.localizedDescription }
+        do { try FileManager.default.moveItem(at: url, to: target); MusicStore.shared.moved(url, to: target); pinned(url, isNow: target) } catch { failure = error.localizedDescription }
         version += 1
     }
 
