@@ -93,8 +93,12 @@ final class Offline: ObservableObject {
         if on, isMobile, !mayUseMobileData { Player.shared.say("The songs are downloaded as soon as you're on Wi-Fi.") }
         sync(after: 0)
     }
-    var lists: [(key: String, name: String, tunes: [Tune])] {
-        (kept.contains("liked") ? [("liked", "Liked songs", store.all.liked)] : []) + (kept.contains("fresh") ? [("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [])] : []) + store.all.playlists.filter { kept.contains($0.id.uuidString) }.map { ($0.id.uuidString, $0.name, $0.tunes) }
+    var lists: [(key: String, name: String, tunes: [Tune], picture: String?)] {
+        var out: [(key: String, name: String, tunes: [Tune], picture: String?)] = []
+        if kept.contains("liked") { out.append(("liked", "Liked songs", store.all.liked, nil)) }
+        if kept.contains("fresh") { out.append(("fresh", "Just Out", Fresh.shared.mix?.tunes ?? [], nil)) }
+        for list in store.all.playlists where kept.contains(list.id.uuidString) { out.append((list.id.uuidString, list.name, list.tunes, list.picture)) }
+        return out
     }
     private var mayUseMobileData: Bool { UserDefaults.standard.bool(forKey: "mobile-downloads") }
     /// Songs may be fetched without having been asked for right now.
