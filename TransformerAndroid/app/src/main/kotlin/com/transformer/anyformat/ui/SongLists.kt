@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,7 +74,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -236,7 +236,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
         Feel.hold()
         // Held at the edge, the list runs on.
         edge = scope.launch { while (true) {
-            awaitFrame()
+            withFrameNanos {}
             val me = info(held ?: break) ?: continue
             val room = list.layoutInfo
             val low = room.viewportStartOffset + room.beforeContentPadding; val high = room.viewportEndOffset - room.afterContentPadding
@@ -277,7 +277,7 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     LaunchedEffect(fitting.round, playlist.tunes.isEmpty()) { fitting.look(playlist.tunes) }
     Box(Modifier.fillMaxSize()) {
         PageGlow(playlist.tunes.firstOrNull { it.art != null })
-        Page(playlist.name, solid = { pull.part(620f) * pull.part(620f) }, end = {
+        Page(playlist.name, solid = { if (isEditing) 1f else pull.part(620f) * pull.part(620f) }, end = {
             if (isEditing) Box(Modifier.tap { isEditing = false }.glass(21.dp).heightIn(min = 42.dp).padding(horizontal = 18.dp), Alignment.Center) { Text("Done", style = Type.headline) }
             else GlassMore { close ->
                 var leaf by remember { mutableStateOf(PlaylistLeaf.all) }
@@ -364,25 +364,26 @@ fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 @Composable private fun Editing(playlist: MusicStore.Playlist, list: LazyListState, pad: PaddingValues) {
     val scope = rememberCoroutineScope()
     val hand = remember { Reorder(list, scope) }
-    // The store hears about it once, when the finger lets go.
-    var tunes by remember(playlist.tunes) { mutableStateOf(playlist.tunes) }
-    hand.move = { from, to -> tunes = tunes.toMutableList().apply { val new = indexOfFirst { it.id == to }; val old = indexOfFirst { it.id == from }; if (old >= 0 && new >= 0) add(new, removeAt(old)) } }
-    hand.done = { val now = tunes; MusicStore.change(playlist.id) { it.copy(tunes = now) } }
+    // The same song can be in it twice, so rows go by names of their own. The store hears about it once, when the finger lets go.
+    var rows by remember(playlist.tunes) { mutableStateOf(keysOf(playlist.tunes).zip(playlist.tunes)) }
+    hand.move = { from, to -> rows = rows.toMutableList().apply { val new = indexOfFirst { it.first == to }; val old = indexOfFirst { it.first == from }; if (old >= 0 && new >= 0) add(new, removeAt(old)) } }
+    val save = { now: List<Pair<String, Tune>> -> MusicStore.change(playlist.id) { it.copy(tunes = now.map { row -> row.second }) } }
+    hand.done = { save(rows) }
     LazyColumn(Modifier.fillMaxSize(), list, pad) {
-        item("hint", "hint") { Text(if (tunes.isEmpty()) "Nothing in it yet." else "Drag the handles to change the order.", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = Type.footnote, color = Theme.second) }
-        items(tunes, { it.id }, { Reorder.ROW }) { tune ->
-            val isHeld = hand.held == tune.id
+        item("hint", "hint") { Text(if (rows.isEmpty()) "Nothing in it yet." else "Drag the handles to change the order.", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = Type.footnote, color = Theme.second) }
+        items(rows, { it.first }, { Reorder.ROW }) { (key, tune) ->
+            val isHeld = hand.held == key
             Row((if (isHeld) Modifier.zIndex(1f) else Modifier.animateItem()).graphicsLayer {
-                translationY = hand.shift(tune.id)
-                if (hand.held == tune.id) { scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 18.dp.toPx() }
+                translationY = hand.shift(key)
+                if (hand.held == key) { scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 18.dp.toPx() }
             }.fillMaxWidth().then(if (isHeld) Modifier.padding(horizontal = 8.dp).pane(14.dp, true).padding(horizontal = 0.dp) else Modifier.padding(horizontal = 8.dp)).heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTap(Icons.Rounded.RemoveCircle, "Remove ${tune.title}", tint = Color(0xFFFF6B6B)) { Feel.tap(); MusicStore.change(playlist.id) { it.copy(tunes = it.tunes.filter { one -> one.id != tune.id }) } }
+                IconTap(Icons.Rounded.RemoveCircle, "Remove ${tune.title}", tint = Color(0xFFFF6B6B)) { Feel.tap(); save(rows.filter { it.first != key }) }
                 CoverView(tune, Modifier.padding(start = 4.dp, end = 12.dp).size(44.dp), 8.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                     Text(tune.title, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(tune.line, style = Type.footnote, color = Theme.second, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(48.dp).pointerInput(tune.id) { detectDragGestures({ hand.start(tune.id) }, hand::end, hand::end) { change, by -> change.consume(); hand.drag(by.y) } }.semantics { contentDescription = "Move ${tune.title}" }, Alignment.Center) { Icon(Icons.Rounded.DragHandle, null, Modifier.size(24.dp), Theme.second) }
+                Box(Modifier.size(48.dp).pointerInput(key) { detectDragGestures({ hand.start(key) }, hand::end, hand::end) { change, by -> change.consume(); hand.drag(by.y) } }.semantics { contentDescription = "Move ${tune.title}" }, Alignment.Center) { Icon(Icons.Rounded.DragHandle, null, Modifier.size(24.dp), Theme.second) }
             }
         }
     }

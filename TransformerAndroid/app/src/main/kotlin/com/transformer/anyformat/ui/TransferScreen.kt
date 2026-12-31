@@ -119,7 +119,7 @@ private fun start(intent: Intent) { runCatching { App.context.startActivity(inte
     Page("Transfer", solid = { 0f }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad.withSides()) {
             item("top") {
-                Column(Modifier.comes(0).padding(horizontal = 32.dp).padding(bottom = 24.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                Column(Modifier.comes(0).fillMaxWidth().padding(horizontal = 32.dp).padding(bottom = 24.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                     Streams(Transfer.step != null || Transfer.isFinding)
                     Text("Bring your music", Modifier.semantics { heading() }, style = Type.title, textAlign = TextAlign.Center)
                     Text("Playlists, likes and listening history, from other apps into Transformer.", style = Type.subheadline, color = Theme.second, textAlign = TextAlign.Center)

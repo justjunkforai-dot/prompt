@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -75,7 +77,7 @@ import kotlinx.coroutines.launch
 @Composable fun CoverPicture(tune: Tune, modifier: Modifier = Modifier, radius: Dp = 10.dp, before: Tune? = null, isRound: Boolean = false, hasEdge: Boolean = true) {
     val name = remember(tune.id, tune.art) { Covers.name(tune) }
     var isMissing by remember(name) { mutableStateOf(!Covers.mayExist(tune)) }
-    Box(modifier.then(CoverElement(tune, name, before, radius, isRound, hasEdge) { isMissing = it })) { if (isMissing) Placeholder(tune) }
+    Box(modifier.then(CoverElement(tune, name, before, radius, isRound, hasEdge) { isMissing = it })) { if (isMissing) Placeholder(tune, if (isRound) CircleShape else RoundedCornerShape(radius)) }
 }
 
 private data class CoverElement(val tune: Tune, val name: String, val before: Tune?, val radius: Dp, val isRound: Boolean, val hasEdge: Boolean, val missing: (Boolean) -> Unit) : ModifierNodeElement<CoverNode>() {
@@ -90,8 +92,10 @@ private data class CoverElement(val tune: Tune, val name: String, val before: Tu
 private class Print(private val image: ImageBitmap) : ShaderBrush() {
     override fun createShader(size: Size): Shader {
         val scale = maxOf(size.width / image.width, size.height / image.height)
+        // Where only a strip of it fits, faces are in the upper part.
+        val high = if (size.width > size.height * 1.4f) 0.2f else 0.5f
         return ImageShader(image).also { shader ->
-            shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(scale, scale); postTranslate((size.width - image.width * scale) / 2, (size.height - image.height * scale) / 2) })
+            shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(scale, scale); postTranslate((size.width - image.width * scale) / 2, (size.height - image.height * scale) * high) })
         }
     }
 }
@@ -171,11 +175,10 @@ private fun symbol(tune: Tune): ImageVector = when (tune.kind) {
 }
 
 /** For what has no picture: quiet greys, a little different for everything, with the first letter of the name on them. */
-@Composable private fun Placeholder(tune: Tune) {
+@Composable private fun Placeholder(tune: Tune, shape: Shape) {
     val letter = remember(tune.title) { tune.title.trim().takeIf { it.isNotEmpty() }?.let { String(Character.toChars(it.codePointAt(0))) }?.takeIf { Character.isLetterOrDigit(it.codePointAt(0)) }?.uppercase() }
     val measurer = rememberTextMeasurer(1)
     val icon = rememberVectorPainter(symbol(tune))
-    val shape = if (tune.kind == "artist") RoundedCornerShape(50) else RoundedCornerShape(0)
     Box(Modifier.fillMaxSize().clip(shape).drawWithCache {
         val luck = tune.id.hashCode()
         val light = 0.21f + (luck and 7) * 0.012f

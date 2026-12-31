@@ -3,8 +3,15 @@ package com.transformer.anyformat
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.Beside
 import com.transformer.anyformat.core.Downloader
@@ -13,11 +20,13 @@ import com.transformer.anyformat.music.Mix
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.ui.Covers
+import com.transformer.anyformat.ui.LastFront
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MusicFront
 import com.transformer.anyformat.ui.MusicRoute
 import com.transformer.anyformat.ui.Order
 import com.transformer.anyformat.ui.Root
+import com.transformer.anyformat.ui.TransformerTheme
 import com.transformer.anyformat.ui.clockText
 import com.transformer.anyformat.ui.keysOf
 import com.transformer.anyformat.ui.lineOf
@@ -136,5 +145,53 @@ class MusicListsTest : ScreenTest() {
             println("CHECKED ${route?.javaClass?.simpleName ?: "front"}: $count compositions in 20 pictures")
             assertTrue("scrolling ${route ?: "the front page"} composed $count times", count <= 3)
         }
+    }
+
+    private fun settle(times: Int = 60) = repeat(times) { rule.mainClock.advanceTimeBy(48); idle(16); Thread.sleep(3) }
+    private fun show(vararg route: MusicRoute) { rule.mainClock.autoAdvance = false; Library.tab = Library.Tab.music; Library.music = route.toList(); rule.setContent { TransformerTheme { Root() } }; settle() }
+
+    /** Handles change the order, the red buttons take out one row, and a song that's in it twice is no trouble. */
+    @Test fun editing() {
+        val song = MusicSamples.songs(5)
+        MusicStore.replace(MusicStore.Contents(playlists = listOf(MusicStore.Playlist("p", "Evening", listOf(song[0], song[1], song[2], song[0], song[3], song[4])))))
+        show(MusicRoute.Playlist("p"))
+        rule.onNodeWithContentDescription("More").performClick(); settle()
+        rule.onNodeWithText("Reorder or remove").performClick(); settle()
+        picture("music/editing")
+        rule.onNodeWithContentDescription("Move ${song[1].title}").performTouchInput { down(center); repeat(12) { moveBy(Offset(0f, 30f)) } }
+        settle(20); picture("music/editing-held")
+        rule.onNodeWithContentDescription("Move ${song[1].title}").performTouchInput { up() }; settle()
+        val moved = MusicStore.playlist("p")!!.tunes
+        assertEquals("nothing gets lost", 6, moved.size)
+        assertTrue("it went down: ${moved.map { it.title }}", moved.indexOf(song[1]) > 1)
+        rule.onAllNodesWithContentDescription("Remove ${song[0].title}").onFirst().performClick(); settle()
+        val left = MusicStore.playlist("p")!!.tunes
+        assertEquals(5, left.size)
+        assertEquals("only the row that was tapped", 1, left.count { it.id == song[0].id })
+    }
+
+    /** Held, a row opens its menu; pushed aside, it shows what will happen. */
+    @Test fun rows() {
+        MusicStore.replace(MusicStore.Contents(liked = MusicSamples.songs(8)))
+        show(MusicRoute.Liked)
+        val row = rule.onNodeWithTag("tune-Harbour")
+        row.performTouchInput { down(center); repeat(8) { moveBy(Offset(35f, 0f)) } }; settle(6); picture("music/pushed-right"); row.performTouchInput { up() }; settle()
+        row.performTouchInput { down(center); repeat(8) { moveBy(Offset(-35f, 0f)) } }; settle(6); picture("music/pushed-left"); row.performTouchInput { up() }; settle()
+        row.performTouchInput { down(center) }; settle(20); row.performTouchInput { up() }; settle()
+        rule.onNodeWithText("Add to playlist…").assertIsDisplayed(); picture("music/held")
+        rule.onNodeWithText("Remove from liked").performClick(); settle()
+        assertEquals(7, MusicStore.all.liked.size)
+    }
+
+    /** The last page is there at once the next time, and a failure doesn't take it away. */
+    @Test fun frontPage() {
+        done { MusicFront.load(true) }
+        assertEquals(MusicSamples.front.shelves.map { it.title }, MusicFront.page?.shelves?.map { it.title })
+        assertNull(MusicFront.problem)
+        assertTrue("kept for the next start", LastFront.file.length() > 100)
+        Downloader.stub = { _, _ -> throw Downloader.Problem("The internet is gone") }
+        done { MusicFront.load(true) }
+        assertEquals("The internet is gone", MusicFront.problem?.message)
+        assertNotNull(MusicFront.page)
     }
 }

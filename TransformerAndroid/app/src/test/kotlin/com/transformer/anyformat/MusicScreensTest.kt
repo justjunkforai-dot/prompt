@@ -1,6 +1,5 @@
 package com.transformer.anyformat
 
-import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -56,6 +55,7 @@ import com.transformer.anyformat.ui.TransformerTheme
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** Pictures of the music tab, as it is in the whole app. */
 @OptIn(ExperimentalTestApi::class)
@@ -104,7 +104,6 @@ class MusicScreensTest : ScreenTest() {
         rule.onRoot().performTouchInput { down(Offset(width / 2f, height * 0.7f)); repeat(far / 60) { moveBy(Offset(0f, -60f)) }; advanceEventTime(400); up() }
         settle()
     }
-    private fun turn(lying: Boolean) { rule.activityRule.scenario.onActivity { it.requestedOrientation = if (lying) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }; settle() }
 
     @Test fun front() {
         show()
@@ -166,10 +165,14 @@ class MusicScreensTest : ScreenTest() {
         set(Transfer, "isFinding", true); number("done", 128); number("total", 431); set(Transfer, "latest", MusicSamples.songs(3, 5))
         settle(); picture("music/transfer-finding")
         go(MusicRoute.Doubts); picture("music/doubts-none")
+        val names = listOf(Tune("song", "match", "a", "Morning light (live at home)", "Paper Boats"), Tune("song", "match", "b", "A song nobody has ever heard of, not even the band", "Somebody"))
+        MusicStore.replace(MusicStore.Contents(liked = names))
+        set(Transfer, "memory", Transfer.Memory(doubts = listOf(Transfer.Doubt(names[0], MusicSamples.songs(3)), Transfer.Doubt(names[1], emptyList()))))
+        settle(); picture("music/doubts")
+        set(Transfer, "memory", Transfer.Memory())
     }
 
-    @Test fun lying() {
-        turn(true)
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi") @Test fun lying() {
         show()
         picture("music/lying-front")
         go(MusicRoute.Page(MusicSamples.artist(1))); picture("music/lying-artist")
