@@ -36,7 +36,8 @@ class FilesWalk : Walk() {
         sleep(3000)
         snap("8-extracted")
         phone.pressBack(); sleep(800); if (!has(By.desc("Photo.jpg"))) phone.pressBack()
-        tap(By.desc("Photo.jpg"))
+        // It can lie under the small bar that says what was done.
+        seek(By.desc("Photo.jpg")).click()
         sleep(1500)
         snap("9-photo")
         tap(By.desc("Convert"))

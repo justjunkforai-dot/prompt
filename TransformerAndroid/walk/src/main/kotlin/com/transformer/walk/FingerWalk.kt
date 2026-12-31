@@ -53,8 +53,8 @@ class FingerWalk : Walk() {
     }
     /** Touches it once. [works] has to become true soon; if not, the tap is written down as lost and done again the usual way, so that the walk goes on. */
     private fun answers(name: String, what: BySelector, way: Way, works: () -> Boolean) {
-        // The lyrics had the screen for themselves: the first touch only brings the buttons back.
-        phone.findObject(tag("now-wake"))?.let { it.click(); sleep(900) }
+        // The lyrics may have the screen for themselves. Then the first touch only brings the buttons back.
+        if (has(tag("now-close"))) { if (has(tag("lyrics"))) { runCatching { phone.click(width / 2, (height * 0.7).toInt()) }; sleep(500) }; awake(what) }
         val place = find(what).visibleBounds
         taps++
         touch(place, way)
@@ -90,8 +90,7 @@ class FingerWalk : Walk() {
             answers("the small player", tag("mini-player"), way) { has(tag("now-close")) }
             sleep(900)
             for (name in listOf("now-queue", "now-lyrics")) for (on in listOf(true, false)) { answers(if (on) name else "$name again", tag(name), way) { phone.findObject(tag(name))?.let { it.isSelected || it.isChecked } == on }; sleep(700) }
-            phone.findObject(tag("now-wake"))?.let { it.click(); sleep(900) }
-            val before = find(tag("now-toggle")).contentDescription
+            val before = awake(tag("now-toggle")).contentDescription
             answers("pause", tag("now-toggle"), way) { phone.findObject(tag("now-toggle"))?.contentDescription.let { it != null && it != before } }
             sleep(400)
             answers("play", tag("now-toggle"), way) { phone.findObject(tag("now-toggle"))?.contentDescription == before }

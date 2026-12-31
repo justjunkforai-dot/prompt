@@ -73,6 +73,16 @@ abstract class Walk {
         assertNotNull("there should be $what", found)
         return found!!
     }
+    /** Something in the big player. While the words are sung its buttons go away, also in the moment between looking and touching, and a touch down there brings them back. */
+    protected fun awake(what: BySelector, seconds: Int = 20): UiObject2 {
+        val end = android.os.SystemClock.uptimeMillis() + seconds * 1000L
+        while (android.os.SystemClock.uptimeMillis() < end) {
+            phone.findObject(what)?.let { return it }
+            runCatching { phone.findObject(tag("now-wake"))?.click() }
+            phone.wait(Until.hasObject(what), 1500)
+        }
+        return find(what, 1)
+    }
     protected fun has(what: BySelector, seconds: Int = 0): Boolean = if (seconds == 0) phone.hasObject(what) else phone.wait(Until.hasObject(what), seconds * 1000L)
     protected fun goes(what: BySelector, seconds: Int = 10) = assertTrue("$what should be gone", phone.wait(Until.gone(what), seconds * 1000L))
     protected fun tap(what: BySelector, seconds: Int = 20) {
