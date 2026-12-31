@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.music.Beat
 import com.transformer.anyformat.music.Tune
 import kotlin.math.PI
@@ -243,7 +242,10 @@ internal class Pools private constructor(
                 }
             }
             val limit = 0.36f * strength
-            val factor = if (light > limit) limit / light else if (image == null) 1f else min(1.25f, limit / max(light, 0.01f))
+            // The eye finds pure red or blue glaring long before it's bright.
+            var peak = 0f
+            for (i in 0 until N * N) peak += max(pixels[i * 3], max(pixels[i * 3 + 1], pixels[i * 3 + 2])) / (N * N)
+            val factor = min(if (light > limit) limit / light else if (image == null) 1f else min(1.25f, limit / max(light, 0.01f)), 0.68f * strength.coerceAtMost(1f) / max(peak, 0.01f)).let { if (image == null) 1f else it }
             var calm = FloatArray(pixels.size) { min(1f, pixels[it] * factor) }
             if (factor < 1) warm(calm)
             repeat(3) { calm = soften(calm, 5) }

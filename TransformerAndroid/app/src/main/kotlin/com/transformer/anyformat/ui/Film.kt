@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -139,7 +138,7 @@ import kotlinx.coroutines.delay
             val made = what.measure(Constraints.fixed((high * ratio).roundToInt(), high.roundToInt()))
             layout(made.width, made.height) { made.place(0, 0) }
         })
-        if (Player.isBuffering) CircularProgressIndicator(Modifier.size(38.dp), Color.White, 3.5.dp, Color.White.copy(0.15f))
+        if (Player.isBuffering && wide) CircularProgressIndicator(Modifier.size(38.dp), Color.White, 3.5.dp, Color.White.copy(0.15f))
         AnimatedVisibility((hasControls || !Player.isPlaying && isFull) && !isTiny, Modifier.fillMaxSize(), enter = fadeIn(fade(180)), exit = fadeOut(fade(240))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(if (isFull) 0.42f else 0.25f))) {
                 if (isFull) {

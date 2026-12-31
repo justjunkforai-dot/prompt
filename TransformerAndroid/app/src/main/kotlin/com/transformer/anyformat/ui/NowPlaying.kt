@@ -1,6 +1,5 @@
 package com.transformer.anyformat.ui
 
-import android.content.Context
 import android.text.format.DateFormat
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedContent
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
@@ -57,7 +57,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,11 +65,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -213,7 +210,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
 private enum class Leaf(val title: String) { all(""), feels("Music Haptics"), sleeps("Sleep timer"), speeds("Speed") }
 @Composable private fun ColumnScope.More(tune: Tune, vinyl: MutableState<Boolean>, close: () -> Unit) {
     var leaf by remember { mutableStateOf(Leaf.all) }
-    if (leaf != Leaf.all) { MenuItem(leaf.title, about = "Back") { leaf = Leaf.all }; MenuLine() }
+    if (leaf != Leaf.all) { MenuItem(leaf.title, Icons.AutoMirrored.Rounded.ArrowBackIos, "Back") { leaf = Leaf.all }; MenuLine() }
     when (leaf) {
         Leaf.all -> {
             TuneMenuItems(tune, close)
@@ -252,8 +249,10 @@ private fun speedText(speed: Float) = if (speed == 1f) "Normal" else "${speed.to
         scaleX = mix(from, 1f, face.part); scaleY = scaleX
         alpha = light() * mix(1f, 1 - face.moves.quiet.value, face.part).coerceIn(0f, 1f)
     }
+    // The small player has no way back: there it fades away with the rest.
+    val hasPrevious by remember(face) { derivedStateOf { face.part > 0.3f } }
     Box(if (hides) Modifier.placedWhile(false).clearAndSetSemantics {} else Modifier) {
-        SkipButton(Modifier.testTag("now-previous").flies(CardPlan.SKIP, 0.6f, { ramp(face.part, 0.35f, 0.9f) }, face::previous).placedWhile(isOpen), back = true, size = 31.dp, room = CardPlan.SKIP.dp)
+        SkipButton(Modifier.testTag("now-previous").flies(CardPlan.SKIP, 0.6f, { ramp(face.part, 0.35f, 0.9f) }, face::previous).placedWhile(hasPrevious), back = true, size = 31.dp, room = CardPlan.SKIP.dp)
         GlowButton(if (Player.isPlaying) "Pause" else "Play", { Feel.tap(); Player.toggle() }, Modifier.testTag(if (isOpen) "now-toggle" else "mini-toggle").flies(CardPlan.TOGGLE, 21 / 45f, { 1f }, face::toggle), CardPlan.TOGGLE.dp) {
             if (Player.isBuffering) CircularProgressIndicator(Modifier.size(40.dp), Color.White, 3.5.dp, Color.White.copy(0.15f)) else PlayGlyph(Player.isPlaying, size = 45.dp)
         }

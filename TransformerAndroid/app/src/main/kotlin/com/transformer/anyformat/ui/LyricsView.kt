@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Mic
@@ -77,14 +76,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Equalizer
 import com.transformer.anyformat.music.Lyrics
@@ -92,7 +94,6 @@ import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -133,7 +134,7 @@ internal object Words {
 
 @Composable private fun Said(text: String, low: Dp, more: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize().padding(bottom = low, start = 24.dp, end = 24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
     Icon(Icons.Rounded.Lyrics, null, Modifier.size(38.dp), Color.White.copy(0.4f))
-    Text(text, color = Color.White.copy(0.62f), style = Type.subheadline, textAlign = TextAlign.Center)
+    Text(text, color = Color.White.copy(0.62f), style = Type.subheadline, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis)
     more()
 }
 
@@ -197,7 +198,9 @@ private const val PAD = 12f
 
 @Composable private fun Lines(flow: LyricFlow, from: String?, touched: () -> Unit) {
     val lines = flow.lines
-    val runs = Player.isOpen
+    // Nobody reads along behind a dark screen.
+    val isSeen by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val runs = Player.isOpen && isSeen.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(flow) { flow.run() }
     LaunchedEffect(flow, runs, Player.isPlaying) {
         while (runs) {

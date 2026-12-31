@@ -62,7 +62,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -122,8 +121,9 @@ internal class CardMoves(private val scope: CoroutineScope) {
     var goal = open.value; private set
     /** The cover was thrown out by hand: then the next one is just there. */
     var cuts by mutableStateOf(false)
-    /** How far the card's upper edge has to go, in pixels. */
-    var travel = 1f
+    /** The height of the screen, and how far the card's upper edge has to go, in pixels. */
+    var high = 1f
+    val travel: Float get() = max(CardState.spot?.top ?: 0f, high * 0.4f)
 
     fun settle(to: Float, speed: Float = 0f) {
         goal = to
@@ -213,12 +213,10 @@ internal fun Modifier.placedWhile(shows: Boolean): Modifier = if (shows) this el
     LaunchedEffect(isCover) { moves.side.go(if (isCover) 0f else 1f, Springs.swap) }
     val quiet = remember { mutableStateOf(false) }
     LaunchedEffect(quiet.value) { moves.quiet.go(if (quiet.value) 1f else 0f, Springs.swap) }
-    // Without a small player it grows out of where one would be.
-    val spot = CardState.spot ?: Rect(12 * u, whole.height - 140 * u, whole.width - 12 * u, whole.height - 82 * u)
-    val hasSpot = CardState.spot != null
-    moves.travel = max(spot.top, whole.height * 0.4f)
+    val hasSpot by remember { derivedStateOf { CardState.spot != null } }
+    moves.high = whole.height
     val corner = remember(view.rootWindowInsets) { screenCorner(view) }
-    val face = remember(plans, spot) { Shown(moves, plans, spot, whole, u, corner) }
+    val face = remember(plans, whole, corner) { Shown(moves, plans, whole, u, corner) }
 
     val isUp by remember { derivedStateOf { moves.open.value > 0f } }
     val isBusy by remember { derivedStateOf { moves.open.isRunning || moves.side.isRunning || moves.aside.isRunning } }
@@ -230,7 +228,7 @@ internal fun Modifier.placedWhile(shows: Boolean): Modifier = if (shows) this el
         try {
             events.collect { if (!Frames.still) moves.drag(1 - 0.34f * soft(it.progress)) }
             moves.settle(0f)
-        } catch (e: CancellationException) { moves.settle(1f); throw e }
+        } catch (e: CancellationException) { if (Player.isOpen) moves.settle(1f); throw e }
     }
     if (!hasSpot && !isUp) return
     val plays by animateFloatAsState(if (Player.isPlaying) 1f else 0f, Springs.cover, label = "breath")
@@ -277,7 +275,11 @@ internal class Plans(val cover: CardPlan, val other: CardPlan)
 
 /** Where everything is right now, in pixels. Asked for only while drawing, so that nothing has to be laid out again on the way. */
 private const val HALF = 0.4f
-internal class Shown(val moves: CardMoves, val plans: Plans, val spot: Rect, val whole: Size, val u: Float, private val screenCorner: Float) {
+internal class Shown(val moves: CardMoves, val plans: Plans, val whole: Size, val u: Float, private val screenCorner: Float) {
+    // Without a small player it grows out of where one would be.
+    private val instead = Rect(12 * u, whole.height - 140 * u, whole.width - 12 * u, whole.height - 82 * u)
+    /** Where the small player is. It moves when bars come and go; whoever asks while drawing is only drawn again. */
+    val spot: Rect get() = CardState.spot ?: instead
     /** How far it is, 0…1. Without animations it's always one or the other. */
     val part: Float get() { val at = moves.open.value; return if (Frames.still) if (at > HALF) 1f else 0f else at.coerceIn(0f, 1f) }
     /** Without animations, one of them fades out, and then the other one fades in. */
@@ -287,22 +289,20 @@ internal class Shown(val moves: CardMoves, val plans: Plans, val spot: Rect, val
     fun corner(part: Float): Float = mix(MiniFace.RADIUS * u, max(screenCorner, 16 * u), part) * if (screenCorner > 8 * u) 1f else 1 - ramp(part, 0.9f, 1f)
 
     // The cover, by its middle and its width.
-    private val small = MiniFace.cover(spot, u)
-    fun coverWide(pause: Float): Float { val s = moves.side.value; return mix(small.width, mix(plans.cover.cover.width, plans.other.cover.width, s) * u * (1 - 0.22f * pause * (1 - s).coerceIn(0f, 1f)), part) }
-    val coverX: Float get() = mix(small.center.x, mix(plans.cover.cover.center.x, plans.other.cover.center.x, moves.side.value) * u, part)
-    val coverY: Float get() = mix(small.center.y, mix(plans.cover.cover.center.y, plans.other.cover.center.y, moves.side.value) * u, part)
+    fun coverWide(pause: Float): Float { val s = moves.side.value; return mix(MiniFace.COVER * u, mix(plans.cover.cover.width, plans.other.cover.width, s) * u * (1 - 0.22f * pause * (1 - s).coerceIn(0f, 1f)), part) }
+    val coverX: Float get() = mix(spot.left + (MiniFace.INSET + MiniFace.COVER / 2) * u, mix(plans.cover.cover.center.x, plans.other.cover.center.x, moves.side.value) * u, part)
+    val coverY: Float get() = mix(spot.center.y, mix(plans.cover.cover.center.y, plans.other.cover.center.y, moves.side.value) * u, part)
     /** How far the cover has gone from where it belongs in the big player: things around it go along. */
     val gone: Float get() = coverY - mix(plans.cover.cover.center.y, plans.other.cover.center.y, moves.side.value) * u
 
-    private val y = spot.center.y
-    private val toggleAt = Offset(spot.right - (6 + 1.5f * MiniFace.BUTTON) * u, y)
-    private val nextAt = Offset(spot.right - (6 + 0.5f * MiniFace.BUTTON) * u, y)
+    private val toggleAt get() = spot.let { Offset(it.right - (6 + 1.5f * MiniFace.BUTTON) * u, it.center.y) }
+    private val nextAt get() = spot.let { Offset(it.right - (6 + 0.5f * MiniFace.BUTTON) * u, it.center.y) }
     fun toggle() = lerp(toggleAt, plans.cover.toggle)
     fun next() = lerp(nextAt, plans.cover.next)
     fun previous() = lerp(toggleAt, plans.cover.previous)
     private fun lerp(from: Offset, to: Offset) = part.let { Offset(mix(from.x, to.x * u, it), mix(from.y, to.y * u, it)) }
     /** How far the controls have gone from their place. */
-    val sunk: Float get() = (y - plans.cover.toggle.y * u) * (1 - part)
+    val sunk: Float get() = (spot.center.y - plans.cover.toggle.y * u) * (1 - part)
 }
 
 /** How round the corners of the screen itself are, in pixels. */
@@ -391,22 +391,23 @@ internal class PullsCard(private val moves: CardMoves) : NestedScrollConnection 
 /** What's written on the small player. It goes along with the cover, and gives way to the big letters. */
 @Composable private fun MiniNames(tune: Tune, face: Shown) {
     val u = face.u
-    val spot = face.spot
+    val wide by remember(face) { derivedStateOf { face.spot.width } }
     var menu by remember { mutableStateOf(false) }
     val left = (MiniFace.INSET + MiniFace.COVER + 11) * u
     Box(Modifier.graphicsLayer {
         val part = face.part
+        val spot = face.spot
         translationX = spot.left + left + (face.coverX + face.coverWide(0f) / 2) - (spot.left + (MiniFace.INSET + MiniFace.COVER) * u)
         translationY = face.coverY - spot.height / 2
         alpha = 1 - ramp(part, 0f, 0.2f)
-    }.requiredSizeOf(spot.width - left - (2 * MiniFace.BUTTON + 6) * u, spot.height, u), Alignment.CenterStart) {
+    }.requiredSizeOf(wide - left - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u), Alignment.CenterStart) {
         Column(Modifier.graphicsLayer { val far = face.moves.nudge.value; translationX = far; alpha = 1 - min(1f, abs(far) / (150 * u)) }.clearAndSetSemantics {}) {
             Marquee(tune.title, Type.subheadline.copy(fontWeight = FontWeight.SemiBold), Modifier.rises(tune.id, tune.title))
             (tune.artist ?: tune.detail)?.takeIf { it.isNotEmpty() }?.let { Marquee(it, Type.caption, Modifier.rises(tune.id, it, 70), Theme.second) }
         }
     }
     val source = remember { MutableInteractionSource() }
-    Box(Modifier.graphicsLayer { translationX = spot.left; translationY = spot.top }.requiredSizeOf(spot.width - (2 * MiniFace.BUTTON + 6) * u, spot.height, u).placedIf { face.moves.open.value == 0f }
+    Box(Modifier.graphicsLayer { translationX = face.spot.left; translationY = face.spot.top }.requiredSizeOf(wide - (2 * MiniFace.BUTTON + 6) * u, MiniFace.HEIGHT * u, u).placedIf { face.moves.open.value == 0f }
         .testTag("mini-player").semantics { contentDescription = "Now playing: ${tune.title}" }
         .combinedClickable(source, null, onClickLabel = "Open the player", role = Role.Button, onLongClickLabel = "More", onLongClick = { Feel.hold(); menu = true }) { face.moves.settle(1f) }) {
         GlassMenu(menu, { menu = false }) {
