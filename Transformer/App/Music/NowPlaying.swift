@@ -290,6 +290,9 @@ struct NowPlayingFace: View {
                         .accessibilityLabel("Music Haptics")
                     Spacer()
                 }
+                round("record.circle", on: vinyl, "Record") { withAnimation(Motion.swap) { quiet = false; card.side = .cover }; if player.showsVideo { player.setVideo(false) }; vinyl.toggle(); Feel.land() }
+                    .accessibilityLabel(vinyl ? "Show the cover" : "Turn it into a record")
+                Spacer()
                 AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("Speakers and headphones")
                 Spacer()
                 if player.sleep != nil {
@@ -474,7 +477,7 @@ struct QueueView: View {
                 } label: { Label("Save", systemImage: "text.badge.plus").font(.subheadline).frame(minHeight: 34).contentShape(Rectangle()) }
                     .disabled(songs.isEmpty).accessibilityLabel("Save the queue as a playlist").accessibilityIdentifier("queue-save")
                 if !next.isEmpty {
-                    Button("Clear") { withAnimation(Motion.swap) { player.clearComingUp() } }.font(.subheadline).padding(.leading, 8)
+                    Button("Clear") { Dust.away(next.prefix(40).map(\.id)) { withAnimation(Motion.swap) { player.clearComingUp() } } }.font(.subheadline).padding(.leading, 8)
                 }
             }
             .padding(.top, 4)
@@ -498,6 +501,7 @@ struct QueueView: View {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.white.opacity(0.35)).accessibilityHidden(true)
                     }
                     .cascades(next.prefix(13).firstIndex { $0.id == entry.id } ?? 99, arrived)
+                    .canCrumble(entry.id)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 4))
                 }
                 .onMove { player.move($0, to: $1) }

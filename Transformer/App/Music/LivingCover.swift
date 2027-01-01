@@ -73,9 +73,9 @@ final class LivingCoverView: UIView {
     /// So that the colours are there at once when they're needed.
     static func prepare(_ image: UIImage?) async { _ = await pools(image, 1) }
     /// The light around a cover, as wide as one and a half covers.
-    static func glow(_ image: UIImage?) async -> (light: CGImage?, tints: [UIColor]) {
-        guard image != nil, let pools = await pools(image, 1) else { return (nil, []) }
-        return (pools.glow, pools.tints)
+    static func glow(_ image: UIImage?) async -> (light: CGImage?, halo: CGImage?, tints: [UIColor]) {
+        guard image != nil, let pools = await pools(image, 1) else { return (nil, nil, []) }
+        return (pools.glow, pools.halo, pools.tints)
     }
 
     private func change(to pools: Pools) {
@@ -247,6 +247,8 @@ private struct Pools {
     var pools: [CGImage] = []
     /// The light that the cover throws on what's behind it.
     var glow: CGImage?
+    /// The same around a record.
+    var halo: CGImage?
     /// One lively colour from every quarter.
     var tints: [UIColor] = []
     private static let side = 48
@@ -287,6 +289,7 @@ private struct Pools {
             for i in bright.indices { bright[i] = min(1, bright[i] * max(1, lift)) }
             for _ in 0..<2 { Self.soften(&bright, n, 4) }
             glow = Self.picture(bright, n, x: 0, y: 0, side: n, edge: .square)
+            halo = Self.picture(bright, n, x: 0, y: 0, side: n, edge: .ring)
             for (x, y) in [(12, 12), (36, 12), (36, 36), (12, 36)] {
                 let i = (y * n + x) * 3, most = max(bright[i], bright[i + 1], bright[i + 2], 0.05)
                 tints.append(UIColor(red: bright[i] / most, green: bright[i + 1] / most, blue: bright[i + 2] / most, alpha: 1))
@@ -319,7 +322,7 @@ private struct Pools {
         }
     }
 
-    private enum Edge { case none, round, square }
+    private enum Edge { case none, round, square, ring }
     /// Enlarged smoothly, and for pools with an edge that fades to nothing.
     private static func picture(_ pixels: [Double], _ n: Int, x: Int, y: Int, side: Int, edge: Edge) -> CGImage? {
         let size = 128
@@ -331,6 +334,9 @@ private struct Pools {
             let dx = Double(i) / Double(size - 1) * 2 - 1, dy = Double(j) / Double(size - 1) * 2 - 1
             if edge == .round {
                 let t = max(0, min(1, 1 - (dx * dx + dy * dy).squareRoot()))
+                alpha = t * t * (3 - 2 * t)
+            } else if edge == .ring {
+                let t = max(0, 1 - max(0, (dx * dx + dy * dy).squareRoot() - 0.56) / 0.44)
                 alpha = t * t * (3 - 2 * t)
             } else if edge == .square {
                 // Full behind the cover, which is two thirds as wide, and gone at the edge.

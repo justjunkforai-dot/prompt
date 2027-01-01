@@ -26,7 +26,7 @@ struct TrashView: View {
         .task(id: library.version) { reload() }
         .confirmationDialog(gone.count == 1 ? "Delete “\(gone[0].name)” for good?" : "Delete all \(gone.count) items for good?",
                             isPresented: .init(get: { !gone.isEmpty }, set: { if !$0 { gone = [] } }), titleVisibility: .visible) {
-            Button("Delete for good", role: .destructive) { [gone] in library.empty(gone) }
+            Button("Delete for good", role: .destructive) { [gone] in Dust.away(gone.map(\.id), after: 0.2) { library.empty(gone) } }
         } message: { Text("This can't be undone.") }
     }
 
@@ -46,7 +46,7 @@ struct TrashView: View {
             } label: { Image(systemName: "ellipsis").frame(width: 34, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("More for \(item.name)")
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).pane(18)
+        .padding(.horizontal, 14).padding(.vertical, 10).pane(18).canCrumble(item.id)
     }
 
     private func detail(_ item: Trash.Item) -> String {

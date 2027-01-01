@@ -1,8 +1,26 @@
 import SwiftUI
+import Metal
 import XCTest
 @testable import Transformer
 
 final class MotionTests: XCTestCase {
+    /// The shaders are only put together while the app runs, so nothing else notices a mistake in them.
+    @MainActor func testWaveAndDustCanBeDrawn() async throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "no graphics chip here")
+        let works = await Magic.ready()
+        XCTAssert(works)
+        // And what's there is removed even when it can't turn to dust.
+        let done = expectation(description: "removed")
+        Dust.away(["nothing like that"]) { done.fulfill() }
+        await fulfillment(of: [done], timeout: 2)
+    }
+
+    /// One flies through the T, so it has to be open where the streams are, and nowhere else.
+    func testTheSignIsOpen() {
+        for place in [CGPoint(x: 512, y: 292), CGPoint(x: 290, y: 292), CGPoint(x: 734, y: 292), CGPoint(x: 512, y: 470), CGPoint(x: 512, y: 760)] { XCTAssert(Streams.whole.contains(place), "\(place)") }
+        for place in [CGPoint(x: 300, y: 500), CGPoint(x: 724, y: 500), CGPoint(x: 512, y: 150), CGPoint(x: 512, y: 860)] { XCTAssertFalse(Streams.whole.contains(place), "\(place)") }
+    }
+
     /// A page opens with the cover that was touched, however large it's needed there.
     func testCoversAreKnownInEverySize() async throws {
         func tune(_ art: String) -> Tune { var tune = Tune(kind: "album", source: "youtube", key: art, title: "A"); tune.art = art; return tune }

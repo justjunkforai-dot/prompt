@@ -99,7 +99,7 @@ struct FolderView: View {
         }
         .confirmationDialog(deleting.count == 1 ? "Delete “\(deleting[0].lastPathComponent)”?" : "Delete \(deleting.count) items?",
                             isPresented: .init(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { [deleting] in library.delete(deleting); selection = [] }
+            Button("Delete", role: .destructive) { [deleting] in selection = []; Dust.away(deleting, after: 0.2) { library.delete(deleting) } }
         } message: { Text(isPrivate ? "This can't be undone." : "It stays in Recently deleted for 30 days.") }
     }
 
@@ -155,6 +155,7 @@ struct FolderView: View {
         .allowsHitTesting(!editMode.isEditing)
         .accessibilityIdentifier(item.url.lastPathComponent)
         .pane(18)
+        .canCrumble(item.url)
         .modifier(PlainRow())
         .contextMenu { menu(for: item) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -194,6 +195,7 @@ struct FolderView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TileButton())
+        .canCrumble(item.url)
         .accessibilityIdentifier(item.url.lastPathComponent)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .contextMenu { menu(for: item) }

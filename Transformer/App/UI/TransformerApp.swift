@@ -55,6 +55,7 @@ struct RootView: View {
             tabs.accessibilityHidden(player.isOpen).modifier(HiddenBehindPlayer())
             PlayerCard()
             SkyLayer().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            OpeningLayer()
         }
         .onReceive(Doors.shared.$way) { way in if let way { DispatchQueue.main.async { Doors.shared.enter(way, library) } } }
         .background { FrameWatch() }

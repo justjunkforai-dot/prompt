@@ -64,6 +64,8 @@ final class CoverStageView: UIView, TouchListener {
     private let record = Record()
     private var image: UIImage?
     private var tints: [UIColor] = []
+    /// What the cover throws on what's behind it, and the same for a record.
+    private var light: (square: CGImage?, round: CGImage?)
     private var shownKey: String?, shownPlace = 0
     private var changing: Task<Void, Never>?
     private var watching: Set<AnyCancellable> = []
@@ -106,6 +108,7 @@ final class CoverStageView: UIView, TouchListener {
         shine.locations = [0, 0.38, 0.47, 0.5, 0.56, 0.64, 1]
         shine.opacity = 0
         record.layer.isHidden = true
+        record.wakes = { [weak self] in self?.wake() }
         Frames.shared.listen(self)
         Beat.shared.$turn.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.dance() }.store(in: &watching)
         // The arm wanders on.
@@ -190,7 +193,8 @@ final class CoverStageView: UIView, TouchListener {
             let light = await LivingCoverView.glow(await Covers.load(tune, 48))
             guard !Task.isCancelled else { return }
             self.tints = light.tints
-            self.change(self.glow, "contents", to: light.light, 0.6)
+            self.light = (light.light, light.halo)
+            self.change(self.glow, "contents", to: self.look.isRecord ? light.halo : light.light, 0.6)
             if let found { await Liquid.prepare(found) }
         }
     }
@@ -252,10 +256,22 @@ final class CoverStageView: UIView, TouchListener {
             (flip.stiff, flip.damp) = look.isBig ? (78, 12.4) : (240, 28)
             if isStill || window == nil { flip.value = flip.aim; pose() }
             if look.isRecord { record.show(image, animated: false) }
+            change(glow, "contents", to: look.isRecord ? light.round : light.square, 0.35)
         }
         // Pressing play sends a wave through it.
         if look.isPlaying, !old.isPlaying, old.isBig, look.isBig, !look.isRecord, !isStill, let image { liquid.ripple(on: image, at: CGPoint(x: 0.5, y: 0.5), strength: 0.55) }
+        if look.isPlaying, !old.isPlaying, old.isBig, look.isBig, !isStill { wave() }
         wake()
+    }
+
+    /// And then through the whole app: from the middle of the cover, or from where the needle comes down.
+    private func wave() {
+        let asRecord = look.isRecord
+        DispatchQueue.main.asyncAfter(deadline: .now() + (asRecord ? 0.43 : 0.14)) { [weak self] in
+            guard let self, self.window != nil, self.look.isBig, self.look.isPlaying, self.look.isRecord == asRecord, !Player.shared.showsVideo else { return }
+            let place = CGPoint(x: self.side * (asRecord ? 0.80 : 0.5), y: self.side * (asRecord ? 0.56 : 0.5))
+            Magic.shared.wave(from: self.convert(place, to: nil), self.tints.first ?? .white, asRecord ? 0.7 : 0.9)
+        }
     }
 
     /// The light around the cover, and the cover itself a little, follow the bass.
@@ -446,7 +462,12 @@ final class CoverStageView: UIView, TouchListener {
 private final class Record {
     static let label = Pressing.label
     let layer: CALayer = Still()
-    private let disc = Still(), light = Still(), arm = Still()
+    // What lies on the player rolls as a whole: the disc in it turns with the music, and the light on it stays where the lamp is.
+    private let plate = Still(), roller = Still(), disc = Still(), light = Still(), arm = Still()
+    /// The next one has its place at this time. Until then the arm waits.
+    private var ready: CFTimeInterval = 0
+    private static let change = 0.95
+    var wakes: () -> Void = {}
     private var shown: ObjectIdentifier?
     private var making: Task<Void, Never>?
     private var side: CGFloat = 0
@@ -462,7 +483,9 @@ private final class Record {
     private static let pivot = CGPoint(x: 0.94, y: 0.08)
 
     init() {
-        for part in [disc, light, arm] as [CALayer] { layer.addSublayer(part) }
+        roller.addSublayer(disc)
+        for part in [roller, light] as [CALayer] { plate.addSublayer(part) }
+        for part in [plate, arm] as [CALayer] { layer.addSublayer(part) }
         light.contents = Pressing.gloss
         arm.contents = Pressing.arm
         arm.anchorPoint = Pressing.armPivot
@@ -473,7 +496,7 @@ private final class Record {
     func resize(_ side: CGFloat) {
         self.side = side
         let whole = CGRect(x: 0, y: 0, width: side, height: side), middle = CGPoint(x: side / 2, y: side / 2)
-        for part in [layer, disc, light] as [CALayer] { part.bounds = whole; part.position = middle }
+        for part in [layer, plate, roller, disc, light] as [CALayer] { part.bounds = whole; part.position = middle }
         arm.bounds = CGRect(x: 0, y: 0, width: side * Pressing.armSize.width, height: side * Pressing.armSize.height)
         arm.position = CGPoint(x: side * Self.pivot.x, y: side * Self.pivot.y)
         // In the corner there's no room for it.
@@ -491,6 +514,8 @@ private final class Record {
             let old = self.disc.contents
             self.disc.contents = new
             guard animated, let old, let new else { return }
+            // One record rolls off to the left, and the next one comes rolling in. In the corner there's no room for that.
+            if self.side > 150, !UIAccessibility.isReduceMotionEnabled { return self.roll(old) }
             // The arm steps aside for the new record.
             self.reach.value = -11
             let fade = CABasicAnimation(keyPath: "contents")
@@ -501,13 +526,51 @@ private final class Record {
         }
     }
 
+    private func roll(_ old: Any) {
+        let gone = Still(), turning = Still(), before = Still(), glossy = Still(), side = Double(self.side)
+        for part in [gone, turning, before, glossy] as [CALayer] { part.bounds = plate.bounds; part.position = CGPoint(x: side / 2, y: side / 2) }
+        before.contents = old
+        before.transform = disc.presentation()?.transform ?? disc.transform
+        glossy.contents = Pressing.gloss
+        glossy.transform = light.transform
+        turning.addSublayer(before)
+        gone.addSublayer(turning)
+        gone.addSublayer(glossy)
+        layer.insertSublayer(gone, below: plate)
+        func soft(_ x: Double) -> Double { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
+        // What rolls turns: once around for each time its edge has gone by.
+        func move(_ whole: CALayer, _ wheel: CALayer, _ way: (Double) -> (x: Double, there: Double)) {
+            let steps = (0...Int(Self.change * 120)).map { way(min(1, Double($0) / (Self.change * 120))) }
+            func track(_ on: CALayer, _ path: String, _ values: [Double]) {
+                let part = CAKeyframeAnimation(keyPath: path)
+                part.values = values
+                part.calculationMode = .linear
+                part.duration = Self.change
+                part.fillMode = .forwards
+                on.add(part.smooth(), forKey: "roll " + path)
+            }
+            track(whole, "position.x", steps.map { side / 2 + $0.x * side * 1.4 })
+            track(whole, "opacity", steps.map { $0.there })
+            track(wheel, "transform.rotation.z", steps.map { $0.x * 2.8 })
+        }
+        gone.opacity = 0
+        move(gone, turning) { part in let off = pow(min(1, part / 0.62), 2.2); return (-off, 1 - soft((off - 0.5) / 0.5)) }
+        move(plate, roller) { part in let on = pow(1 - min(1, max(0, (part - 0.2) / 0.8)), 3); return (on, 1 - soft((on - 0.5) / 0.5)) }
+        ready = CACurrentMediaTime() + Self.change * 0.72
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.change + 0.1) { gone.removeFromSuperlayer() }
+        Frames.shared.move(Self.change + 0.6)
+        wakes()
+    }
+
     func shine(_ turn: CGFloat) { light.transform = CATransform3DMakeRotation(turn, 0, 0, 1) }
 
     /// False when it goes on alone, or lies still.
     func step(_ time: Double, _ now: CFTimeInterval, plays: Bool) -> Bool {
         let clock = Player.shared.clock, part = clock.length > 0 ? min(1, max(0, clock.time / clock.length)) : 0
-        reach.aim = plays || hand != nil ? 1 + 23 * part : -11
-        let swings = reach.step(time)
+        // It waits until the new record lies there.
+        let waits = now < ready
+        reach.aim = (plays || hand != nil) && !waits ? 1 + 23 * part : -11
+        let swings = reach.step(time) || waits
         if swings { arm.transform = CATransform3DMakeRotation(CGFloat(reach.value * .pi / 180), 0, 0, 1) }
         if hand != nil {
             throwSpeed *= exp(-time * 9)

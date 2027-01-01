@@ -124,6 +124,7 @@ enum Hearts {
         }
         Frames.shared.move(2)
         shower(tints, from, air)
+        if !Player.shared.showsVideo { Magic.shared.wave(from: place, tints[0], 0.75) }
         air.ring(CGPath(ellipseIn: CGRect(x: -46, y: -46, width: 92, height: 92), transform: nil), at: from, .white, width: 9, from: 0.35, to: 2.3, seconds: 0.62)
         air.ring(CGPath(ellipseIn: CGRect(x: -46, y: -46, width: 92, height: 92), transform: nil), at: from, tints[tints.count - 1], width: 16, from: 0.2, to: 1.7, seconds: 0.5)
 
@@ -366,8 +367,8 @@ enum Sky {
 /// Goes over everything, also over the small player.
 struct SkyLayer: View {
     private struct Air: UIViewRepresentable {
-        func makeUIView(context: Context) -> AirView { let view = AirView(); Sky.air = view; return view }
-        func updateUIView(_ view: AirView, context: Context) { Sky.air = view }
+        func makeUIView(context: Context) -> AirView { let view = AirView(); Sky.air = view; Magic.shared.home = view; return view }
+        func updateUIView(_ view: AirView, context: Context) { Sky.air = view; Magic.shared.home = view }
     }
     var body: some View { Air().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
 }

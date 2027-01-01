@@ -21,6 +21,7 @@ struct SongRemover {
     /// Asked first, when it can't be undone.
     var question: ((Int) -> String)?
     let act: ([Tune]) -> Void
+    @MainActor func takes(_ songs: [Tune], after wait: Double = 0) { Dust.away(songs.map(\.id), after: wait) { withAnimation { act(songs) } } }
 }
 
 /// A row that can be picked. While that goes on, a tap does nothing else.
@@ -39,6 +40,7 @@ private struct Pickable: ViewModifier {
             content.allowsHitTesting(!isOn).accessibilityHidden(isOn)
         }
         .opacity(isOn && !tune.plays ? 0.38 : 1)
+        .canCrumble(tune.id)
         .overlay {
             if isOn, tune.plays {
                 Button { Feel.tick(); picking.toggle(tune) } label: { Color.clear.contentShape(Rectangle()) }
@@ -111,7 +113,7 @@ private struct PickingBar: View {
         .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
         .padding(.horizontal, 10).padding(.bottom, 6)
         .confirmationDialog(remover?.question?(chosen.count) ?? "", isPresented: $asking, titleVisibility: .visible) {
-            Button(remover?.title ?? "Remove", role: .destructive) { finish { remover?.act(chosen) } }
+            Button(remover?.title ?? "Remove", role: .destructive) { finish { remover?.takes(chosen, after: 0.2) } }
         }
     }
 
@@ -123,7 +125,7 @@ private struct PickingBar: View {
             .accessibilityLabel("Download").accessibilityIdentifier("picked-download")
         likeButton(chosen)
         if let remover {
-            button(remover.title, remover.symbol, remover.title) { if remover.question == nil { finish { remover.act(chosen) } } else { asking = true } }
+            button(remover.title, remover.symbol, remover.title) { if remover.question == nil { finish { remover.takes(chosen) } } else { asking = true } }
         }
     }
 
