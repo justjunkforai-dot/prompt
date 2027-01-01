@@ -29,7 +29,7 @@ for round in $(seq 1 ${ROUNDS:-10}); do
 done
 if [ -n "$died" ]; then wait $PHONE; echo "PROBE $API $WISHES $STILL $GPU: the phone died in start $starts after $died seconds, answer $?"; else echo "PROBE $API $WISHES $STILL $GPU: alive after $starts starts"; timeout 20 "${adb[@]}" exec-out screencap -p > screen.png; fi
 core=$(ls -S /tmp/core.* 2>/dev/null | head -1)
-if [ -n "$core" ]; then ls -la "$core"; df -h /tmp | tail -1; file "$core" | cut -c1-300; sudo apt-get install -y -q gdb > /dev/null 2>&1; E=$SDK/emulator; exe=$(file "$core" | grep -oE "execfn: '[^']+'" | cut -d"'" -f2); echo "exe $exe"
+if [ -n "$core" ]; then ls -la "$core"; df -h /tmp | tail -1; file "$core" | cut -c1-300; (sudo apt-get update -q; sudo apt-get install -y -q gdb) > apt.txt 2>&1 || tail -3 apt.txt; E=$SDK/emulator; exe=$(file "$core" | grep -oE "execfn: '[^']+'" | cut -d"'" -f2); echo "exe $exe"
   timeout 240 gdb -batch -ex "set solib-search-path $E/lib64:$E/lib64/qt/lib:$E/lib64/gles_swiftshader:$E/lib64/gles_angle:$E/lib64/vulkan" -ex "core-file $core" -ex bt -ex 'x/6i $rip' -ex 'info threads' "$exe" > gdb.txt 2>&1; grep -vE "^\[New LWP|warning: |^Reading" gdb.txt | cut -c1-260 | head -60; fi
 echo "--- emulator"; tail -n 12 emulator.log | cut -c1-400
 echo "--- phone"; grep -v "chatty" logcat.txt | tail -n 5 | cut -c1-200

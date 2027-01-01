@@ -1,6 +1,6 @@
 #!/bin/bash
 # walk.sh API APP.apk WALK.apk OUT   Starts an emulator with this version of Android, installs the app and walks through it.
-# ONLY="FilesWalk#moving,MusicWalk" walks only there. Pictures and the log land in OUT. Needs the Android SDK and /dev/kvm.
+# ONLY="FilesWalk#moving,MusicWalk" walks only there, LONGEST is after how many seconds it gives up. Pictures and the log land in OUT. Needs the Android SDK and /dev/kvm.
 set -euo pipefail
 API=$1 APP=$2 WALK=$3 OUT=$4
 SDK=${ANDROID_HOME:?}
