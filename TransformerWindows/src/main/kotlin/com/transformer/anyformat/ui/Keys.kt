@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.*
+import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
@@ -65,7 +66,8 @@ object Keys {
         when {
             key == Key.F11 -> { Desk.isFull = !Desk.isFull; return true }
             key == Key.F1 -> { showsAll = true; return true }
-            ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { Palette.toggle(); return true }
+            // Under something that's open, nobody would see it.
+            ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { if (Palette.isOpen || Sheets.wants == 0 && Library.tool == null) Palette.toggle(); return true }
         }
         val isBusy = Sheets.wants > 0 || Palette.isOpen || Library.tool != null
         if (key == Key.Escape && !isBusy) {
@@ -76,6 +78,8 @@ object Keys {
         }
         if (isBusy) return false
         if (alt) return when (key) { Key.DirectionLeft -> { Trail.back(); true }; Key.DirectionRight -> { Trail.forward(); true }; else -> false }
+        // What's being looked at turns its own pages.
+        if (isForFile(key, ctrl)) return false
         if (ctrl) return when (key) {
             Key.Equals, Key.Plus, Key.NumPadAdd -> { zoomBy(1); true }
             Key.Minus, Key.NumPadSubtract -> { zoomBy(-1); true }
@@ -97,11 +101,35 @@ object Keys {
             }
         }
         if (typing > 0) return false
-        val tune = Player.tune
         picking?.takeIf { it.isOn && it.picked.isNotEmpty() }?.let { on ->
             if (key == Key.Delete && on.remover != null) { on.remove(); return true }
             if ((key == Key.Enter || key == Key.NumPadEnter) && !isWalking) { val chosen = on.chosen(on.songs); on.stop(); Player.play(chosen); return true }
         }
+        return plays(key, shift)
+    }
+    private val zooming = setOf(Key.Equals, Key.Plus, Key.NumPadAdd, Key.Minus, Key.NumPadSubtract, Key.Zero, Key.NumPad0)
+    private val playing = setOf(Key.Spacebar, Key.K, Key.J, Key.L, Key.F, Key.DirectionLeft, Key.DirectionRight)
+    /** The picture, the film or the document that's open wants this key for itself. */
+    private fun isForFile(key: Key, ctrl: Boolean): Boolean {
+        if (Library.tab != Library.Tab.files || Player.isOpen || typing > 0) return false
+        if (documents > 0) return if (ctrl) key in zooming else key == Key.Spacebar
+        if (ctrl || key !in playing) return false
+        val file = Library.path.lastOrNull()?.takeIf { !it.isDirectory } ?: return false
+        return when (FileKind.byName(file.name)) { FileKind.IMAGE -> key == Key.DirectionLeft || key == Key.DirectionRight; FileKind.VIDEO, FileKind.AUDIO -> true; else -> false }
+    }
+
+    /** The mini player only knows the music. Everything else would happen in a window that's somewhere else. */
+    fun pressInMini(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown || event.isAltPressed) return false
+        byMouse = false
+        if (event.key == Key.Tab) { isWalking = true; return false }
+        if (!event.isCtrlPressed) return plays(event.key, event.isShiftPressed, isMini = true)
+        when (event.key) { Key.M -> MiniWindow.isOpen = false; Key.DirectionRight -> Player.next(); Key.DirectionLeft -> Player.previous(); Key.DirectionUp -> louder(0.05f); Key.DirectionDown -> louder(-0.05f); else -> return false }
+        return true
+    }
+
+    private fun plays(key: Key, shift: Boolean, isMini: Boolean = false): Boolean {
+        val tune = Player.tune
         when (key) {
             Key.Spacebar -> if (tune != null && !isWalking) Player.toggle() else return false
             Key.DirectionRight -> if (tune != null) Player.seek(Player.now + if (shift) 15 else 5) else return false
@@ -110,9 +138,11 @@ object Keys {
             Key.S -> Player.toggleShuffle()
             Key.R -> Player.repeats = Player.repeats.next
             Key.L -> if (tune != null) { MusicStore.toggleLike(tune); if (MusicStore.likes(tune)) CardState.hearts++ } else return false
+            Key.F, Key.Y, Key.Q -> if (isMini) return false else when (key) {
             Key.F -> if (tune != null) Player.isOpen = !Player.isOpen else return false
             Key.Y -> SidePanel.turn(SidePanel.Kind.lyrics)
-            Key.Q -> SidePanel.turn(SidePanel.Kind.queue)
+            else -> SidePanel.turn(SidePanel.Kind.queue)
+            }
             else -> return false
         }
         return true

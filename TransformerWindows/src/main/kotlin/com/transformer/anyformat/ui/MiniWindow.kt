@@ -70,7 +70,7 @@ object MiniWindow {
         if (old != size && at is WindowPosition.Absolute) state.position = WindowPosition(at.x + old.width - size.width, at.y + old.height - size.height)
         state.size = size
     }
-    Window({ MiniWindow.isOpen = false }, state, title = "Transformer mini player", undecorated = true, transparent = false, resizable = false, alwaysOnTop = true, focusable = true, onPreviewKeyEvent = Keys::press) {
+    Window({ MiniWindow.isOpen = false }, state, title = "Transformer mini player", undecorated = true, transparent = false, resizable = false, alwaysOnTop = true, focusable = true, onPreviewKeyEvent = Keys::pressInMini) {
         val own = this.window
         LaunchedEffect(Unit) { own.background = java.awt.Color(12, 13, 15); ShellWindow.of(own).run { dress(); stayOnTop(true) } }
         DisposableEffect(Unit) { onDispose { Prefs.set("mini-at", "${own.x},${own.y}") } }

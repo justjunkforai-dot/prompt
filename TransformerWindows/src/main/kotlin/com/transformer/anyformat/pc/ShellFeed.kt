@@ -81,7 +81,7 @@ internal object ShellFeed {
     }
     /** The cross in the corner. As long as music plays or something is being made, the app goes on next to the clock. Otherwise it ends. */
     fun close() {
-        if (!Shell.isThere || !Player.isPlaying && Library.jobs.isEmpty()) return quit()
+        if (!Shell.isThere || Library.jobs.isEmpty() && !(Player.isPlaying && Prefs.bool("stays", true))) return quit()
         if (!wait()) { shell?.minimize(); return }
         window?.isVisible = false; Comings.gone()
         if (Prefs.bool("told-clock")) return

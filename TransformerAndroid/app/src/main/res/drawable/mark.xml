@@ -1,3 +1,6 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M8.4,2.0h3.4v1.5h-3.4zM12.2,4.1h3.4v1.5h-3.4zM8.4,6.2h3.4v1.5h-3.4zM12.2,8.3h3.4v1.5h-3.4zM8.4,10.4h3.4v1.5h-3.4zM12.2,12.5h3.4v1.5h-3.4zM10.2,15.2h3.6l1.2,4.6a2.2,2.2 0 0 1 -2.1,2.4h-1.8a2.2,2.2 0 0 1 -2.1,-2.4z"/>
+<!-- Drawn by TransformerWindows/scripts/icon.js -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+<group android:scaleX="0.0332" android:scaleY="0.0332" android:translateX="-5" android:translateY="-5.13">
+<path android:fillColor="#FFFFFFFF" android:pathData="M269,219H322A263,263 0 0 1 485.4,275.9A299,299 0 0 0 412.4,407.7A117,117 0 0 0 322,365H269A73,73 0 0 1 269,219ZM755,219H702A263,263 0 0 0 439,482V739A73,73 0 0 0 585,739V482A117,117 0 0 1 702,365H755A73,73 0 0 0 755,219Z"/>
+</group>
 </vector>

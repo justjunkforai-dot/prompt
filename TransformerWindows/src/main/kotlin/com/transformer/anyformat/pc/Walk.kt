@@ -49,7 +49,7 @@ internal object Walk {
     fun start(window: ComposeWindow, folder: String, end: (Int) -> Unit) {
         this.window = window; this.folder = File(folder).apply { mkdirs() }
         App.scope.launch {
-            try { delay(1500); walk() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += e.toString(); e.printStackTrace(); shot("problem") }
+            try { delay(1500); walk(); (only - walked).forEach { problems += "nobody walked $it here" } } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += e.toString(); e.printStackTrace(); shot("problem") }
             File(this@Walk.folder, "walk.txt").writeText((if (problems.isEmpty()) "everything worked" else problems.joinToString("\n")) + "\n$count pictures\n" + notes.joinToString("") { it + "\n" })
             println("WALK " + if (problems.isEmpty()) "ok, $count pictures" else problems.joinToString(" | "))
             end(if (problems.isEmpty()) 0 else 1)
@@ -75,8 +75,8 @@ internal object Walk {
     private fun see(name: String): Rect? = nodes().filter { it.isCalled(name) }.map { it.boundsInWindow }.firstOrNull { it.width > 1 && it.height > 1 }
     private suspend fun find(name: String, seconds: Int = 8): Rect {
         // It has to have arrived where it belongs.
-        var last: Rect? = null
-        repeat(seconds * 10) { val at = see(name); if (at != null && at == last) return at; last = at; delay(100) }
+        var last: Rect? = null; var still = 0
+        repeat(seconds * 10) { val at = see(name); still = if (at != null && at == last) still + 1 else 0; if (still == 3) return at!!; last = at; delay(70) }
         last?.let { return it }
         throw IllegalStateException("“$name” isn't there")
     }
@@ -118,8 +118,10 @@ internal object Walk {
     private suspend fun check(what: String, holds: () -> Boolean) { repeat(40) { if (holds()) return; delay(100) }; problems += what; println("WRONG $what"); shot("wrong") }
     /** -Dtransformer.walk=home,files: only these. */
     private val only = System.getProperty("transformer.walk").orEmpty().split(',').filter { it.isNotEmpty() }
+    private val walked = HashSet<String>()
     private suspend fun part(name: String, steps: suspend () -> Unit) {
         if (only.isNotEmpty() && name !in only) return
+        walked += name
         try { steps() } catch (e: CancellationException) { throw e } catch (e: Throwable) { problems += "$name: ${e.message}"; println("WRONG $name: ${e.message}"); runCatching { shot("wrong $name") } }
         // Whatever is still open goes away.
         repeat(4) { if (Sheets.wants > 0 || Palette.isOpen || Player.isOpen) press(KeyEvent.VK_ESCAPE) }
@@ -252,7 +254,7 @@ internal object Walk {
             click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); val was = Player.isPlaying; atOnce(KeyEvent.VK_ESCAPE, KeyEvent.VK_SPACE); if (Player.tune != null) { check("the next key counts right away") { Player.isPlaying != was }; press(KeyEvent.VK_SPACE) } }
         part("panel") { press(KeyEvent.VK_Q); find("panel"); delay(600); shot("queue"); press(KeyEvent.VK_Y); delay(900); shot("lyrics beside"); press(KeyEvent.VK_Y); gone("panel") }
         part("player") { press(KeyEvent.VK_F); delay(1500); shot("player"); press(KeyEvent.VK_Y); delay(1500); shot("player lyrics"); press(KeyEvent.VK_Q); delay(1300); shot("player queue"); press(KeyEvent.VK_Q); press(KeyEvent.VK_ESCAPE); check("Esc closes the player") { !Player.isOpen } }
-        part("keys") { press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
+        part("keys") { if (Player.tune == null) { Player.play(songs); check("it plays") { Player.isPlaying } }; press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
         part("palette") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); delay(300); shot("palette"); type("night"); delay(500); shot("palette typed"); press(KeyEvent.VK_ENTER); check("Enter goes to the playlist") { Library.music.lastOrNull() is MusicRoute.Playlist }; delay(900); shot("playlist") }
         part("mini") { if (Player.tune == null) { Player.play(songs); check("it plays") { Player.isPlaying } }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_M); check("the mini player opens") { MiniWindow.isOpen }; delay(1200); shot("mini"); MiniWindow.isOpen = false; delay(300); window.toFront(); window.requestFocus() }
         part("back") { click("side-liked-songs"); click("playlist-Night drive"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); check("Alt and the arrow go back") { Library.music.lastOrNull() == MusicRoute.Liked }; click("side-home"); delay(700); shot("home again") }
@@ -269,6 +271,41 @@ internal object Walk {
         }
         part("replay") { click("side-replay"); delay(1500); shot("replay") }
         part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }
+        part("chosen") {
+            // What can be done with chosen files stands above the player, and keys belong to what's open.
+            if (Player.tune == null) { click("side-liked-songs"); click("tune-Harbour"); check("it plays") { Player.isPlaying } }
+            click("side-files"); find("Holiday.zip"); click("More"); click("Select"); click("Holiday.zip"); delay(600); shot("chosen files")
+            check("the buttons for chosen files are in sight") { val convert = see("Convert"); val bar = see("bar"); val side = see("side-files"); convert != null && bar != null && side != null && convert.bottom <= bar.top && convert.left >= side.right }
+            press(KeyEvent.VK_ESCAPE); find("Photo.jpg"); click("Photo.jpg"); delay(1500)
+            Player.pause(); delay(300); val at = Player.now; press(KeyEvent.VK_RIGHT); delay(600); check("an arrow turns pictures, not the song") { kotlin.math.abs(Player.now - at) < 1.0 }
+            press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); delay(600)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(900); press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); check("nothing opens behind the settings") { !Palette.isOpen }; press(KeyEvent.VK_ESCAPE); delay(600)
+        }
+        part("film") {
+            if (Player.tune == null) { click("side-liked-songs"); click("tune-Harbour"); check("it plays") { Player.isPlaying } }; Player.pause()
+            com.transformer.anyformat.core.Media.ffmpeg(listOf("-filter_complex", "testsrc2=s=1280x720:d=20:r=30[v];sine=d=20[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", File(com.transformer.anyformat.core.Paths.documents, "Clip.mp4").path))
+            click("side-files"); find("Clip.mp4"); click("Clip.mp4"); delay(2500); point(Rect(700f, 400f, 720f, 420f)); shot("film")
+            press(KeyEvent.VK_F); delay(1200); point(Rect(700f, 420f, 720f, 440f)); delay(500); shot("film on the whole screen")
+            check("a film has the whole screen") { Desk.isFull && see("bar") == null && see("side-files") == null && see("Leave full screen") != null }
+            press(KeyEvent.VK_ESCAPE); delay(1200); point(Rect(700f, 400f, 720f, 420f)); delay(500); shot("film in the window again")
+            check("Escape makes it small again, with everything around it") { val turn = see("Full screen"); val bar = see("bar"); !Desk.isFull && turn != null && bar != null && turn.bottom <= bar.top }
+            press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); delay(600)
+        }
+        part("tiny") {
+            // The smallest window with the biggest letters that people with a laptop choose.
+            if (Player.tune == null) { click("side-liked-songs"); click("tune-Harbour"); check("it plays") { Player.isPlaying } }; Player.pause()
+            val old = window.size; window.setSize(720, 520); delay(900)
+            for (n in 1..5) {
+                press(KeyEvent.VK_CONTROL, KeyEvent.VK_EQUALS); delay(500)
+                check("the buttons fit at ${(Keys.zoom * 100).toInt()} %") { val next = see("now-next"); val play = see("now-toggle"); val bar = see("bar"); next != null && play != null && bar != null && next.width > 30 * Keys.zoom && next.right < bar.right && play.right <= next.left + 1 }
+                if (n == 2 || n == 5) shot("tiny $n")
+                Player.isOpen = true; delay(1100); if (n == 2 || n == 5) shot("tiny player $n")
+                check("and in the big player") { val toggle = nodes().filter { it.isCalled("now-toggle") }.map { it.boundsInWindow }.maxByOrNull { it.width }; val below = nodes().filter { it.isCalled("Mini player") }.map { it.boundsInWindow }.maxByOrNull { it.bottom }; toggle != null && below != null && below.bottom <= window.contentPane.height * scale + 1 && toggle.bottom <= below.top + 8 }
+                Player.isOpen = false; delay(900)
+                if (Keys.zoom >= 1.5f) break
+            }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_0); window.size = old; delay(700)
+        }
         part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings"))
             // Slowly: where the screen is slow, the list still runs when the wheel has long stopped.
             fun whole() = see("widgets")?.let { row -> see("settings")?.let { list -> row.height > 40 * scale && row.bottom < list.bottom - 4 && row.top > list.top + 60 * scale } } == true

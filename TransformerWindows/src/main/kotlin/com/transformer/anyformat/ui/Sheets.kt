@@ -86,7 +86,7 @@ private val dark = Color(0xFF141518)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = here.value.coerceIn(0f, 1f) }.background(Color.Black.copy(0.46f)).clickable(null, null) { if (!Clicks.isSecond()) leave() }, Alignment.Center) {
             Column(modifier.padding(horizontal = 24.dp, vertical = 44.dp).widthIn(max = wide).graphicsLayer { val size = 0.94f + 0.06f * here.value; scaleX = size; scaleY = size; translationY = (1 - here.value) * 14.dp.toPx() }
                 .dropShadow(shape, Shadow(60.dp, Color.Black, offset = DpOffset(0.dp, 24.dp), alpha = 0.55f)).glass(24.dp, smoked = true).background(dark.copy(0.35f)).clickable(null, null) {}
-                .onKeyEvent { if (enter != null && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) { enter(); leave(); true } else false }
+                .onKeyEvent { if (enter != null && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) { if (!isLeaving) { enter(); leave() }; true } else false }
                 .focusRequester(focus).focusable()) { content(leave) }
         }
     }
@@ -180,13 +180,15 @@ private class MenuPlace(private val offset: IntOffset, private val edge: Int, pr
 /** A question in the middle of the window. The last button is the way out; Enter takes the first. */
 @Composable fun Alert(title: String, text: String? = null, close: () -> Unit, content: @Composable (ColumnScope.() -> Unit)? = null, buttons: List<AlertButton> = listOf(AlertButton("OK"))) {
     val first = buttons.firstOrNull { it.strong && it.enabled } ?: buttons.singleOrNull()
+    // While it fades away, a second click doesn't do everything a second time.
+    var isOver by remember { mutableStateOf(false) }
     Floating(close, 400.dp, enter = first?.let { { it.onTap() } }) { leave ->
         Column(Modifier.padding(24.dp), Arrangement.spacedBy(8.dp)) {
             Text(title, style = Type.title3)
             text?.let { Text(it, style = Type.subheadline, color = Theme.second) }
             content?.invoke(this)
             val word: @Composable (AlertButton, Modifier) -> Unit = { button, room ->
-                Box(room.tap(button.enabled) { leave(); button.onTap() }.then(if (button.strong) Modifier.background(Theme.silver, RoundedCornerShape(12.dp)) else Modifier.pane(12.dp)).heightIn(min = 38.dp).padding(horizontal = 18.dp, vertical = 8.dp), Alignment.Center) {
+                Box(room.tap(button.enabled) { if (!isOver) { isOver = true; leave(); button.onTap() } }.then(if (button.strong) Modifier.background(Theme.silver, RoundedCornerShape(12.dp)) else Modifier.pane(12.dp)).heightIn(min = 38.dp).padding(horizontal = 18.dp, vertical = 8.dp), Alignment.Center) {
                     Text(button.text, style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = if (button.danger) Color(0xFFFF7A7A) else if (button.strong) Color.Black else Color.White, textAlign = TextAlign.Center)
                 }
             }

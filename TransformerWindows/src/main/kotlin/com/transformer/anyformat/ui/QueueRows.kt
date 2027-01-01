@@ -63,7 +63,7 @@ import kotlin.math.abs
             val out = 8.dp.toPx(); val round = CornerRadius(12.dp.toPx()); val at = Offset(-out, 0f); val room = Size(size.width + 2 * out, size.height)
             drawRoundRect(Color(0xFF2A2C32), at, room, round, alpha = 0.97f * part); drawRoundRect(Color.White, at, room, round, Stroke(0.8.dp.toPx()), 0.18f * part)
         }
-        .carries(entry.tune)
+        .carries(entry.tune, from = "panel")
         .pointerInput(Unit) {
             awaitEachGesture {
                 val first = awaitFirstDown(requireUnconsumed = false)

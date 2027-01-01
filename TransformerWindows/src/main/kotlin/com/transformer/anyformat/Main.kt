@@ -46,7 +46,7 @@ fun main(args: Array<String>) {
     application(exitProcessOnExit = false) {
         val place = remember { Place.kept() }
         val state = rememberWindowState(if (place.isBig) WindowPlacement.Maximized else WindowPlacement.Floating, position = place.at, size = place.size)
-        val leave = { Place.keep(state.placement == WindowPlacement.Maximized); exitApplication() }
+        val leave = { Place.keep(state.placement == WindowPlacement.Maximized); Prefs.save(); exitApplication() }
         // When something in it breaks, it's made anew.
         key(Mend.turn) { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides Mend) { Window({ Desk.close() }, state, visible = !hides || Mend.turn > 0, title = "Transformer", onPreviewKeyEvent = Keys::press) {
             remember { Mend.clear() }
@@ -67,6 +67,8 @@ fun main(args: Array<String>) {
         } } }
         key(Mend.turn) { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides Mend) { MiniPlayerWindow { content -> Dressed(content) } } }
     }
+    // The windows have told where they were. Nobody waits for that to be written later.
+    Prefs.save()
     exitProcess(0)
 }
 

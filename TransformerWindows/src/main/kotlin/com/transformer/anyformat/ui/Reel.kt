@@ -10,7 +10,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
@@ -67,11 +70,18 @@ import kotlin.math.max
     var turn: (Boolean) -> Unit = {}
     /** Nothing where there's no small window. */
     var shrink: (() -> Unit)? = null
+    companion object {
+        /** A film has the whole screen: nothing else is there. */
+        var isFull by mutableStateOf(false); internal set
+    }
 }
 @Composable internal fun filmStage(reel: Reel, full: Boolean, setFull: (Boolean) -> Unit): FilmStage {
     val stage = remember { FilmStage() }
-    LaunchedEffect(full) { Desk.isFull = full }
-    DisposableEffect(Unit) { onDispose { Desk.isFull = false } }
+    LaunchedEffect(full) { Desk.isFull = full; FilmStage.isFull = full }
+    DisposableEffect(Unit) { onDispose { Desk.isFull = false; FilmStage.isFull = false } }
+    // The Escape key and F11 make the window small again, and the film with it.
+    val leaves by rememberUpdatedState { if (full) setFull(false) }
+    LaunchedEffect(Unit) { snapshotFlow { Desk.isFull }.drop(1).collect { if (!it) leaves() } }
     stage.turn = setFull
     return stage
 }

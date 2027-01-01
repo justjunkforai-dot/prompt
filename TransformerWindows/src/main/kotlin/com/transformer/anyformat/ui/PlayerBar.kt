@@ -53,6 +53,8 @@ internal object BarCover { var rect by mutableStateOf(Rect.Zero); val SIDE = 54.
     last[0] = tune
     val shape = RoundedCornerShape(24.dp)
     val isNarrow = room < 780.dp
+    // Everything between the two ends, without what's left free around it. Small windows with big letters have no room for all five.
+    val isTight = (room - 24.dp) * (if (isNarrow) 0.444f else 0.410f) < 236.dp
     Box(modifier.fillMaxWidth().height(78.dp).dropShadow(shape, Shadow(34.dp, Color.Black, offset = DpOffset(0.dp, 12.dp), alpha = 0.45f)).glass(24.dp, smoked = true).keepsClicks().testTag("bar")
         .takesSongs("bar", "Play next") { Put.next(it) }) {
         val lit by animateFloatAsState(if (SongDrag.over == "bar") 0.10f else 0f, label = "drop")
@@ -60,7 +62,7 @@ internal object BarCover { var rect by mutableStateOf(Rect.Zero); val SIDE = 54.
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Now(tune, Modifier.weight(if (isNarrow) 1f else 0.9f))
             Column(Modifier.weight(if (isNarrow) 1.2f else 1.25f).padding(horizontal = 14.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Transport(small = true) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Transport(small = true, isTight) }
                 BarScrubber(Modifier.widthIn(max = 620.dp).fillMaxWidth())
             }
             Row(Modifier.weight(if (isNarrow) 0.5f else 0.9f), Arrangement.End, Alignment.CenterVertically) { Ends(isNarrow) }
@@ -114,10 +116,10 @@ internal object BarCover { var rect by mutableStateOf(Rect.Zero); val SIDE = 54.
 val Repeat.next: Repeat get() = when (this) { Repeat.off -> Repeat.all; Repeat.all -> Repeat.one; Repeat.one -> Repeat.off }
 
 /** Shuffle, back, play, on, repeat. */
-@Composable internal fun Transport(small: Boolean) {
+@Composable internal fun Transport(small: Boolean, isTight: Boolean = false) {
     val side = if (small) 34.dp else 52.dp
     val glyph = if (small) 18.dp else 24.dp
-    Toggle(Icons.Rounded.Shuffle, "Shuffle", "S", Player.isShuffled, side, glyph) { Player.toggleShuffle() }
+    if (!isTight) Toggle(Icons.Rounded.Shuffle, "Shuffle", "S", Player.isShuffled, side, glyph) { Player.toggleShuffle() }
     Hint("Previous", "Ctrl ←", above = true) { SkipButton(Modifier.testTag("now-previous"), back = true, size = if (small) 19.dp else 32.dp, room = if (small) 38.dp else 64.dp) }
     Hint(if (Player.isPlaying) "Pause" else "Play", "Space", above = true) {
         val room = if (small) 40.dp else 70.dp
@@ -126,7 +128,7 @@ val Repeat.next: Repeat get() = when (this) { Repeat.off -> Repeat.all; Repeat.a
         }
     }
     Hint("Next", "Ctrl →", above = true) { SkipButton(Modifier.testTag("now-next"), size = if (small) 19.dp else 32.dp, room = if (small) 38.dp else 64.dp) }
-    Toggle(if (Player.repeats == Repeat.one) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, when (Player.repeats) { Repeat.off -> "Repeat"; Repeat.all -> "Repeats everything"; Repeat.one -> "Repeats this song" }, "R", Player.repeats != Repeat.off, side, glyph) { Player.repeats = Player.repeats.next }
+    if (!isTight) Toggle(if (Player.repeats == Repeat.one) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, when (Player.repeats) { Repeat.off -> "Repeat"; Repeat.all -> "Repeats everything"; Repeat.one -> "Repeats this song" }, "R", Player.repeats != Repeat.off, side, glyph) { Player.repeats = Player.repeats.next }
 }
 
 /** A small button that's on or off. On, there's a dot under it, so that one doesn't have to guess from the colour. */

@@ -116,11 +116,11 @@ abstract class Walk {
     protected fun goes(what: BySelector, seconds: Int = 10) = assertTrue("$what should be gone", phone.wait(Until.gone(what), seconds * 1000L))
     protected fun tap(what: BySelector, seconds: Int = 20) {
         // It may be drawn anew in the very moment it's touched.
-        for (attempt in 1..3) try { return find(what, seconds).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e }
+        for (attempt in 1..6) try { return find(what, seconds).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 6) throw e; sleep(attempt * 120L) }
     }
     /** The same for something that may be asleep, see [awake]. */
     protected fun tapAwake(what: BySelector) {
-        for (attempt in 1..3) try { return awake(what).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e }
+        for (attempt in 1..6) try { return awake(what).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 6) throw e; sleep(attempt * 120L) }
     }
     /** Scrolls down until it's there. */
     protected fun seek(what: BySelector, most: Int = 8): UiObject2 {

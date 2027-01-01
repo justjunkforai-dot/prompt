@@ -72,14 +72,16 @@ object Settings { var isOpen by mutableStateOf(false) }
     val source = rememberGlassSource()
     val density = LocalDensity.current
     val edge = SideBar.EDGE
-    val left by animateDpAsState((if (SideBar.isSlim) SideBar.SLIM else SideBar.WIDE) + edge, Motion.card(), label = "left")
-    val kind = SidePanel.kind
+    val isFilm = FilmStage.isFull
+    val side by animateDpAsState((if (SideBar.isSlim) SideBar.SLIM else SideBar.WIDE) + edge, Motion.card(), label = "left")
+    val left = if (isFilm) 0.dp else side
+    val kind = SidePanel.kind.takeIf { !isFilm }
     // In a narrow window the panel lies over the page.
     val hasRoom = wide - left - SidePanel.WIDE > 480.dp
     val there by animateFloatAsState(if (kind != null) 1f else 0f, Motion.card(), label = "panel")
     val right = if (hasRoom) (SidePanel.WIDE + edge) * there.coerceIn(0f, 1f) else 0.dp
     var bars by remember { mutableIntStateOf(0) }
-    val under = with(density) { bars.toDp() }
+    val under = if (isFilm) 0.dp else with(density) { bars.toDp() }
     Box(modifier.fillMaxSize().graphicsLayer { alpha = if (CardState.covers) 0f else 1f }) {
         Box(Modifier.fillMaxSize().glassSource(source)) {
             Backdrop()
@@ -87,11 +89,11 @@ object Settings { var isOpen by mutableStateOf(false) }
             LivingCover(Player.tune, Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }, 0.42f, false, Frame.isFront && !CardState.covers, Offset(0.5f, 1f), shade = true)
             CompositionLocalProvider(LocalBars provides under, LocalEdges provides Edges(left, right), LocalRoom provides wide - left - right) { Pages() }
             // What scrolls away under the bar gets darker, so that nothing in there fights with it.
-            if (bars > 0) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(under + 34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.ink.copy(0.78f)))))
+            if (under > 0.dp) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(under + 34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.ink.copy(0.78f)))))
         }
         // Above the buttons of the pages, which have their own strip behind them.
         Spacer(Modifier.fillMaxWidth().height(10.dp).movesWindow(over = true))
-        CompositionLocalProvider(LocalGlass provides source) {
+        if (!isFilm) CompositionLocalProvider(LocalGlass provides source) {
             Sidebar(Modifier.padding(start = edge, top = edge, bottom = edge))
             // It comes in from the side, and still shows what it showed while it leaves.
             val last = remember { arrayOf(SidePanel.Kind.queue) }

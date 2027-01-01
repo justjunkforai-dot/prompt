@@ -90,7 +90,7 @@ internal class BigPlan(val wide: Float, val high: Float) {
     /** Too narrow for two halves next to each other: then the words take the place of the cover. */
     val isNarrow = wide < 860
     private val controls = 232f
-    val cover = minOf(high - controls - 150f, if (isNarrow) wide - 96f else wide * 0.40f, 620f).coerceAtLeast(160f)
+    val cover = minOf(high - controls - 150f, if (isNarrow) wide - 96f else wide * 0.40f, 620f).coerceAtLeast(minOf(160f, high - 58f - 22f - controls)).coerceAtLeast(36f)
     val block = maxOf(cover, minOf(400f, wide - 60f))
     val top = ((high - cover - controls) / 2).coerceAtLeast(58f)
     /** The middle of the left half, alone and with something beside it. */

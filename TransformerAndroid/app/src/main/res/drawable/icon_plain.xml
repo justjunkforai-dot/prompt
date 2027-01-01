@@ -1,5 +1,6 @@
+<!-- Drawn by TransformerWindows/scripts/icon.js -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-<group android:scaleX="0.069" android:scaleY="0.069" android:translateX="18.67" android:translateY="18.67">
-<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M457,196h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM521,240h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM457,284h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM521,328h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM457,372h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM521,416h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM457,460h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM521,504h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM457,548h46a9,9 0 0 1 9,9v8a9,9 0 0 1 -9,9h-46a9,9 0 0 1 -9,-9v-8a9,9 0 0 1 9,-9zM470,604h84l26,158a42,42 0 0 1 -42,48h-52a42,42 0 0 1 -42,-48zM506,706a18,18 0 0 0 -18,18v22a18,18 0 0 0 18,18h12a18,18 0 0 0 18,-18v-22a18,18 0 0 0 -18,-18z"/>
+<group android:scaleX="0.0765" android:scaleY="0.0765" android:translateX="14.832" android:translateY="14.832">
+<path android:fillColor="#FFFFFFFF" android:pathData="M269,219H322A263,263 0 0 1 490.1,279.7A293,293 0 0 0 417.1,413.8A117,117 0 0 0 322,365H269A73,73 0 0 1 269,219ZM755,219H702A263,263 0 0 0 439,482V739A73,73 0 0 0 585,739V482A117,117 0 0 1 702,365H755A73,73 0 0 0 755,219Z"/>
 </group>
 </vector>

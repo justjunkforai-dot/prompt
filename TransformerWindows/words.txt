@@ -66,3 +66,4 @@ if (Player.autoplays) item("mood", "mood") { Mood(Modifier.moves(), rows.size > 
 # How often it was played stands in a column of its own, down to the same edge as everything else.
 Row(Modifier.animateItem().padding(start = 14.dp, end = if (name == "Songs") 14.dp else 20.dp) => Row(Modifier.animateItem().padding(start = 14.dp, end = 20.dp)
 Text("${entry.plays}×", style = Type.footnote.even => Text("${entry.plays}×", Modifier.widthIn(min = 34.dp), textAlign = TextAlign.End, style = Type.footnote.even
+AnimatedVisibility(isPicking, Modifier.align(Alignment.BottomCenter), => AnimatedVisibility(isPicking, Modifier.align(Alignment.BottomCenter).padding(frameRoom()).padding(bottom = LocalBars.current),
