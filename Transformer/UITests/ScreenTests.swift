@@ -1352,9 +1352,22 @@ extension ScreenTests {
                 return changes.sorted()[changes.count / 2]
             }
         }
+        /// Where the button for playing is in the widget that's tapped, and how bright it is there: it's a white disc, and iOS dims it until the widget has been drawn anew.
+        let button = pause.frame
+        func light() -> Double { let dots = look(at: button); return Double(dots.reduce(0) { $0 + Int($1) }) / Double(max(1, dots.count)) }
+        /// Seconds until the widget that was tapped looks awake again.
+        func wakes(_ what: String, _ bright: Double) -> Double {
+            let start = Date()
+            usleep(300_000)
+            while light() < bright * 0.85, Date().timeIntervalSince(start) < 9 { usleep(150_000) }
+            let time = Date().timeIntervalSince(start)
+            print("CHECKED vinyl: after \(what) the tapped widget was awake again in \(String(format: "%.1f", time)) s")
+            return time
+        }
         film("vinyl")
-        let playing = moves("playing")
+        let playing = moves("playing"), bright = light()
         pause.tap()
+        let slept = wakes("a pause", bright)
         XCTAssert(play.waitForExistence(timeout: 15), "the button should pause")
         sleep(4)
         snap("93-vinyl-paused")
@@ -1374,6 +1387,7 @@ extension ScreenTests {
             XCTAssertGreaterThan(playing[n], 2, "the \(name) record should turn while the music plays")
             XCTAssertGreaterThan(again[n], 2, "and turn again")
         }
+        if #unavailable(iOS 27.0) { XCTAssertLessThan(slept, 6, "the widget that was tapped should show it soon") }
         // The other way to turn it, which somebody can choose on the page about widgets.
         app.terminate()
         playHarbour(["-record-in-steps", "YES"])
