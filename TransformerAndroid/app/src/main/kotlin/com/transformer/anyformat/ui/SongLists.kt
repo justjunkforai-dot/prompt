@@ -419,11 +419,11 @@ private fun share(list: MusicStore.Playlist, kind: ListWriter.Kind) = App.scope.
         item("hint", "hint") { Text(if (rows.isEmpty()) "Nothing in it yet." else "Drag the handles to change the order.", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = Type.footnote, color = Theme.second) }
         items(rows, { it.first }, { Reorder.ROW }) { (key, tune) ->
             val isHeld = hand.held == key
-            Row((if (isHeld) Modifier.zIndex(1f) else Modifier.animateItem()).graphicsLayer {
+            Row((if (isHeld) Modifier.zIndex(1f) else Modifier.animateItem()).canCrumble(key).graphicsLayer {
                 translationY = hand.shift(key)
                 if (hand.held == key) { scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 18.dp.toPx() }
             }.fillMaxWidth().then(if (isHeld) Modifier.padding(horizontal = 8.dp).pane(14.dp, true).padding(horizontal = 0.dp) else Modifier.padding(horizontal = 8.dp)).heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTap(Icons.Rounded.RemoveCircle, "Remove ${tune.title}", tint = Color(0xFFFF6B6B)) { Feel.tap(); save(rows.filter { it.first != key }) }
+                IconTap(Icons.Rounded.RemoveCircle, "Remove ${tune.title}", tint = Color(0xFFFF6B6B)) { Feel.tap(); Dust.away(listOf(key)) { save(rows.filter { it.first != key }) } }
                 CoverView(tune, Modifier.padding(start = 4.dp, end = 12.dp).size(44.dp), 8.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                     Text(tune.title, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)

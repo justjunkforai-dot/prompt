@@ -3,6 +3,7 @@ package com.transformer.anyformat.core
 import android.os.Build
 import android.os.Environment
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -189,6 +190,12 @@ object Paths {
         return if (base.lowercase().endsWith(".tar")) base.dropLast(4) else base
     }
 
+    /** Only another name or place, which takes no time. Between two storages there's no such thing: then it says no, and nothing has happened. */
+    fun rename(from: File, to: File): Boolean {
+        to.parentFile?.mkdirs()
+        // Other ways would quietly copy a file from one drive of a computer to another.
+        return try { Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE); true } catch (_: IOException) { false }
+    }
     /** Also between the app's own storage and the shared one, where a file can't just get another name. */
     fun move(from: File, to: File) {
         to.parentFile?.mkdirs()
@@ -201,6 +208,18 @@ object Paths {
             Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
             from.delete()
         }
+    }
+    /** Copies piece by piece and tells how many bytes each time. Whoever is told can stop it by throwing something. Everything stays as old as it was. */
+    fun copy(from: File, to: File, arrived: (Long) -> Unit) {
+        if (from.isDirectory) {
+            if (!to.isDirectory && !to.mkdirs()) throw AppError("The folder couldn't be made here.")
+            // Two names here can be one and the same on a memory card, and some aren't allowed there.
+            for (child in from.listFiles() ?: throw AppError("“${from.name}” couldn't be read.")) copy(child, unique(child.name, to), arrived)
+        } else from.inputStream().use { input -> to.outputStream().use { output ->
+            val block = ByteArray(1 shl 18)
+            while (true) { val count = input.read(block); if (count < 0) break; output.write(block, 0, count); arrived(count.toLong()) }
+        } }
+        to.setLastModified(from.lastModified())
     }
     fun copy(from: File, to: File) { if (from.isDirectory) from.copyRecursively(to, true) else { to.parentFile?.mkdirs(); Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING) } }
 }

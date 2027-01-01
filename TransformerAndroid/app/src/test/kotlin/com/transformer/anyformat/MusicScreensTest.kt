@@ -54,6 +54,8 @@ import com.transformer.anyformat.ui.MusicRoute
 import com.transformer.anyformat.ui.MusicSettings
 import com.transformer.anyformat.ui.PasteForm
 import com.transformer.anyformat.ui.Root
+import com.transformer.anyformat.ui.SearchScreen
+import com.transformer.anyformat.ui.Searching
 import com.transformer.anyformat.ui.SettingsPage
 import com.transformer.anyformat.ui.TransformerTheme
 import java.time.ZonedDateTime
@@ -115,6 +117,31 @@ class MusicScreensTest : ScreenTest() {
     private fun push(far: Int) {
         rule.onRoot().performTouchInput { down(Offset(width / 2f, height * 0.7f)); repeat(far / 60) { moveBy(Offset(0f, -60f)) }; advanceEventTime(400); up() }
         settle()
+    }
+
+    /** The same words once more are a new question, if the last one wasn't answered. */
+    @Test fun searchingAgain() {
+        val state = Searching()
+        var works = false
+        Downloader.stub = { name, about -> if (works) MusicSamples.site(name, about.toString()) else """{"error":"The site didn't answer."}""" }
+        show { SearchScreen(state) }
+        rule.runOnUiThread { state.ask("harbour") }; settle()
+        assertEquals("The site didn't answer.", state.problem?.message)
+        works = true
+        rule.runOnUiThread { state.ask("harbour") }; settle()
+        assertEquals(null, state.problem)
+        val page = state.page
+        assertEquals("the site's answer", false, page == null || page.shelves.any { it.title == "On this phone" })
+        rule.runOnUiThread { state.ask("harbour") }; settle()
+        assertEquals("what's answered stays as it is", true, state.page === page)
+        // Without internet only the phone can be searched, and as soon as there is some the site is asked.
+        rule.runOnUiThread { Offline.isChosen = true }; settle()
+        assertEquals("what was found stays", true, state.page === page)
+        rule.runOnUiThread { state.ask("storm") }; settle()
+        assertEquals(listOf("On this phone"), state.page?.shelves?.map { it.title })
+        rule.runOnUiThread { Offline.isChosen = false }; settle()
+        assertEquals("the connection is back", false, state.page?.shelves.orEmpty().any { it.title == "On this phone" })
+        assertEquals(true, state.page != null)
     }
 
     @Test fun front() {

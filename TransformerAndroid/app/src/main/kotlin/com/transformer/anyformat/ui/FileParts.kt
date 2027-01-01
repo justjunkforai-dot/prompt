@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +138,8 @@ import kotlinx.coroutines.flow.collectLatest
     var isHeld by remember { mutableStateOf(false) }
     var tall by remember { mutableIntStateOf(0) }
     val light = remember { Animatable(0f) }
+    // As long as nobody sees it, fingers get through to what's below.
+    val isThere by remember { derivedStateOf { isHeld || light.value >= 0.4f } }
     val moving by rememberUpdatedState(isMoving)
     val going by rememberUpdatedState(jump)
     val where by rememberUpdatedState(part)
@@ -146,11 +149,9 @@ import kotlinx.coroutines.flow.collectLatest
     Box(Modifier.align(Alignment.CenterEnd).padding(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)).fillMaxHeight().onSizeChanged { tall = it.height }) {
         Row(Modifier.align(Alignment.TopEnd).graphicsLayer { translationY = where() * (tall - long); alpha = light.value }.height(58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             if (isHeld) Text(hint(), Modifier.background(Color(0xF0232529), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), style = Type.footnote.copy(fontWeight = FontWeight.SemiBold))
-            Box(Modifier.size(30.dp, 58.dp).pointerInput(Unit) {
+            Box(Modifier.size(30.dp, 58.dp).then(if (!isThere) Modifier else Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    // It's not in the way as long as nobody sees it.
-                    if (light.value < 0.4f) return@awaitEachGesture
                     down.consume()
                     isHeld = true
                     Feel.tick()
@@ -170,7 +171,7 @@ import kotlinx.coroutines.flow.collectLatest
                         }
                     } finally { isHeld = false }
                 }
-            }, Alignment.CenterEnd) { Box(Modifier.padding(end = 4.dp).size(thick, 50.dp).background(Color.White.copy(if (isHeld) 0.9f else 0.5f), CircleShape)) }
+            }), Alignment.CenterEnd) { Box(Modifier.padding(end = 4.dp).size(thick, 50.dp).background(Color.White.copy(if (isHeld) 0.9f else 0.5f), CircleShape)) }
         }
     }
 }

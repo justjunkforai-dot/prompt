@@ -176,6 +176,7 @@ internal object Hearts {
         Air.put(Ring(at, 46f, 46f, -1, 9f, 0.35f, 2.3f, 0.62f))
         Air.put(Ring(at, 46f, 46f, tints.last(), 16f, 0.2f, 1.7f, 0.5f))
         Air.put(Big(at, to, tints[0], u, landed))
+        Shock.from(at, Color(tints[0]), 0.75f)
     }
 
     private val shape: Path by lazy { PathParser.createPathFromPathData("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z") }

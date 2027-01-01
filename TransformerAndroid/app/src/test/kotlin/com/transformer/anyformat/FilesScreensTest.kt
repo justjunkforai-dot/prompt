@@ -1,8 +1,17 @@
 package com.transformer.anyformat
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.transformer.anyformat.core.Archive
@@ -10,8 +19,10 @@ import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.ui.Everywhere
+import com.transformer.anyformat.ui.HexPreview
 import com.transformer.anyformat.ui.Library
 import com.transformer.anyformat.ui.MediaPreview
+import com.transformer.anyformat.ui.Scrubber
 import com.transformer.anyformat.ui.TransformerTheme
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -155,6 +166,51 @@ class FilesScreensTest : FilesWalk() {
         shoot("see-picture-next")
         back(); settle(20); if (Library.path.isNotEmpty()) { back(); settle(20) }
         assertFalse(Library.isSelecting)
+    }
+    /** A folder has a size, but nobody can read its bytes. Files of other apps can be like that. */
+    @Test fun bytesThatCantBeRead() {
+        val closed = File(home, "Closed").apply { mkdirs() }
+        assertTrue(closed.length() > 0)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TransformerTheme { HexPreview(closed, PaddingValues(0.dp)) } }
+        find("This file couldn't be read.")
+    }
+
+    /** The handle at the edge of a long text lets every finger through, until it can be seen. */
+    @Test fun theHandleIsNotInTheWay() {
+        var taps = 0; var jumps = 0
+        var moves by mutableStateOf(false)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TransformerTheme { Box(Modifier.fillMaxSize().testTag("all")) {
+            Box(Modifier.fillMaxSize().clickable { taps++ })
+            Scrubber({ 0.5f }, { moves }, PaddingValues(0.dp)) { jumps++ }
+        } } }
+        settle(5)
+        fun drag() { rule.onNodeWithTag("all").performTouchInput { down(Offset(width - 30f, height / 2f)); up() }; settle(5); rule.onNodeWithTag("all").performTouchInput { down(Offset(width - 30f, height / 2f)); moveBy(Offset(0f, 90f)); up() }; settle(5) }
+        drag()
+        assertTrue("what's below gets the tap: $taps", taps > 0 && jumps == 0)
+        moves = true; settle(10)
+        taps = 0; drag()
+        assertTrue("now it's the handle: $taps, $jumps", taps == 0 && jumps > 0)
+        moves = false; settle(60)
+        jumps = 0; drag()
+        assertTrue("and it's gone again: $taps, $jumps", taps > 0 && jumps == 0)
+    }
+
+    /** After one picture is deleted there's the next one, and after the last one there's the folder. */
+    @Test fun deletingWhileLooking() {
+        put("Beach.jpg", picture(1)); put("Forest.jpg", picture(4, 1000, 1500)); put("Lake.jpg", picture(5))
+        show()
+        Library.path = listOf(File(home, "Forest.jpg")); settle(60)
+        fun delete() { tap("More"); reachInMenu("Delete"); tap("Delete"); settle(); tap("Delete"); settle(60) }
+        for ((gone, next) in listOf("Forest.jpg" to "Lake.jpg", "Lake.jpg" to "Beach.jpg")) {
+            find(gone); delete()
+            assertFalse(File(home, gone).exists())
+            assertTrue("it's still open after $gone", Library.path.isNotEmpty())
+            find(next); shoot("see-picture-after-$gone")
+        }
+        delete()
+        assertTrue("nothing is left to look at", Library.path.isEmpty())
     }
     @Test @Config(qualifiers = "w1280dp-h800dp-land-240dpi") fun onATablet() {
         fill()

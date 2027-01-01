@@ -45,7 +45,7 @@ import com.transformer.anyformat.pc.Back
         val wide = maxWidth
         SideEffect { SideBar.isTight = wide < 980.dp }
         // What lies over everything is glass too, and looks at everything. The picture of it is only kept while there is such a thing.
-        Box(Modifier.fillMaxSize().then(if (Sheets.open > 0 || Sheets.menus > 0) Modifier.glassSource(all) else Modifier)) {
+        Box(Modifier.fillMaxSize().hasWaves().opensUp().then(if (Sheets.open > 0 || Sheets.menus > 0) Modifier.glassSource(all) else Modifier)) {
             Main(wide, Modifier.then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
             PlayerCard()
             CompositionLocalProvider(LocalRoom provides wide) { ToolLayer() }
@@ -55,6 +55,7 @@ import com.transformer.anyformat.pc.Back
         DragLayer()
         CompositionLocalProvider(LocalGlass provides all) { PaletteLayer() }
         SkyLayer()
+        OpeningLayer()
     }
     PrivateWindow()
     CompositionLocalProvider(LocalGlass provides all) {

@@ -50,12 +50,12 @@ import kotlinx.coroutines.withContext
     Page("Recently deleted", list = list, end = { if (all.isNotEmpty()) GlassWord("Empty") { gone = all.map { it.first } } }) { room ->
         LazyVerticalGrid(GridCells.Adaptive(if (LocalConfiguration.current.fontScale > 1.25f) 480.dp else 340.dp), Modifier.fillMaxSize(), list, contentPadding = room.with(16.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("about", { GridItemSpan(maxLineSpan) }) { Text("Everything here is deleted for good 30 days after you deleted it.", Modifier.padding(horizontal = 4.dp).padding(bottom = 6.dp), style = Type.footnote, color = Theme.second) }
-            items(all, { it.first.id }, contentType = { "file" }) { (item, file) -> TrashRow(item, file, Modifier.animateItem()) { gone = listOf(item) } }
+            items(all, { it.first.id }, contentType = { "file" }) { (item, file) -> TrashRow(item, file, Modifier.animateItem().canCrumble(item.id)) { gone = listOf(item) } }
         }
         if (items?.isEmpty() == true) Box(Modifier.fillMaxSize().padding(room), Alignment.Center) { Text("There's nothing in here.", style = Type.body, color = Theme.second, textAlign = TextAlign.Center) }
     }
     if (gone.isNotEmpty()) Alert(if (gone.size == 1) "Delete “${gone[0].name}” for good?" else "Delete all ${gone.size} items for good?", "This can't be undone.", { gone = emptyList() },
-        buttons = gone.let { items -> listOf(AlertButton("Delete for good", strong = true, danger = true) { Library.empty(items) }, AlertButton("Cancel")) })
+        buttons = gone.let { items -> listOf(AlertButton("Delete for good", strong = true, danger = true) { Dust.away(items.map { it.id }) { Library.empty(items) } }, AlertButton("Cancel")) })
 }
 
 @Composable private fun TrashRow(item: Trash.Item, file: FileItem, modifier: Modifier, delete: () -> Unit) = Row(modifier.fillMaxWidth().pane(18.dp).heightIn(min = 66.dp).padding(start = 12.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {

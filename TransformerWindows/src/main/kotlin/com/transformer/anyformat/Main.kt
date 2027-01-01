@@ -89,7 +89,14 @@ private class Place(val at: WindowPosition, val size: DpSize, val isBig: Boolean
         fun kept(): Place {
             val old = Prefs.text("window")?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 5 }
             // The screen it was on may be gone.
-            if (old != null && screens.any { it.contains(old[0] + old[2] / 2, old[1] + 20) }) return Place(WindowPosition(old[0].dp, old[1].dp), DpSize(old[2].dp, old[3].dp), old[4] == 1)
+            val screen = old?.let { screens.firstOrNull { it.contains(old[0] + old[2] / 2, old[1] + 20) } }
+            if (old != null && screen != null) {
+                // It may have become smaller: another screen, or everything on it is shown larger now. The window has to fit, with all its buttons.
+                val wide = old[2].coerceIn(720, maxOf(720, screen.width)); val high = old[3].coerceIn(520, maxOf(520, screen.height - 48))
+                val x = if (wide < old[2]) old[0].coerceIn(screen.x, maxOf(screen.x, screen.x + screen.width - wide)) else old[0]
+                val y = if (high < old[3]) old[1].coerceIn(screen.y, maxOf(screen.y, screen.y + screen.height - 48 - high)) else old[1]
+                return Place(WindowPosition(x.dp, y.dp), DpSize(wide.dp, high.dp), old[4] == 1)
+            }
             val room = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
             val wide = minOf(1440, (room?.width ?: 1440) - 80).coerceAtLeast(720); val high = minOf(900, (room?.height ?: 900) - 60).coerceAtLeast(520)
             return Place(WindowPosition(androidx.compose.ui.Alignment.Center), DpSize(wide.dp, high.dp), false)

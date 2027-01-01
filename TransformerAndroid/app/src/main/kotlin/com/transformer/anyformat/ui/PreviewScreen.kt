@@ -145,7 +145,8 @@ sealed interface FileLook {
         fun neighbours(file: File): List<File> {
             val folder = file.parentFile ?: return listOf(file)
             val all = Folders.list(folder, Prefs.text("sort") ?: "date").orEmpty().filter { it.kind == FileKind.IMAGE && it.file.extension.lowercase() !in drawn }.map { it.file }
-            return if (file in all) all else listOf(file)
+            // One that was just deleted or moved away leaves the others behind.
+            return if (file in all || !file.exists()) all else listOf(file)
         }
         private fun drawing(file: File): String {
             val data = file.readBytes().let { if (it.size > 2 && it[0] == 0x1F.toByte() && it[1] == 0x8B.toByte()) GZIPInputStream(it.inputStream()).readBytes() else it }

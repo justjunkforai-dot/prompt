@@ -13,5 +13,6 @@ object Start {
         com.transformer.anyformat.music.WidgetFeed.start()
         Downloader.warmUp()
         App.scope.launch(Dispatchers.IO) { Trash.shared.clean() }
+        Watch.start()
     }
 }

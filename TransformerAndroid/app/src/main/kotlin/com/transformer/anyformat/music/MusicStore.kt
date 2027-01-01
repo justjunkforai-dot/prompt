@@ -76,7 +76,8 @@ object MusicStore {
     private fun saveSoon() {
         if (!App.hasPhone) return
         saving?.cancel()
-        saving = App.scope.launch { delay(400); val now = contents; withContext(Dispatchers.IO) { place.writeJson(now) } }
+        // On a full phone this doesn't work. That's no reason to end the app: the next change tries again.
+        saving = App.scope.launch { delay(400); val now = contents; withContext(Dispatchers.IO) { runCatching { place.writeJson(now) } } }
     }
     fun save() { runCatching { place.writeJson(contents) } }
 

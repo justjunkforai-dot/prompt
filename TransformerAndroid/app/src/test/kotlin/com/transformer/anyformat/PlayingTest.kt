@@ -370,6 +370,42 @@ class PlayingTest {
         assertEquals("around the corner", "One", player.tune!!.title)
     }
 
+    /** Somebody taps a single song while all songs are to be repeated. */
+    @Test fun aSingleSongGoesAroundToo() {
+        player.repeats = Player.Repeat.all
+        player.play(songs("One"))
+        pass(205.0)
+        assertTrue("it goes on", player.isPlaying)
+        assertEquals("One", player.tune!!.title)
+        near(4.8, player.clock.time)
+        assertEquals(2, MusicStore.all.plays["youtube:keyOne"])
+        player.sleepUntil(Player.Sleep.EndOfSong)
+        pass(200.0)
+        assertFalse("whoever wants to sleep comes first", player.isPlaying)
+        assertEquals(0.0, player.clock.time, 0.01)
+    }
+
+    /** Endless music and the same songs again don't go together: what was asked for last counts. */
+    @Test fun similarSongsWhileRepeating() {
+        val around = (0 until 5).flatMap { n -> listOf("Good", "Fine", "Other", "More", "Last").map { song("$it $n", it, 60.0) } }
+        player.askWhatFits = { tunes -> tunes.map { around } }
+        for (way in listOf(Player.Repeat.all, Player.Repeat.one)) {
+            player.play(songs("One", "Two"))
+            player.repeats = way
+            pass(3.0)
+            player.startRadio(player.tune!!)
+            pass(3.0)
+            assertTrue("$way: songs should follow", player.comingUp.size > 8)
+            assertEquals(Player.Repeat.off, player.repeats)
+            player.play(songs("One", "Two"))
+            player.repeats = way
+            player.startRadio(song("Else", "Somebody else"))
+            pass(3.0)
+            assertEquals("Else", player.tune!!.title)
+            assertTrue("$way: songs should follow another one", player.comingUp.size > 8)
+        }
+    }
+
     @Test fun aPartAgainAndAgain() {
         player.play(songs("One", "Two"))
         pass(30.0)

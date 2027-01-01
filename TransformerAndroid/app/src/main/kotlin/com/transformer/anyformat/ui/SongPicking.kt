@@ -79,10 +79,12 @@ import kotlin.math.roundToInt
 }
 
 /** What taking songs away means in a list. [question] is asked first, when it can't be undone. */
-class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Rounded.RemoveCircleOutline, val question: ((Int) -> String)? = null, val act: (List<Tune>) -> Unit)
+class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Rounded.RemoveCircleOutline, val question: ((Int) -> String)? = null, val act: (List<Tune>) -> Unit) {
+    fun takes(songs: List<Tune>) = Dust.away(songs.map { it.id }) { act(songs) }
+}
 
 /** A row that can be picked. While that goes on, a tap does nothing else. */
-@Composable fun Pickable(tune: Tune, picking: SongPicking, modifier: Modifier = Modifier, row: @Composable () -> Unit) = Box(modifier) {
+@Composable fun Pickable(tune: Tune, picking: SongPicking, modifier: Modifier = Modifier, row: @Composable () -> Unit) = Box(modifier.canCrumble(tune.id)) {
     val isOn = picking.isOn
     val isPicked = tune.id in picking.picked
     if (isOn || picking.hasRoom) Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = if (tune.plays) picking.room.value.coerceIn(0f, 1f) else 0f; translationX = -20.dp.toPx() * (1f - picking.room.value) }) {
@@ -141,8 +143,8 @@ class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Ro
         }
     }
     if (remover == null) return
-    BarButton(remover.title, remover.title, remover.icon, any) { if (remover.question == null) finish { remover.act(chosen) } else isAsking = true }
-    if (isAsking && remover.question != null) Alert(remover.question.invoke(chosen.size), close = { isAsking = false }, buttons = listOf(AlertButton(remover.title, danger = true) { finish { remover.act(chosen) } }, AlertButton("Cancel")))
+    BarButton(remover.title, remover.title, remover.icon, any) { if (remover.question == null) finish { remover.takes(chosen) } else isAsking = true }
+    if (isAsking && remover.question != null) Alert(remover.question.invoke(chosen.size), close = { isAsking = false }, buttons = listOf(AlertButton(remover.title, danger = true) { finish { remover.takes(chosen) } }, AlertButton("Cancel")))
 }
 
 @Composable private fun RowScope.BarButton(word: String, name: String, icon: ImageVector, enabled: Boolean, onTap: () -> Unit) =

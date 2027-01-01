@@ -6,11 +6,14 @@ import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.Lyrics
 import com.transformer.anyformat.music.Mix
 import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Replay
 import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.pc.Walk
+import com.transformer.anyformat.ui.Dust
 import com.transformer.anyformat.ui.Keys
+import com.transformer.anyformat.ui.Opening
 import com.transformer.anyformat.ui.Words
 import java.awt.event.KeyEvent
 import java.io.File
@@ -38,7 +41,7 @@ object Film {
             delay(6000)
             withContext(Dispatchers.IO) {
                 val studio = Studio(window, out, System.getProperty("film.pace").toInt()) { it >= from }
-                try { studio.scene() } catch (e: Throwable) { e.printStackTrace() } finally { studio.end() }
+                try { if (System.getProperty("film.part") == "effects") studio.effects() else studio.scene() } catch (e: Throwable) { e.printStackTrace() } finally { studio.end() }
             }
         }
         com.transformer.anyformat.main(arrayOf("--walk", out.path))
@@ -62,6 +65,18 @@ object Film {
         "I can hear the summer in the static", "I can hear you everywhere I go", "", "So turn it up, let the night come closer", "Turn it up until the windows glow").mapIndexed { n, line -> Lyrics.Line(BAR * (n + 1.5), line) }, true, "the film")
 
     private val others = Lyrics(listOf("Meet me where the harbour lights are burning", "Salt upon the air and on your sleeve", "All the little boats are slowly turning", "No one in the world would have to leave", "Stay until the tide", "Stay until the tide", "", "Every wave is carrying a story", "Every story ends beside the sea").mapIndexed { n, line -> Lyrics.Line(0.9 + n * 4, line) }, true, "the film")
+
+    /** Only what's new and wild: how it opens, the wave, the record, and dust. */
+    private fun Studio.effects() {
+        note("opening"); java.awt.EventQueue.invokeLater { Opening.again() }; wait(1.9)
+        note("play"); click("button-Play"); wait(0.9); click("mini-player"); wait(1.5)
+        note("pause, and on"); click("now-toggle"); wait(0.8); click("now-toggle"); wait(1.1)
+        note("record"); click("now-record"); wait(2.4)
+        note("next record"); click("now-next"); wait(2.2)
+        note("dust"); click("now-queue"); wait(1.2)
+        java.awt.EventQueue.invokeLater { val ids = Player.comingUp.drop(1).take(3).map { it.id }; Dust.away(ids) { Player.remove(Player.comingUp.indices.filter { Player.comingUp[it].id in ids }.toSet()) } }
+        wait(1.8); note("end")
+    }
 
     private fun Studio.scene() {
         wait(0.5); note("home")

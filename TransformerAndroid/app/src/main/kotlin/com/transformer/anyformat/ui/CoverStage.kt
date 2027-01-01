@@ -94,6 +94,17 @@ internal class Slide(var value: Float) {
     if (feels) Leans(stage::tilt)
     val both by rememberUpdatedState(twice); val hold by rememberUpdatedState(held)
     val whole = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Pressing play sends a wave through the whole app: from the middle of the cover, or from where the needle comes down.
+    val played = remember { booleanArrayOf(plays) }
+    LaunchedEffect(plays) {
+        val starts = plays && !played[0] && isBig
+        played[0] = plays
+        if (!starts) return@LaunchedEffect
+        if (isRecord) delay(430)
+        val at = whole[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val side = at.size.width.toFloat()
+        Shock.from(at.localToWindow(if (isRecord) Offset(side * 0.80f, side * 0.56f) else Offset(side / 2, side / 2)), stage.tints.firstOrNull() ?: Color.White, if (isRecord) 0.7f else 0.9f)
+    }
     // Something that only waits for fingers and does nothing with them still keeps them from what's underneath: on the small player that was the way to open it.
     Box(modifier.onPlaced { whole[0] = it }.then(if (!isBig) Modifier else Modifier.pointerInput(Unit) {
         awaitEachGesture {
@@ -189,8 +200,8 @@ internal class Stage {
     private var before: Levels? = null
     /** How far the new cover has come, when it only fades in. */
     private var came = 1f
-    private var glow: android.graphics.Bitmap? = null
-    private var glowBefore: android.graphics.Bitmap? = null
+    private var glow: Pools? = null
+    private var glowBefore: Pools? = null
     private var glowed = 1f
     private var liquid: Liquid? = null
     private var isWarm = false
@@ -218,7 +229,7 @@ internal class Stage {
             for (n in 0 until 8) if (Faces.ready(tune, size) == null) delay(45)
             become((Faces.ready(tune, size) ?: Faces.rough(tune))?.let { Levels.of(it) } ?: Levels.blank, way)
         }
-        launch { Pools.of(Faces.load(tune, (48 * density).toInt()))?.let { tints = it.tints; glowBefore = glow; glow = it.glow; glowed = 0f; wake() } }
+        launch { Pools.of(Faces.load(tune, (48 * density).toInt()))?.let { tints = it.tints; glowBefore = glow; glow = it; glowed = 0f; wake() } }
         val found = Faces.load(tune, size)?.let { Levels.of(it) } ?: Levels.blank
         // A sharper one of the same waits until the liquid is still.
         if (Build.VERSION.SDK_INT >= 33 && liquid?.isMelting == true) delay(1000)
@@ -303,8 +314,14 @@ internal class Stage {
     fun drawGlow(canvas: Canvas, side: Float, light: Float, size: Float) {
         val half = side * 0.75f * size
         box.set(side / 2 - half, side / 2 - half, side / 2 + half, side / 2 + half)
-        glowBefore?.let { paint.alpha = (255 * light * (1 - glowed)).toInt(); canvas.drawBitmap(it, null, box, paint) }
-        glow?.let { paint.alpha = (255 * light * soft(glowed)).toInt(); canvas.drawBitmap(it, null, box, paint) }
+        // It's as round as what throws it.
+        val round = soft(((flip.value - 0.3f) / 0.4f).coerceIn(0f, 1f))
+        fun lay(pools: Pools, part: Float) {
+            if (round < 1f) pools.glow?.let { paint.alpha = (255 * light * part * (1 - round)).toInt(); canvas.drawBitmap(it, null, box, paint) }
+            if (round > 0f) pools.halo?.let { paint.alpha = (255 * light * part * round).toInt(); canvas.drawBitmap(it, null, box, paint) }
+        }
+        glowBefore?.let { lay(it, 1 - glowed) }
+        glow?.let { lay(it, soft(glowed)) }
         paint.alpha = 255
     }
 

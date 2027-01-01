@@ -55,10 +55,13 @@ import com.transformer.anyformat.music.Player
     LaunchedEffect(way) { way?.let(Doors::enter) }
     CoversAhead()
     Box(Modifier.fillMaxSize().background(Theme.ink).semantics { testTagsAsResourceId = true }) {
-        Tabs(Modifier.fillMaxSize().then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
-        PlayerCard()
-        SkyLayer()
-        ToolLayer()
+        Box(Modifier.fillMaxSize().hasWaves().opensUp()) {
+            Tabs(Modifier.fillMaxSize().then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
+            PlayerCard()
+            SkyLayer()
+            ToolLayer()
+        }
+        OpeningLayer()
     }
     PrivateWindow()
     PlayerSheets()

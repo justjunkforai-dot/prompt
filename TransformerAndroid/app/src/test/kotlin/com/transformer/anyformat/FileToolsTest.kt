@@ -31,8 +31,11 @@ import com.transformer.anyformat.core.Trash
 import com.transformer.anyformat.core.Vault
 import com.transformer.anyformat.core.WrongPassword
 import com.transformer.anyformat.core.cut
+import com.transformer.anyformat.core.json
 import com.transformer.anyformat.core.still
+import com.transformer.anyformat.core.writeJson
 import com.transformer.anyformat.music.MusicStore
+import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.SongFormat
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.ui.Folders
@@ -47,6 +50,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -117,6 +121,143 @@ class FileToolsTest {
         assertEquals(listOf("new.txt"), trash.items().map { it.name })
         trash.remove(trash.items())
         assertTrue(trash.items().isEmpty())
+    }
+
+    /** When nothing can be written any more, what's thrown away for good has to make room first. */
+    @Test fun emptyingTheTrashOfAFullPhone() {
+        // The list can be read at the end of this long path, but a new one next to it would have too long a name: like a phone without room.
+        var place = work
+        while (place.path.length < 3870) place = File(place, "x".repeat(99))
+        place = File(place, "x".repeat(4072 - place.path.length)).apply { assertTrue(mkdirs()) }
+        val trash = Trash(place)
+        val now = System.currentTimeMillis()
+        fun fill(date: Long) { write("old", File(trash.home, "a/b")); File(trash.home, "index.json").writeText(json.encodeToString(listOf(Trash.Item("a", "b", "", date)))) }
+        fill(now)
+        assertThrows(java.io.IOException::class.java) { File(trash.home, "index.json").writeJson(1) }
+        trash.remove(trash.items())
+        assertFalse("there's room again", File(trash.home, "a").exists())
+        assertTrue(trash.items().isEmpty())
+        // At the start, too.
+        fill(now - 40 * 86_400_000L)
+        trash.clean(now)
+        assertFalse(File(trash.home, "a").exists())
+        write("lost", File(trash.home, "c/d"))
+        trash.clean(now)
+        assertTrue("it isn't known, but it isn't lost either", File(trash.home, "c/d").isFile)
+    }
+
+    /** Music goes on when what plays and what's liked can't be saved. */
+    @Test fun savingOnAFullPhone() {
+        val loud = ArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> loud += error }
+        // Where the app's folder was, there's a file: nothing can be made in it.
+        val home = Paths.support
+        val aside = File(home.parentFile, "aside")
+        idle(2000)
+        assertTrue(home.renameTo(aside)); home.writeText("")
+        val tune = Tune(kind = "song", source = "youtube", key = "full", title = "Full")
+        try {
+            MusicStore.like(listOf(tune))
+            repeat(10) { idle(100); Thread.sleep(20) }
+            assertEquals("the library", emptyList<Throwable>(), loud)
+            Player.nextRepeat()
+            repeat(15) { idle(100); Thread.sleep(20) }
+            assertEquals("the queue", emptyList<Throwable>(), loud)
+        } finally {
+            home.delete(); aside.renameTo(home)
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            Player.repeats = Player.Repeat.off
+            MusicStore.unlike(setOf(tune.id))
+        }
+        idle(1000); Thread.sleep(100); idle(1000)
+        assertTrue("with room it's saved again", File(home, "music.json").isFile)
+    }
+
+    // MARK: Moving
+
+    /** A memory card: what goes there has to be copied, and that isn't done while somebody waits for the screen. */
+    private fun card() = File("/dev/shm", "card-${UUID.randomUUID()}").apply { assumeTrue(mkdirs() && !write("x", File(work, "probe")).renameTo(File(this, "probe"))) }
+
+    @Test fun movingToAMemoryCard() {
+        val card = card()
+        try {
+            val trip = File(Paths.documents, "Card test")
+            val film = File(trip, "Day 1/film.mp4").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(3_000_000) { (it * 31).toByte() }); setLastModified(1_600_000_000_000) }
+            write("note", File(trip, "note.txt")); File(trip, "Empty").mkdirs()
+            val data = film.readBytes()
+            Library.togglePin(trip)
+            Library.move(listOf(trip), card)
+            assertEquals("it's done on the side", "Moving Card test", Library.jobs.singleOrNull()?.title)
+            settle("it's on the card") { Library.jobs.isEmpty() }
+            assertNull(Library.failure)
+            assertFalse(trip.exists())
+            val there = File(card, "Card test")
+            assertTrue(data.contentEquals(File(there, "Day 1/film.mp4").readBytes()))
+            assertEquals(1_600_000_000_000, File(there, "Day 1/film.mp4").lastModified())
+            assertEquals("note", File(there, "note.txt").readText())
+            assertTrue(File(there, "Empty").isDirectory)
+            assertFalse(Library.isPinned(trip))
+            // Back again, next to something of the same name.
+            write("other", File(Paths.documents, "Card test"))
+            Library.move(listOf(there), Paths.documents)
+            settle("it's back") { Library.jobs.isEmpty() }
+            val back = File(Paths.documents, "Card test 2")
+            assertTrue(File(back, "Day 1/film.mp4").isFile && !there.exists())
+            // Within one storage it's only another name, at once.
+            val folder = File(Paths.documents, "Card test folder").apply { mkdirs() }
+            Library.move(listOf(back), folder)
+            assertTrue(Library.jobs.isEmpty() && File(folder, "Card test 2/Day 1/film.mp4").isFile)
+        } finally { card.deleteRecursively(); Paths.documents.listFiles()!!.filter { it.name.startsWith("Card test") }.forEach { it.deleteRecursively() } }
+    }
+
+    /** Whoever stops in the middle still has everything where it was. */
+    @Test fun stoppingOnTheWayToAMemoryCard() {
+        val card = card()
+        assumeTrue(card.usableSpace > 1_500_000_000)
+        val film = File(Paths.documents, "Card film.mp4")
+        try {
+            // Big enough that nobody is done before it's stopped. There's nothing in it, so it takes no room here.
+            java.io.RandomAccessFile(film, "rw").use { it.setLength(1_000_000_000) }
+            Library.move(listOf(film), card)
+            val job = Library.jobs.single()
+            settle("some of it is there") { Library.jobs.single().progress > 0.01 }
+            assertTrue("how far it is: ${Library.jobs.single().progress}", Library.jobs.single().progress < 1)
+            Library.cancel(job)
+            settle("it stopped") { Library.jobs.isEmpty() }
+            assertEquals(1_000_000_000, film.length())
+            assertEquals("nothing half is left", emptyList<String>(), card.list()!!.toList())
+            assertNull(Library.failure)
+        } finally { card.deleteRecursively(); film.delete() }
+    }
+
+    /** Who lifts a folder and lets go of it right away drops it onto itself. */
+    @Test fun aFolderDoesNotGoIntoItself() {
+        val folder = File(Paths.documents, "Self test")
+        val file = write("a", File(folder, "a.txt")); File(folder, "Inner").mkdirs(); val other = write("b", File(Paths.documents, "Self test b.txt"))
+        try {
+            Library.move(listOf(folder), folder)
+            Library.move(listOf(folder), File(folder, "Inner"))
+            settle("nothing happens") { Library.jobs.isEmpty() }
+            assertTrue("it's now at ${Paths.documents.walk().filter { it.name == "a.txt" }.map { it.path.length }.toList()}", file.isFile)
+            assertEquals(setOf("a.txt", "Inner"), folder.list()!!.toSet())
+            Library.move(listOf(folder, other), folder)
+            assertEquals("the others still go", setOf("a.txt", "Inner", other.name), folder.list()!!.toSet())
+            assertNull(Library.failure)
+        } finally { folder.deleteRecursively(); other.delete() }
+    }
+
+    /** What can't go to the trash is gone at once, but it may be a lot. */
+    @Test fun deletingOnAMemoryCard() {
+        val card = card()
+        try {
+            val folder = File(card, "Many"); write("a", File(folder, "deep/a.txt")); val single = write("b", File(card, "b.txt"))
+            val before = Library.version
+            Library.delete(listOf(folder, single))
+            assertTrue("it's done on the side", single.exists() || folder.exists() || Library.version == before)
+            settle("it's gone") { !folder.exists() && !single.exists() && Library.version > before }
+            assertNull(Library.failure)
+        } finally { card.deleteRecursively() }
     }
 
     /** A song that's deleted is gone from the music, and it's back with the file. */

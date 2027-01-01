@@ -191,6 +191,8 @@ internal class Pools private constructor(
     val base: Bitmap, val pools: List<Bitmap>,
     /** The light that the cover throws on what's behind it, as wide as one and a half covers. */
     val glow: Bitmap?,
+    /** The same around a record. */
+    val halo: Bitmap?,
     /** One lively colour from every quarter. */
     val tints: List<Color>,
 ) {
@@ -227,13 +229,13 @@ internal class Pools private constructor(
                 for (c in 0..2) pixels[i * 3 + c] = (y + (pixels[i * 3 + c] - y) * lively).coerceIn(0f, 1f)
             }
             light /= N * N
-            var glow: Bitmap? = null
+            var glow: Bitmap? = null; var halo: Bitmap? = null
             val tints = ArrayList<Color>()
             if (image != null) {
                 val lift = max(1f, min(2.2f, 0.62f / max(light, 0.05f)))
                 var bright = FloatArray(pixels.size) { min(1f, pixels[it] * lift) }
                 repeat(2) { bright = soften(bright, 4) }
-                glow = picture(bright, 0, 0, N, Edge.Square)
+                glow = picture(bright, 0, 0, N, Edge.Square); halo = picture(bright, 0, 0, N, Edge.Ring)
                 for ((x, y) in listOf(12 to 12, 36 to 12, 36 to 36, 12 to 36)) {
                     val i = (y * N + x) * 3
                     val most = max(max(bright[i], bright[i + 1]), max(bright[i + 2], 0.05f))
@@ -250,7 +252,7 @@ internal class Pools private constructor(
             repeat(3) { calm = soften(calm, 5) }
             // Each pool shows more than its quarter, so that neighbours share colours.
             val part = N * 5 / 8
-            return Pools(picture(calm, 0, 0, N, Edge.None), listOf(0 to 0, N - part to 0, N - part to N - part, 0 to N - part).map { (x, y) -> picture(calm, x, y, part, Edge.Round) }, glow, tints)
+            return Pools(picture(calm, 0, 0, N, Edge.None), listOf(0 to 0, N - part to 0, N - part to N - part, 0 to N - part).map { (x, y) -> picture(calm, x, y, part, Edge.Round) }, glow, halo, tints)
         }
 
         /** Yellow turns into mud when it's dark. A step towards orange, and it still looks like light. */
@@ -281,7 +283,7 @@ internal class Pools private constructor(
             return old
         }
 
-        private enum class Edge { None, Round, Square }
+        private enum class Edge { None, Round, Square, Ring }
         /** Enlarged smoothly, and for pools with an edge that fades to nothing. */
         private fun picture(pixels: FloatArray, left: Int, top: Int, side: Int, edge: Edge): Bitmap {
             val size = 128
@@ -293,6 +295,7 @@ internal class Pools private constructor(
                 val alpha = when (edge) {
                     Edge.None -> 1f
                     Edge.Round -> soft(1 - sqrt(dx * dx + dy * dy))
+                    Edge.Ring -> soft(1 - max(0f, sqrt(dx * dx + dy * dy) - 0.56f) / 0.44f)
                     // Full behind the cover, which is two thirds as wide, and gone at the edge.
                     Edge.Square -> { val ax = max(0f, abs(dx) - 0.56f); val ay = max(0f, abs(dy) - 0.56f); soft(1 - sqrt(ax * ax + ay * ay) / 0.44f) }
                 }

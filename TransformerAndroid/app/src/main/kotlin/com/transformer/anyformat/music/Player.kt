@@ -434,6 +434,8 @@ object Player {
 
     /** Endless music in the style of one song. */
     fun startRadio(tune: Tune) {
+        // What goes around never gets to new songs, and nothing would be picked.
+        if (repeats != Repeat.off) repeats = Repeat.off
         val entry = entry
         if (this.tune?.id == tune.id && entry != null) {
             queue = listOf(entry)
@@ -943,7 +945,8 @@ object Player {
             if (place >= 0) rest(place) else seek(0.0)
             return
         }
-        if (repeats == Repeat.one) {
+        // All songs again is the same as this one again when there's only one.
+        if (repeats == Repeat.one || repeats == Repeat.all && queue.size == 1) {
             seek(0.0)
             listen()
             sound()
@@ -1203,7 +1206,8 @@ object Player {
 
     private fun saveSoon() {
         saving?.cancel()
-        saving = task { delay(800); val memory = memory(); withContext(io) { file.writeJson(memory) } }
+        // When there's no room for it, the music goes on all the same.
+        saving = task { delay(800); val memory = memory(); withContext(io) { runCatching { file.writeJson(memory) } } }
     }
     /** Right now, when the app may be gone in a moment. */
     fun save() { saving?.cancel(); runCatching { file.writeJson(memory()) } }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.music.MusicHaptics
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
@@ -107,7 +109,7 @@ private fun Modifier.sinks(by: () -> Float): Modifier = drawWithContent { transl
         Scrubber(touched)
         Spacer(Modifier.height(92.dp))
         if (!whole.isShort) VolumeBar(touched)
-        LowerRow(tune, side, touched)
+        LowerRow(tune, side, vinyl, touched)
     }
     // A touch where the controls were brings them back.
     if (isQuiet) Box((if (face.lies) Modifier.at(controls, u) else Modifier.at(Rect(0f, whole.size.height - 150, whole.size.width, whole.size.height), u)).testTag("now-wake").press(label = "Show the controls") { touched() }.semantics { contentDescription = "Show the controls" })
@@ -211,7 +213,7 @@ private fun Modifier.sinks(by: () -> Float): Modifier = drawWithContent { transl
 
 // MARK: The lower row
 
-@Composable private fun LowerRow(tune: Tune, side: CardState.Side, touched: () -> Unit) = Row(Modifier.fillMaxWidth().height(52.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+@Composable private fun LowerRow(tune: Tune, side: CardState.Side, vinyl: MutableState<Boolean>, touched: () -> Unit) = Row(Modifier.fillMaxWidth().height(52.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
     val context = LocalContext.current
     fun turn(to: CardState.Side) { touched(); CardState.side = if (side == to) CardState.Side.cover else to }
     Round(Icons.Rounded.Lyrics, "Lyrics", side == CardState.Side.lyrics) { turn(CardState.Side.lyrics) }
@@ -221,6 +223,11 @@ private fun Modifier.sinks(by: () -> Float): Modifier = drawWithContent { transl
         MusicHaptics.isOn = !MusicHaptics.isOn
         if (MusicHaptics.isOn) Feel.success()
         Player.say(if (!MusicHaptics.isOn) "Music Haptics is off" else if (tune.isLive || Player.showsVideo) "Music Haptics is on. It works with songs, not with this." else "Music Haptics is on. Hold your phone and feel it.")
+    }
+    Round(Icons.Rounded.Album, if (vinyl.value) "Show the cover" else "Turn it into a record", vinyl.value, "record") {
+        touched(); CardState.side = CardState.Side.cover
+        if (Player.showsVideo) Player.setVideo(false)
+        vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value); Feel.land()
     }
     Round(Icons.Rounded.Speaker, "Speakers and headphones", false, "speakers") { touched(); Speakers.open(context) }
     if (Player.sleep != null) Box {

@@ -41,7 +41,8 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false).build()
     private val discs = ArrayList<Disc>()
     private var cutting: PlayerMessage? = null
-    /** The engine says in two ways that a song is over, sometimes both. */
+    /** The engine says in two ways that a song is over, sometimes both, one right after the other. Who listens may go back to the start in between,
+     *  so a song counts as over until there's sound again. */
     private var over: Disc? = null
 
     override var listener: Deck.Listener? = null
@@ -76,11 +77,10 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
     override fun step() { if (exo.hasNextMediaItem()) { exo.seekToNextMediaItem(); dropOld() } }
     override fun play() {
         if (exo.playbackState == androidx.media3.common.Player.STATE_IDLE && discs.isNotEmpty()) exo.prepare()
-        over = null
         exo.playWhenReady = true
     }
     override fun pause() { exo.playWhenReady = false }
-    override fun seek(to: Double) { over = null; exo.seekTo((to * 1000).toLong()) }
+    override fun seek(to: Double) { exo.seekTo((to * 1000).toLong()) }
     override fun release() { exo.release(); discs.clear() }
 
     private fun dropOld() { while (exo.currentMediaItemIndex > 0) { discs.removeAt(0); exo.removeMediaItem(0) } }
@@ -89,7 +89,7 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
 
     override fun onPlaybackStateChanged(state: Int) {
         val disc = disc ?: return
-        if (state == androidx.media3.common.Player.STATE_READY) look(disc)
+        if (state == androidx.media3.common.Player.STATE_READY) { over = null; look(disc) }
         if (state == androidx.media3.common.Player.STATE_ENDED) end(disc)
         listener?.changed(this)
     }
@@ -99,9 +99,9 @@ class ExoDeck : Deck, androidx.media3.common.Player.Listener {
         disc.isReady = true
         disc.length = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000.0)
         listener?.ready(this, disc)
-        disc.cut?.let { end -> cutting = exo.createMessage { _, _ -> if (this.disc === disc) cut(disc) }.setPosition((end * 1000).toLong()).setLooper(Looper.getMainLooper()).send() }
+        disc.cut?.let { end -> cutting = exo.createMessage { _, _ -> if (this.disc === disc) cut(disc) }.setPosition((end * 1000).toLong()).setLooper(Looper.getMainLooper()).setDeleteAfterDelivery(false).send() }
     }
-    /** The rest of this file is only silence. */
+    /** The rest of this file is only silence, each time it gets there. */
     private fun cut(disc: Disc) {
         if (advances && exo.hasNextMediaItem()) { listener?.ended(this, disc); step(); this.disc?.let { look(it); listener?.arrived(this, it) } } else { exo.playWhenReady = false; end(disc) }
     }

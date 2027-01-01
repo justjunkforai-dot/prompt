@@ -182,12 +182,12 @@ private fun Modifier.edges(): Modifier = graphicsLayer { compositingStrategy = C
 
 @OptIn(ExperimentalFoundationApi::class) @Composable private fun Song(entry: Player.Entry, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}, onTap: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).press(label = "Play", role = null, onHold = { Feel.hold(); menu = true }) { Feel.tap(); onTap() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(modifier.canCrumble(entry.id).fillMaxWidth().heightIn(min = 60.dp).press(label = "Play", role = null, onHold = { Feel.hold(); menu = true }) { Feel.tap(); onTap() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box {
             CoverView(entry.tune, Modifier.size(46.dp), 7.dp)
             GlassMenu(menu, { menu = false }) {
                 val place = Player.comingUp.indexOfFirst { it.id == entry.id }
-                if (place >= 0) { MenuItem("Remove from the queue", Icons.Rounded.PlaylistRemove) { menu = false; Player.remove(setOf(place)) }; MenuLine() }
+                if (place >= 0) { MenuItem("Remove from the queue", Icons.Rounded.PlaylistRemove) { menu = false; Dust.away(listOf(entry.id)) { val now = Player.comingUp.indexOfFirst { it.id == entry.id }; if (now >= 0) Player.remove(setOf(now)) } }; MenuLine() }
                 TuneMenuItems(entry.tune) { menu = false }
             }
         }

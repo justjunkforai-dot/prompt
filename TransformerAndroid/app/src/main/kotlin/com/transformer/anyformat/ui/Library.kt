@@ -72,6 +72,8 @@ object Library {
         val part: Int = 0, val parts: Int = 1,
         /** Its name is nobody's business once Private is closed. */
         val isPrivate: Boolean = false,
+        /** Told when it's taken out of the line before it began. */
+        val dropped: (() -> Unit)? = null,
     )
     class PasswordRequest(val name: String, val wasWrong: Boolean, val isPrivate: Boolean, val retry: (String) -> Unit)
 
@@ -131,8 +133,8 @@ object Library {
 
     // MARK: Queue
 
-    fun enqueue(title: String, name: String = "", lane: Lane = Lane.files, id: String = UUID.randomUUID().toString(), retry: ((String) -> Unit)? = null, isPrivate: Boolean = lane == Lane.files && Vault.holds(currentFolder), work: suspend ((Double) -> Unit) -> Made) {
-        jobs = jobs + Job(id, lane, title, name, retry, work, isPrivate = isPrivate)
+    fun enqueue(title: String, name: String = "", lane: Lane = Lane.files, id: String = UUID.randomUUID().toString(), retry: ((String) -> Unit)? = null, isPrivate: Boolean = lane == Lane.files && Vault.holds(currentFolder), dropped: (() -> Unit)? = null, work: suspend ((Double) -> Unit) -> Made) {
+        jobs = jobs + Job(id, lane, title, name, retry, work, isPrivate = isPrivate, dropped = dropped)
         startWaiting()
     }
 
@@ -183,8 +185,8 @@ object Library {
     /** The job at the front of each line: what's running now. */
     val active: List<Job> get() = Lane.entries.mapNotNull { lane -> jobs.firstOrNull { it.lane == lane } }
 
-    fun cancel(job: Job) { running[job.id]?.cancel() ?: run { jobs = jobs.filter { it.id != job.id } } }
-    fun cancelEverything() { val now = active; jobs = now; now.forEach(::cancel) }
+    fun cancel(job: Job) { running[job.id]?.cancel() ?: run { jobs = jobs.filter { it.id != job.id }; job.dropped?.invoke() } }
+    fun cancelEverything() { val now = active; val waiting = jobs.filter { it !in now }; jobs = now; waiting.forEach { it.dropped?.invoke() }; now.forEach(::cancel) }
 
     /** Several files can fail in a row; none of the messages should get lost. */
     fun fail(text: String, about: String = "") {
@@ -263,7 +265,7 @@ object Library {
         val wanted = tunes.filter { it.plays && !it.isLive && it.source != "file" && MusicStore.file(it)?.kind != format.name }
         if (wanted.isEmpty()) { done?.invoke(); if (!quietly) Player.say(if (tunes.size == 1) "You already have this one." else "You already have all of these."); return }
         val id = UUID.randomUUID().toString()
-        enqueue(if (wanted.size == 1) "Saving ${wanted[0].title}" else "Saving ${wanted.size} songs", lane = Lane.music, id = id) {
+        enqueue(if (wanted.size == 1) "Saving ${wanted[0].title}" else "Saving ${wanted.size} songs", lane = Lane.music, id = id, dropped = done) {
             var home = File(Paths.documents, "Music")
             if (folder != null) home = File(home, Paths.clean(folderName(folder, "Songs")))
             home.mkdirs()
@@ -316,33 +318,47 @@ object Library {
     }
 
     fun move(files: List<File>, folder: File) {
-        val (far, near) = files.filter { it.parentFile != folder }.partition { Vault.holds(it) != Vault.holds(folder) }
+        // A folder that's let go of above itself stays where it is.
+        val (far, near) = files.filter { it.parentFile != folder && Paths.inside(folder, it) == null }.partition { Vault.holds(it) != Vault.holds(folder) }
         if (far.isNotEmpty()) cross(far, folder)
-        for (file in near) {
+        val slow = near.filter { file ->
             val target = Paths.unique(file.name, folder)
-            try { Paths.move(file, target); MusicStore.moved(file, target); pinned(file, target); tell(listOf(target)) } catch (e: Exception) { fail(e.told, file.name) }
+            if (!Paths.rename(file, target)) return@filter true
+            MusicStore.moved(file, target); pinned(file, target); tell(listOf(target))
+            false
         }
+        if (slow.isNotEmpty()) cross(slow, folder)
         result = null
         version++
     }
 
-    /** Into Private or out of it. That's another storage, so they're copied, and only then the old ones go. */
+    /** Into Private or out of it, to a memory card or back. That's another storage, so they're copied, and only then the old ones go. */
     private fun cross(files: List<File>, folder: File) {
         val hides = Vault.holds(folder)
-        enqueue(if (files.size == 1) "Moving ${files[0].name}" else "Moving ${files.size} items", if (files.size == 1) files[0].name else "", isPrivate = true) { progress ->
-            for ((n, file) in files.withIndex()) {
-                currentCoroutineContext().ensureActive()
+        enqueue(if (files.size == 1) "Moving ${files[0].name}" else "Moving ${files.size} items", if (files.size == 1) files[0].name else "", isPrivate = hides || files.any(Vault::holds)) { progress ->
+            val whole = files.sumOf { file -> file.walk().filter(File::isFile).sumOf(File::length) }.coerceAtLeast(1)
+            var done = 0L
+            var told = 0L
+            val me = currentCoroutineContext()
+            for (file in files) {
+                me.ensureActive()
                 folder.mkdirs()
                 val target = Paths.unique(file.name, folder)
-                try { Paths.copy(file, target) } catch (e: Throwable) { target.deleteRecursively(); throw e }
-                for (old in file.walk()) File(target, old.toRelativeString(file)).setLastModified(old.lastModified())
+                try {
+                    Paths.copy(file, target) { bytes ->
+                        me.ensureActive()
+                        done += bytes
+                        // Nobody sees more steps than these.
+                        val step = done * 200 / whole
+                        if (step != told) { told = step; progress(step / 200.0) }
+                    }
+                } catch (e: Throwable) { target.deleteRecursively(); throw e }
                 if (!file.deleteRecursively()) throw AppError("The original of “${file.name}” couldn't be deleted. It's in both places now.")
                 withContext(Dispatchers.Main) {
-                    if (hides) { MusicStore.forget(file); MusicStore.deleted(file) }
-                    pinned(file, null)
-                    tell(listOf(if (hides) file else target))
+                    if (hides) { MusicStore.forget(file); MusicStore.deleted(file) } else MusicStore.moved(file, target)
+                    pinned(file, if (hides) null else target)
+                    tell(if (hides) listOf(file) else listOf(file, target))
                 }
-                progress((n + 1.0) / files.size)
             }
             Made(emptyList())
         }
@@ -401,16 +417,23 @@ object Library {
 
     /** Into the trash, for 30 days. What's on a memory card or a stick goes at once. */
     fun delete(files: List<File>) {
-        for (file in files) try {
-            if (Trash.shared.takes(file)) Trash.shared.put(file, MusicStore.downloads(file).takeIf { it.isNotEmpty() }?.let { json.encodeToString(it).encodeToByteArray() })
-            else if (!file.deleteRecursively()) throw AppError("This couldn't be deleted.")
-            MusicStore.deleted(file)
-            pinned(file, null)
-            tell(listOf(file))
+        val (kept, gone) = files.partition(Trash.shared::takes)
+        for (file in kept) try {
+            Trash.shared.put(file, MusicStore.downloads(file).takeIf { it.isNotEmpty() }?.let { json.encodeToString(it).encodeToByteArray() })
+            deleted(file)
         } catch (e: Exception) { fail(e.told, file.name) }
+        // A big folder on a memory card takes a while.
+        if (gone.isNotEmpty()) App.scope.launch {
+            for (file in gone) try {
+                if (!withContext(Dispatchers.IO) { file.deleteRecursively() }) throw AppError("This couldn't be deleted.")
+                deleted(file)
+            } catch (e: Exception) { fail(e.told, file.name) }
+            version++
+        }
         if (result in files) result = null
         version++
     }
+    private fun deleted(file: File) { MusicStore.deleted(file); pinned(file, null); tell(listOf(file)) }
     /** What deleting these means, for the question before it. */
     fun fate(files: List<File>) = if (files.all(Trash.shared::takes)) "It stays in Recently deleted for 30 days." else "This can't be undone."
 

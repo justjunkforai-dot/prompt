@@ -42,7 +42,8 @@ class MainActivity : ComponentActivity() {
         Pick.openFiles = { picking.launch(it) }
         Scan.open = { Scan.begin(this) { scanning.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) } }
         Pick.openPhotos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-        if (state == null) take(intent)
+        // From the list of recent apps it starts with what was wanted the last time, and that was done then.
+        if (state == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
         if (Build.VERSION.SDK_INT < 30) Permissions.ask(Manifest.permission.WRITE_EXTERNAL_STORAGE) { Paths.documents.mkdirs(); Library.changed() }
         setContent {
             LaunchedEffect(Awake.isOn) { if (Awake.isOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }

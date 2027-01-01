@@ -57,9 +57,10 @@ internal class Record {
     fun step(time: Float, plays: Boolean): Boolean {
         val length = Player.clock.length
         val part = if (length > 0) (Player.clock.time / length).coerceIn(0.0, 1.0).toFloat() else 0f
-        reach.aim = if (plays || isHeld) 1 + 23 * part else REST
+        // The needle waits until the new record lies there.
+        reach.aim = if ((plays || isHeld) && faded > 0.72f) 1 + 23 * part else REST
         var moves = reach.step(time)
-        if (faded < 1f) { faded = min(1f, faded + time / 0.45f); moves = true; if (faded == 1f) before = null }
+        if (faded < 1f) { faded = min(1f, faded + time / CHANGE); moves = true; if (faded == 1f) before = null }
         if (isHeld) { throwSpeed *= exp(-time * 9.0); return true }
         // 33 and a third turns a minute.
         val wanted = if (plays) 2 * PI / 1.8 * Player.speed else 0.0
@@ -85,13 +86,12 @@ internal class Record {
     /** [shown] is how big it is on the screen in dp, [pixels] the same in pixels, [light] how the lamp is turned. */
     fun draw(canvas: Canvas, side: Float, shown: Float, pixels: Float, light: Float) {
         val half = side / 2
-        canvas.withRotation((angle * 180 / PI).toFloat(), half, half) {
-            before?.let { paint.shader = it.shader(pixels, side); drawCircle(half, half, half * ROUND, paint) }
-            disc?.let { paint.shader = it.shader(pixels, side); paint.alpha = (255 * faded).toInt(); drawCircle(half, half, half * ROUND, paint) }
-        }
-        paint.shader = null; paint.alpha = 255
-        box.set(0f, 0f, side, side)
-        canvas.withRotation(light * 57.3f, half, half) { drawBitmap(Pressing.gloss, null, box, paint) }
+        // One record rolls off to the left, the next one comes rolling in from the right. In the corner there's no room for that.
+        val rolls = shown > 150
+        val off = if (rolls) ((faded / 0.62f).coerceAtMost(1f)).pow(2.2f) else 0f
+        val on = if (rolls) (1 - ((faded - 0.2f) / 0.8f).coerceIn(0f, 1f)).pow(3f) else 0f
+        before?.let { if (off < 1f) lay(canvas, it, side, pixels, light, -off * side * 1.4f, 1 - soft(((off - 0.5f) / 0.5f).coerceIn(0f, 1f))) }
+        disc?.let { lay(canvas, it, side, pixels, light, on * side * 1.4f, if (rolls) 1 - soft(((on - 0.5f) / 0.5f).coerceIn(0f, 1f)) else faded) }
         // In the corner there's no room for the arm.
         val there = ((shown - 150) / 90).coerceIn(0f, 1f)
         if (there == 0f) return
@@ -102,7 +102,22 @@ internal class Record {
         paint.alpha = 255
     }
 
+    /** What rolls turns: once around for each time its edge has gone by. */
+    private fun lay(canvas: Canvas, disc: Levels, side: Float, pixels: Float, light: Float, x: Float, there: Float) {
+        val half = side / 2
+        canvas.save()
+        canvas.translate(x, 0f)
+        canvas.withRotation((angle * 180 / PI).toFloat() + x / half * 57.3f, half, half) { paint.shader = disc.shader(pixels, side); paint.alpha = (255 * there).toInt(); drawCircle(half, half, half * ROUND, paint) }
+        paint.shader = null
+        box.set(0f, 0f, side, side)
+        canvas.withRotation(light * 57.3f, half, half) { drawBitmap(Pressing.gloss, null, box, paint) }
+        paint.alpha = 255
+        canvas.restore()
+    }
+
     companion object {
+        /** How long it takes to change the record. */
+        private const val CHANGE = 0.95f
         /** How big the label is, in parts of the width. */
         const val LABEL = 0.2f
         private const val REST = -11f

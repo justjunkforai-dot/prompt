@@ -26,6 +26,8 @@ import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.ui.Library
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -258,6 +260,24 @@ class OfflineTest {
         Library.delete(listOf(MusicStore.file(song)!!.file))
         assertTrue(MusicStore.downloadNames.none { it == song.id || it == other.id })
         MusicStore.wantAgain(listOf(song, other))
+    }
+
+    /** "Stop" in the notification ends everything. Nothing starts again behind somebody's back, but a list that's wanted once more comes. */
+    @Test fun stoppedListsCanBeWantedAgain() {
+        val gate = CountDownLatch(1)
+        Downloader.stub = { name, about -> gate.await(20, TimeUnit.SECONDS); site(name, about) }
+        val songs = listOf(tune("first"), tune("second"))
+        val lists = songs.map { MusicStore.makePlaylist("List of ${it.title}", listOf(it)).id }
+        for (id in lists) Offline.keep(id, true)
+        wait("both should be in the line") { Library.jobs.size == 2 }
+        Library.cancelEverything()
+        gate.countDown()
+        wait("it should be quiet") { Library.jobs.isEmpty() }
+        Offline.sync(after = 0.0)
+        idle(5000); Thread.sleep(100); idle(5000)
+        assertTrue("it was stopped", Library.jobs.isEmpty() && songs.all { MusicStore.file(it) == null })
+        for (id in lists) { Offline.keep(id, false); Offline.keep(id, true) }
+        wait("wanted again, both should come") { songs.all { MusicStore.file(it) != null } && Library.jobs.isEmpty() }
     }
 
     @Test fun mobileDataIsNotUsed() {

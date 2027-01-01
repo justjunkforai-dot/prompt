@@ -54,7 +54,7 @@ import kotlin.math.abs
     val mine by rememberUpdatedState(entry)
     fun place() = Player.comingUp.indexOfFirst { it.id == mine.id }
     fun shift(by: Int) { val at = place(); if (at >= 0) Player.move(at, at + by) }
-    fun remove() { val at = place(); if (at >= 0) Player.remove(setOf(at)) }
+    fun remove() = Dust.away(listOf(mine.id)) { val at = place(); if (at >= 0) Player.remove(setOf(at)) }
     Line(entry, (if (isHeld) Modifier else Modifier.animateItem(placementSpec = spring(0.84f, 380f, IntOffset(1, 1)), fadeOutSpec = null)).zIndex(if (isHeld) 1f else 0f)
         .graphicsLayer { translationY = if (isHeld) order.shift(entry.id) else 0f; scaleX = 1 + 0.02f * lift.value; scaleY = scaleX }
         .drawBehind {
@@ -131,7 +131,7 @@ import kotlin.math.abs
     val menu = remember { Held() }
     val source = remember { MutableInteractionSource() }
     val hovered = (source.collectIsHoveredAsState().value || menu.isOpen) && SongDrag.tune == null
-    Box(modifier.fillMaxWidth().hoverable(source)) {
+    Box(modifier.canCrumble(entry.id).fillMaxWidth().hoverable(source)) {
         Row(Modifier.fillMaxWidth().tapOrHold(menu, lights = !isHeld) { Player.jump(entry) }.heightIn(min = 56.dp).padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Box(Modifier.size(44.dp)) {
                 CoverView(tune, Modifier.fillMaxSize(), 7.dp)

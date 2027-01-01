@@ -59,12 +59,13 @@ class Trash(val documents: File) {
 
     /** For good. With big folders this takes a moment. */
     fun remove(gone: List<Item>) {
-        synchronized(lock) { drop(gone) }
+        // The files go first: on a full phone there's no room for a new list before that.
         for (item in gone) place(item.id).deleteRecursively()
+        synchronized(lock) { drop(gone) }
     }
 
-    /** Takes them off the list. */
-    private fun drop(gone: List<Item>) { val ids = gone.mapTo(HashSet()) { it.id }; save(items().filter { it.id !in ids }) }
+    /** Takes them off the list. When that can't be written, the old one does: nobody gets to see what isn't there any more. */
+    private fun drop(gone: List<Item>) { val ids = gone.mapTo(HashSet()) { it.id }; val rest = items().filter { it.id !in ids }; runCatching { save(rest) } }
 
     /** At launch: what's older than 30 days goes for good. What isn't on the list, because the app was stopped in between, gets onto it. */
     fun clean(now: Long = System.currentTimeMillis()) {
@@ -74,7 +75,7 @@ class Trash(val documents: File) {
             val lost = home.listFiles().orEmpty().filter { it.isDirectory && it.name !in ids }.mapNotNull { place ->
                 place.list()?.firstOrNull()?.let { Item(place.name, it, "", now) }.also { if (it == null) place.delete() }
             }
-            (known + lost).also { if (lost.isNotEmpty()) save(it) }
+            (known + lost).also { if (lost.isNotEmpty()) runCatching { save(it) } }
         }
         val old = all.filter { now - it.date > DAYS * DAY }
         if (old.isNotEmpty()) remove(old)

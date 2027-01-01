@@ -243,9 +243,9 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
                                 }
                             }
                             if (isGrid) items(shown, { it.file.path }, contentType = { "tile" }) { item ->
-                                FileTile(item, doer, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
+                                FileTile(item, doer, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem().canCrumble(item.file.path)) { close -> FileMenu(item, doer, close) { renaming = it } }
                             } else items(shown, { it.file.path }, contentType = { "file" }) { item ->
-                                FileRow(item, doer, slides, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem()) { close -> FileMenu(item, doer, close) { renaming = it } }
+                                FileRow(item, doer, slides, Library.isPinned(item.file), isPicking, item.file.path in picked, Modifier.animateItem().canCrumble(item.file.path)) { close -> FileMenu(item, doer, close) { renaming = it } }
                             }
                             if (shown.isEmpty()) item("none", whole) { Text("Nothing matches “$words”", Modifier.fillMaxWidth().padding(top = 60.dp), style = Type.body, color = Theme.second, textAlign = TextAlign.Center) }
                             val showsDoors = isTop && words.isEmpty() && !isPicking
@@ -271,7 +271,7 @@ private val looks = listOf(Triple("List", Icons.AutoMirrored.Rounded.ViewList, f
         Alert("Rename", null, { renaming = null }, { NameField(file.name, { name = it }) { renaming = null; done() } }, listOf(AlertButton("Rename", strong = true, enabled = name.isNotBlank()) { done() }, AlertButton("Cancel")))
     }
     if (deleting.isNotEmpty()) Alert(if (deleting.size == 1) "Delete “${deleting[0].name}”?" else "Delete ${deleting.size} items?", Library.fate(deleting), { deleting = emptyList() },
-        buttons = deleting.let { files -> listOf(AlertButton("Delete", strong = true, danger = true) { Library.delete(files); endPicking() }, AlertButton("Cancel")) })
+        buttons = deleting.let { files -> listOf(AlertButton("Delete", strong = true, danger = true) { Dust.away(files.map { it.path }) { Library.delete(files); endPicking() } }, AlertButton("Cancel")) })
     if (isAsking) Alert("Browse the whole phone", "Android shows this app only its own files. To open, convert and unpack everything else on this phone, memory cards and USB sticks right here, turn on “All files access” on the next page.\n\nNothing leaves your phone.", { isAsking = false },
         buttons = listOf(AlertButton("Open the settings", strong = true) { Everywhere.ask() }, AlertButton("Not now")))
     if (Library.linking == null) DownloaderAlerts()

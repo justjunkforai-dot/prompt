@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
     internal fun all() { if (!isOn) { from = null; isLight = true; isOn = true }; picked = songs.filter { it.plays }.mapTo(HashSet()) { it.id } }
     /** What goes along when this one is pulled away. */
     internal fun inHand(tune: Tune): List<Tune> = if (isOn && tune.id in picked) chosen(songs) else emptyList()
-    internal fun remove() { val remover = remover ?: return; val gone = chosen(songs); if (gone.isEmpty()) return; if (remover.question == null) { stop(); remover.act(gone) } else isAsking = true }
+    internal fun remove() { val remover = remover ?: return; val gone = chosen(songs); if (gone.isEmpty()) return; if (remover.question == null) { stop(); remover.takes(gone) } else isAsking = true }
 
     companion object {
         private val open = ArrayList<SongPicking>()
@@ -99,14 +99,16 @@ import kotlin.math.roundToInt
 }
 
 /** What taking songs away means in a list. [question] is asked first, when it can't be undone. */
-class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Rounded.RemoveCircleOutline, val question: ((Int) -> String)? = null, val act: (List<Tune>) -> Unit)
+class SongRemover(val title: String = "Remove", val icon: ImageVector = Icons.Rounded.RemoveCircleOutline, val question: ((Int) -> String)? = null, val act: (List<Tune>) -> Unit) {
+    fun takes(songs: List<Tune>) = Dust.away(songs.map { it.id }) { act(songs) }
+}
 
 /** A row that can be picked. While that goes on, a click does nothing else. */
 @Composable fun Pickable(tune: Tune, picking: SongPicking, modifier: Modifier = Modifier, row: @Composable () -> Unit) {
     val isOn = picking.isOn
     val isPicked = isOn && tune.id in picking.picked
     val light = animateFloatAsState(if (isPicked) 0.13f else 0f, tween(if (isPicked) 60 else 160), label = "picked")
-    Box(modifier.drawBehind { rowLight(0f, 0f, light.value) }.pointerInput(tune.id, picking) {
+    Box(modifier.canCrumble(tune.id).drawBehind { rowLight(0f, 0f, light.value) }.pointerInput(tune.id, picking) {
         awaitEachGesture {
             // Before the row hears of it: with one of these keys a click never plays.
             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -206,7 +208,7 @@ internal fun Modifier.makesRoom(picking: SongPicking?): Modifier = if (picking =
     BarButton(if (all) "Unlike" else "Like", if (all) Icons.Rounded.HeartBroken else Icons.Rounded.FavoriteBorder, isWide, any, "picked-like") { finish { like(chosen, all) } }
     picking.remover?.let { remover ->
         BarButton(remover.title, remover.icon, isWide, any, "picked-remove", "Del") { picking.remove() }
-        if (picking.isAsking && remover.question != null) Alert(remover.question.invoke(chosen.size), close = { picking.isAsking = false }, buttons = listOf(AlertButton(remover.title, danger = true) { finish { remover.act(chosen) } }, AlertButton("Cancel")))
+        if (picking.isAsking && remover.question != null) Alert(remover.question.invoke(chosen.size), close = { picking.isAsking = false }, buttons = listOf(AlertButton(remover.title, danger = true) { finish { remover.takes(chosen) } }, AlertButton("Cancel")))
     }
     Spacer(Modifier.padding(horizontal = 5.dp).size(0.8.dp, 22.dp).background(Color.White.copy(0.14f)))
     Hint("Done", "Esc", above = true) { IconTap(Icons.Rounded.Close, "Done", Modifier.testTag("picked-done"), size = 18.dp, room = 36.dp, tint = Theme.second) { picking.stop() } }

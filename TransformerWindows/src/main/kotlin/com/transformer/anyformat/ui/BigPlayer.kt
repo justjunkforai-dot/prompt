@@ -194,6 +194,10 @@ private val nobody by lazy { PointerIcon(java.awt.Toolkit.getDefaultToolkit().ru
             Toggle(Icons.Rounded.Lyrics, "Lyrics", "Y", CardState.side == CardState.Side.lyrics, 44.dp, 22.dp) { SidePanel.turn(SidePanel.Kind.lyrics) }
             if (tune.source == "youtube" || tune.source == "match" || tune.kind == "video") Toggle(Icons.Rounded.SmartDisplay, "Video", null, Player.showsVideo, 44.dp, 22.dp) { CardState.side = CardState.Side.cover; Player.setVideo(!Player.showsVideo) }
             if (MusicHaptics.isPossible) Toggle(Icons.Rounded.SportsEsports, "Feel it in the controller", null, MusicHaptics.isOn, 44.dp, 22.dp, "now-haptics") { MusicHaptics.isOn = !MusicHaptics.isOn }
+            Toggle(Icons.Rounded.Album, if (vinyl.value) "Show the cover" else "Turn it into a record", null, vinyl.value, 44.dp, 22.dp, "now-record") {
+                if (Player.showsVideo) Player.setVideo(false)
+                vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value)
+            }
             Volume(110.dp)
             Hint("Mini player", "Ctrl M", above = true) { IconTap(Icons.Rounded.PictureInPictureAlt, "Mini player", size = 20.dp, room = 44.dp, tint = Color.White.copy(0.62f)) { MiniWindow.isOpen = true } }
             Toggle(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", "Q", CardState.side == CardState.Side.queue, 44.dp, 22.dp) { SidePanel.turn(SidePanel.Kind.queue) }

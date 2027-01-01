@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +42,7 @@ import com.transformer.anyformat.core.Converter
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.decodeText
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import kotlin.math.max
 import kotlin.math.min
@@ -162,6 +164,8 @@ fun marked(line: String, words: String, chosen: Int = -1): AnnotatedString {
 @Composable fun HexPreview(file: File, room: PaddingValues) {
     val size = remember(file) { file.length() }
     if (size == 0L) return Notice(Thumbs.symbol(FileKind.OTHER), "This file is empty", Modifier.padding(room))
+    var isClosed by remember(file) { mutableStateOf(false) }
+    if (isClosed) return Notice(Thumbs.symbol(FileKind.OTHER), "This file couldn't be read.", Modifier.padding(room))
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val state = rememberLazyListState()
         val scope = rememberCoroutineScope()
@@ -170,7 +174,9 @@ fun marked(line: String, words: String, chosen: Int = -1): AnnotatedString {
         val rows = min((size + width - 1) / width, Int.MAX_VALUE.toLong()).toInt()
         val blocks = remember(file) { mutableStateMapOf<Int, ByteArray>() }
         LaunchedEffect(file, width) {
-            RandomAccessFile(file, "r").use { source ->
+            // Not everything that can be seen can be opened.
+            val bytes = try { RandomAccessFile(file, "r") } catch (_: IOException) { isClosed = true; return@LaunchedEffect }
+            bytes.use { source ->
                 snapshotFlow { state.firstVisibleItemIndex.toLong() * width / BLOCK }.collect { first ->
                     val near = (first - 1..first + 1).filter { it >= 0 && it * BLOCK < size }.map { it.toInt() }
                     blocks.keys.filter { it !in near }.forEach { blocks.remove(it) }

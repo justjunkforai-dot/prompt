@@ -92,6 +92,8 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
         val clean = word.trim()
         if (clean.isEmpty()) return
         text = clean
+        // The same words once more: then there was no answer, or only what's on the phone.
+        if (clean == asked && answered != question && (page != null || problem != null)) attempt++
         asked = clean
         words = emptyList()
         MusicStore.searched(clean)
@@ -140,7 +142,8 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
     }
     SearchWish(ask = state::ask)
     LaunchedEffect(state.text) { state.suggest() }
-    LaunchedEffect(state.question) { state.answer() }
+    // Without internet only the phone was searched. When it's back, so is the question.
+    LaunchedEffect(state.question, Offline.isOn) { state.answer() }
     // The keyboard makes room for whoever looks around.
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) focused.clearFocus() } }
     val ask = { word: String -> focused.clearFocus(); state.ask(word) }

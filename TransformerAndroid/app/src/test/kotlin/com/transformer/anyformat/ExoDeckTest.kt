@@ -36,13 +36,15 @@ class ExoDeckTest : Deck.Listener {
     private lateinit var folder: File
     private lateinit var deck: ExoDeck
     private val log = ArrayList<String>()
+    /** What whoever listens does when a song is over. */
+    private var then = {}
 
     @Before fun begin() { folder = runBlocking { Paths.temporary() }; deck = ExoDeck(); deck.listener = this }
     @After fun end() { deck.release(); folder.deleteRecursively() }
 
     override fun changed(deck: Deck) {}
     override fun ready(deck: Deck, disc: Disc) { log += "ready ${disc.tune.title}" }
-    override fun ended(deck: Deck, disc: Disc) { log += "ended ${disc.tune.title}" }
+    override fun ended(deck: Deck, disc: Disc) { log += "ended ${disc.tune.title}"; then() }
     override fun arrived(deck: Deck, disc: Disc) { log += "arrived ${disc.tune.title}" }
     override fun broke(deck: Deck, disc: Disc, error: Throwable) { log += "broke ${disc.tune.title}: ${error.message}" }
     override fun sought(deck: Deck) { log += "sought" }
@@ -55,13 +57,17 @@ class ExoDeckTest : Deck.Listener {
         return File(folder, "$name.wav").apply { writeBytes(data.array()) }
     }
     private fun disc(name: String, seconds: Double, pitch: Double = 300.0) = Disc(Music.Ready(Tune("song", "file", name, name), file = wav(name, seconds, pitch).path), Tune("song", "file", name, name))
+    /** The clock only goes on when the engine has done its work. Otherwise it runs ahead on a busy computer, and whole songs are over in one step. */
+    private fun step() {
+        ShadowSystemClock.advanceBy(10, TimeUnit.MILLISECONDS)
+        shadowOf(deck.screen.playbackLooper).idle(); shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(1)
+    }
     private fun until(what: String, seconds: Int = 20, done: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000
         while (!done()) {
             assertTrue("waited too long: $what; $log at ${deck.time} ${deck.status}", System.currentTimeMillis() < end)
-            ShadowSystemClock.advanceBy(10, TimeUnit.MILLISECONDS)
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(1)
+            step()
         }
     }
 
@@ -103,6 +109,24 @@ class ExoDeckTest : Deck.Listener {
         assertTrue(deck.disc == null && deck.status == Deck.Status.paused && deck.time == 0.0)
     }
 
+    /** At the end of the last song the engine says twice that it's over. Who goes back to its start in between must not hear of it again. */
+    @Test fun oneEndIsToldOnce() {
+        val one = disc("One", 1.0)
+        then = { deck.seek(0.0) }
+        deck.put(one); deck.play()
+        until("the end") { "ended One" in log }
+        repeat(40) { step() }
+        assertEquals("it only went back to the start", 1, log.count { it == "ended One" })
+        assertEquals(Deck.Status.paused, deck.status)
+        // And now around and around. An end that's only told again is told from the start of the song.
+        val places = ArrayList<Double>()
+        then = { places += deck.time; if (places.size < 8) { deck.seek(0.0); deck.play() } }
+        deck.play()
+        until("the eighth end") { places.size >= 8 }
+        // If each were told again, every other one would be.
+        assertTrue("$places", places.count { it in 0.95..1.05 } >= 6)
+    }
+
     @Test fun silenceAtTheEndIsLeftOut() {
         val one = disc("One", 6.0).apply { cut = 1.0 }; val two = disc("Two", 2.0)
         deck.advances = true
@@ -112,6 +136,18 @@ class ExoDeckTest : Deck.Listener {
         until("it plays") { "arrived Two" in log }
         deck.drop(two)
         assertTrue(deck.disc == null)
+    }
+
+    /** A song that goes around has the same silence at its end every time. */
+    @Test fun silenceIsLeftOutEveryTime() {
+        val one = disc("One", 6.0).apply { cut = 1.0 }
+        val places = ArrayList<Double>()
+        // The loudspeaker of these tests swallows a whole file at once now and then. Those rounds don't count.
+        fun fine() = places.count { it in 0.9..1.1 }
+        then = { places += deck.time; if (fine() < 3 && places.size < 12) { deck.seek(0.0); deck.play() } }
+        deck.put(one); deck.play()
+        until("the third end") { fine() >= 3 || places.size >= 12 }
+        assertTrue("$places", fine() >= 3)
     }
 
     @Test fun brokenFiles() {

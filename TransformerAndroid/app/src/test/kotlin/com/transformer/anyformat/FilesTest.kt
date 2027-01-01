@@ -1,5 +1,6 @@
 package com.transformer.anyformat
 
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -7,16 +8,20 @@ import android.graphics.Canvas
 import android.os.CancellationSignal
 import android.graphics.Point
 import android.provider.DocumentsContract.Document
+import com.transformer.anyformat.core.App
 import com.transformer.anyformat.core.Converter
 import com.transformer.anyformat.core.FileKind
 import com.transformer.anyformat.core.Paper
 import com.transformer.anyformat.core.Paths
+import com.transformer.anyformat.core.Prefs
 import com.transformer.anyformat.core.Samples
 import com.transformer.anyformat.core.TargetGroup
+import com.transformer.anyformat.ui.Doors
 import com.transformer.anyformat.ui.FileLook
 import com.transformer.anyformat.ui.FilesProvider
 import com.transformer.anyformat.ui.Folders
 import com.transformer.anyformat.ui.Grid
+import com.transformer.anyformat.ui.MainActivity
 import com.transformer.anyformat.ui.DownloaderCare
 import com.transformer.anyformat.ui.addressOf
 import com.transformer.anyformat.ui.shared
@@ -111,6 +116,35 @@ class FilesTest {
         val good = """{"javascript":"[2,4] 21","solver":true,"ssl":"OpenSSL","python":"3.13","yt-dlp":"1","gallery-dl":"2","sites":1800}"""
         assertTrue(DownloaderCare.report(Json.parseToJsonElement(good).jsonObject).startsWith("Everything works."))
         assertTrue("page scripts" in DownloaderCare.report(Json.parseToJsonElement(good.replace("21", "20")).jsonObject))
+    }
+
+    /** Who deletes the picture on the screen wants to see the others, and not the folder. */
+    @Test fun neighboursOfAPicture() {
+        val all = listOf("a.jpg", "b.jpg", "c.jpg").map { put(it) }
+        put("a.txt")
+        Prefs.set("sort", "name")
+        try {
+            assertEquals(all, FileLook.neighbours(all[1]))
+            all[1].delete()
+            assertEquals("those around the one that's gone", listOf(all[0], all[2]), FileLook.neighbours(all[1]))
+            val hidden = put(".hidden.jpg")
+            assertEquals("one that isn't in the list stays alone", listOf(hidden), FileLook.neighbours(hidden))
+            all[0].delete(); all[2].delete()
+            assertEquals(emptyList<File>(), FileLook.neighbours(all[1]))
+        } finally { Prefs.set("sort", null) }
+    }
+
+    /** What another app sent is done once. The list of recent apps starts the app with the same words again. */
+    @Test fun whatWasSharedIsTakenOnce() {
+        val sent = Intent(Intent.ACTION_SEND).setClass(App.context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Look: https://example.com/v")
+        // Without this, activities don't know here which screen they're on.
+        System.setProperty("robolectric.createActivityContexts", "true")
+        try {
+            Doors.open(Doors.Way.Files)
+            Robolectric.buildActivity(MainActivity::class.java, Intent(sent)).create().use { assertEquals(Doors.Way.Download("https://example.com/v"), Doors.way) }
+            Doors.open(Doors.Way.Files)
+            Robolectric.buildActivity(MainActivity::class.java, Intent(sent).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).create().use { assertEquals("nobody sent anything this time", Doors.Way.Files, Doors.way) }
+        } finally { System.clearProperty("robolectric.createActivityContexts"); Doors.enter(Doors.Way.Files); idle(1000) }
     }
 
     /** As the system's Files app does it. */
