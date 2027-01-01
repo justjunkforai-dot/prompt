@@ -142,6 +142,11 @@ struct PlayerCard: View {
         .onChange(of: card.isHere && always) { Frames.shared.hold("player", $0) }
         .task(id: player.tune?.id) { await prepare() }
         // The next cover is there before it's needed.
+        // The covers of what comes next are there before anybody opens the queue.
+        .task(id: player.comingUp.prefix(9).map(\.tune.id)) {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            for entry in player.comingUp.prefix(9) where !Task.isCancelled { _ = await Covers.load(entry.tune, 46) }
+        }
         .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
     }
 

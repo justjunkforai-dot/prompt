@@ -30,6 +30,16 @@ final class TasteTests: XCTestCase {
         XCTAssertFalse(key("तुम ही हो", "Arijit Singh").hasPrefix("|"))
     }
 
+    /// A song without a cover shows the still picture YouTube has of it.
+    func testStillPictures() {
+        let bare = Tune(kind: "song", source: "youtube", key: "abc", title: "T")
+        XCTAssertEqual(bare.stills(48).map(\.absoluteString), ["https://i.ytimg.com/vi/abc/mqdefault.jpg"])
+        XCTAssertEqual(bare.stills(360).map(\.absoluteString), ["https://i.ytimg.com/vi/abc/hq720.jpg", "https://i.ytimg.com/vi/abc/mqdefault.jpg"])
+        XCTAssertEqual(Tune(kind: "song", source: "youtube", key: "abc", title: "T", art: "https://i.ytimg.com/vi/abc/mqdefault.jpg").cover(360)?.lastPathComponent, "hq720.jpg")
+        XCTAssertEqual(Tune(kind: "song", source: "soundcloud", key: "1", title: "T").stills(48), [])
+        XCTAssertEqual(Tune(kind: "album", source: "youtube", key: "MPRE", title: "T").stills(48), [])
+    }
+
     func testTasteFollowsWhatIsHeard() {
         var taste = Taste()
         for n in 0..<5 { taste.heard(listen(song("Loved", n))); taste.heard(listen(song("Hated", n), 0.05, skipped: true, automatic: true)) }
