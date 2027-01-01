@@ -55,8 +55,11 @@ class FingerWalk : Walk() {
     /** Touches it once. [works] has to become true soon; if not, the tap is written down as lost and done again the usual way, so that the walk goes on. */
     private fun answers(name: String, what: BySelector, way: Way, works: () -> Boolean) {
         // The lyrics may have the screen for themselves. Then the first touch only brings the buttons back.
-        if (has(tag("now-close"))) { if (has(tag("lyrics"))) { runCatching { phone.click(width / 2, (height * 0.7).toInt()) }; sleep(500) }; awake(what) }
-        val place = find(what).visibleBounds
+        if (has(tag("now-close"))) { if (has(tag("lyrics"))) { runCatching { phone.click(width / 2, (height * 0.7).toInt()) }; sleep(500) } }
+        // Where the phone is slow, they're gone again while the robot still looks.
+        var place: Rect? = null
+        for (n in 1..5) { place = runCatching { (if (has(tag("now-close")) || has(tag("now-wake"))) awake(what) else find(what)).visibleBounds }.getOrNull(); if (place != null) break }
+        if (place == null) place = find(what).visibleBounds
         taps++
         forget()
         touch(place, way)
