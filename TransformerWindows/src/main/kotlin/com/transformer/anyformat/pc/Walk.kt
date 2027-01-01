@@ -239,7 +239,12 @@ internal object Walk {
         }
         part("replay") { click("side-replay"); delay(1500); shot("replay") }
         part("files") { click("side-files"); find("Holiday.zip"); shot("files"); click("Photo.jpg"); delay(1500); shot("photo"); press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT) }
-        part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings")); repeat(40) { if (see("widgets") == null) { robot.mouseWheel(2); delay(80) } }; delay(500); click("widgets"); delay(800); shot("on this pc") }
+        part("settings") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); delay(1000); shot("settings"); point(find("settings"))
+            // Slowly: where the screen is slow, the list still runs when the wheel has long stopped.
+            fun whole() = see("widgets")?.let { row -> see("settings")?.let { list -> row.height > 40 * scale && row.bottom < list.bottom - 4 && row.top > list.top + 60 * scale } } == true
+            for (n in 0 until 60) { if (whole()) { delay(700); if (whole()) break }; robot.mouseWheel(1); delay(250) }
+            click("widgets"); check("the page about the PC opens") { see("Start with Windows") != null }; delay(500); shot("on this pc")
+            press(KeyEvent.VK_ESCAPE); delay(400); if (see("settings") == null) { press(KeyEvent.VK_CONTROL, KeyEvent.VK_COMMA); find("settings") }; point(find("settings")); repeat(45) { robot.mouseWheel(4); delay(40) }; delay(1200); shot("the last settings") }
         part("shortcuts") { press(KeyEvent.VK_F1); delay(700); shot("keys") }
         part("pulling") {
             val focus = { MusicStore.all.playlists.first { it.name == "Focus" }.tunes.map { it.title } }
