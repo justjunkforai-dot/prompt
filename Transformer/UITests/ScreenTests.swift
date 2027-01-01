@@ -791,7 +791,7 @@ extension ScreenTests {
     /// Beside the lyrics the buttons go away after five seconds. Whoever touches one while it fades means that button; later a touch only brings them back.
     func testFadingButtons() throws {
         continueAfterFailure = false
-        start(["-samples", "-fade-seconds", "6"])
+        start(["-samples", "-fade-seconds", "12"])
         XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
         app.buttons["Library"].firstMatch.tap()
         XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
@@ -805,13 +805,13 @@ extension ScreenTests {
         sleep(1)
         let origin = app.coordinate(withNormalizedOffset: .zero)
         func center(_ name: String) -> XCUICoordinate { let place = app.buttons[name].frame; return origin.withOffset(CGVector(dx: place.midX, dy: place.midY)) }
-        let queue = center("now-queue"), lyrics = center("now-lyrics"), words = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let queue = center("now-queue"), lyrics = center("now-lyrics")
         var opened: [Double: Bool] = [:]
-        for wait in [0.3, 5.5, 6, 13] {
-            // To the lyrics, whether the buttons are there or not.
-            for _ in 0..<5 where !(app.buttons["now-lyrics"].exists && app.buttons["now-lyrics"].isSelected) { lyrics.tap(); usleep(900_000) }
-            sleep(1)
-            words.tap()
+        for wait in [0.3, 6.5, 8, 21] {
+            // The five seconds begin when the lyrics come. A touch on a line wouldn't do: it only winds the song.
+            if app.buttons["now-lyrics"].isSelected { lyrics.tap(); sleep(1) }
+            XCTAssertFalse(app.buttons["now-lyrics"].isSelected)
+            lyrics.tap()
             let began = Date()
             usleep(UInt32(wait * 1_000_000))
             queue.tap()
@@ -823,9 +823,9 @@ extension ScreenTests {
             XCTAssert(app.buttons["now-queue"].exists, "after a touch the buttons are there")
         }
         XCTAssertEqual(opened[0.3], true, "the queue opens")
-        XCTAssertEqual(opened[5.5], true, "while they fade")
-        XCTAssertEqual(opened[6], true, "while they fade")
-        XCTAssertEqual(opened[13], false, "a touch on nothing only brings the buttons back")
+        XCTAssertEqual(opened[6.5], true, "while they fade")
+        XCTAssertEqual(opened[8], true, "while they fade")
+        XCTAssertEqual(opened[21], false, "a touch on nothing only brings the buttons back")
     }
 
     /// Everything that moves, one after the other.
