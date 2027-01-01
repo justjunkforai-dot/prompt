@@ -46,7 +46,7 @@ abstract class Walk {
     @After fun end() { phone.setOrientationNatural(); phone.unfreezeRotation(); shell("settings put system font_scale 1.0") }
 
     /** Starts the app as if it had just been installed. */
-    protected fun start(wishes: String = "samples", tab: String? = null, tries: Int = 3) {
+    protected fun start(wishes: String = "samples", tab: String? = null) {
         shell("am force-stop $APP")
         shell("pm clear $APP")
         shell("rm -rf /sdcard/Download/Transformer")
@@ -55,8 +55,14 @@ abstract class Walk {
         for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
         shell("setprop debug.transformer.start ${wishes.replace(' ', ',')}")
         open()
-        // The system was late with it: then half of the samples are gone.
-        if ("samples" in wishes && tries > 1) { sleep(1200); if ("Report.docx" !in shell("ls -R /sdcard/Android/data/$APP/files")) { say("the system took the samples away, once more"); return start(wishes, tab, tries - 1) } }
+        // The system was late with it: then half of the samples are gone. The app makes them again whenever it starts. Emptying it again would only bring the system back.
+        if ("samples" in wishes) for (n in 1..6) {
+            sleep(1500)
+            val there = shell("ls -R /sdcard/Android/data/$APP/files")
+            if (listOf("Budget.csv", "Holiday.zip", "Notes.txt", "Photo.jpg", "Report.docx", "Harbour.wav", "Morning Light.wav", "Night Train.wav").all { it in there }) break
+            say("the system took the samples away, once more")
+            shell("am force-stop $APP"); sleep(1500); open()
+        }
         tab?.let { tap(By.desc(it)) }
     }
     protected fun open() {
