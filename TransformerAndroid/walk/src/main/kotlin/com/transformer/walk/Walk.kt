@@ -141,6 +141,8 @@ abstract class Walk {
     }
     protected fun say(text: String) { android.util.Log.i("WALK", text); println("CHECKED $text") }
     protected fun tell(what: String) {
+        // Otherwise it waits ten seconds before every single word while music plays: a quarter of an hour for one screen.
+        patient(false)
         val names = phone.findObjects(By.pkg(APP)).mapNotNull { one -> runCatching { listOfNotNull(one.resourceName, one.contentDescription, one.text).filter { it.isNotEmpty() }.joinToString("/").takeIf { it.isNotEmpty() } }.getOrNull() }
         say("screen $what: " + names.distinct().joinToString(" | ").take(3000))
     }

@@ -63,10 +63,12 @@ class MusicWalk : Walk() {
         find(tag("mini-player"))
         // A swipe skips, and that's all it does.
         sleep(1000)
+        // The three songs go round, so on a slow computer it may be any of them by now.
+        val song = find(tag("mini-player")).contentDescription
         find(tag("mini-player")).swipe(Direction.LEFT, 0.7f)
         sleep(2000)
         assertFalse("a swipe on the small player shouldn't open the big one", has(tag("now-close")))
-        assertFalse("a swipe to the left should skip", find(tag("mini-player")).contentDescription.contains("Harbour"))
+        assertFalse("a swipe to the left should skip $song", find(tag("mini-player")).contentDescription == song)
         phone.pressBack()
         seek(tag("playlist-Evening")).click()
         find(tag("play-all"))
