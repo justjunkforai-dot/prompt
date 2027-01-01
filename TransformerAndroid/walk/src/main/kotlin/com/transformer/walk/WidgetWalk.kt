@@ -48,7 +48,8 @@ class WidgetWalk : Walk() {
         seek(By.desc("Add Record player"))
         sleep(600); snap("90-widgets-page")
         tap(By.desc("Add Record player"))
-        val yes = By.text(Pattern.compile("(?i)add( to home screen| automatically)?"))
+        // Older ones have the same words above it.
+        val yes = By.clickable(true).text(Pattern.compile("(?i)add( to home screen| automatically)?"))
         assumeTrue("this home screen takes no widgets from apps", has(yes, 15))
         sleep(1500); snap("91-may-it")
         patient(false)
