@@ -1,5 +1,6 @@
 package com.transformer.anyformat
 
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -131,6 +132,30 @@ class LyricsTest : PlayerFilms() {
         rule.onNodeWithTag("lyrics").performTouchInput { click(Offset(width * 0.5f, height * 0.7f)) }
         go(100)
         rule.onNodeWithTag("now-wake").assertDoesNotExist()
+    }
+
+    /** Whoever reaches for a button while it fades away means that button, at the place where it was. */
+    @Test fun aTapWhileTheyFade() {
+        starts(35.0)
+        fun place(name: String) = rule.onNodeWithTag(name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val queue = place("now-queue"); val words = place("now-lyrics"); val pause = place("now-toggle")
+        val lost = ArrayList<String>()
+        fun tap(at: Offset, name: String, late: Long, works: () -> Boolean) {
+            set { CardState.side = CardState.Side.lyrics; player("isPlaying", true) }; go(700)
+            rule.onNodeWithTag("lyrics").performTouchInput { click(Offset(width * 0.5f, height * 0.7f)) }
+            go(5000 + late); rule.onRoot().performTouchInput { click(at) }; go(300)
+            if (!works()) lost += "$name after $late ms"
+            if (rule.onAllNodesWithTag("now-wake").fetchSemanticsNodes().isNotEmpty()) lost += "$name after $late ms: they went on fading"
+        }
+        for (late in listOf(-60L, 60L, 140L, 220L, 300L, 380L)) {
+            tap(queue, "queue", late) { CardState.side == CardState.Side.queue }
+            tap(words, "lyrics", late) { CardState.side == CardState.Side.cover }
+            tap(pause, "pause", late) { !Player.isPlaying }
+        }
+        assertEquals(emptyList<String>(), lost)
+        // Long gone: then a touch only brings them back.
+        tap(queue, "queue", 1200) { CardState.side == CardState.Side.lyrics }
+        assertEquals(emptyList<String>(), lost)
     }
 
     @Test fun plain() { starts(10.0, timed = false); look(); Words.stub = { Lyrics(emptyList(), false) }; Words.forget(); rule.runOnUiThread { player("index", 1) }; settles(); look(); film("lyrics-plain", 2, 420) }

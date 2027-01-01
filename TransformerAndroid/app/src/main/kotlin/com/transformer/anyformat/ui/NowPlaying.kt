@@ -57,6 +57,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,17 +72,20 @@ import kotlinx.coroutines.delay
 /** Puts something at a place of the big player, in dp. Whatever moves it is asked while drawing. */
 internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> Unit = {}): Modifier = graphicsLayer { translationX = place.left * u; translationY = place.top * u; move() }.requiredSizeOf(place.width * u, place.height * u, u)
 
+/** Moves the picture only. What's touched stays where it was. */
+private fun Modifier.sinks(by: () -> Float): Modifier = drawWithContent { translate(top = by()) { this@drawWithContent.drawContent() } }
+
 /** What the big player shows. The cover and the three big buttons aren't in here: they fly above it, because the small player has them too. */
-@Composable internal fun NowPlaying(tune: Tune, face: Shown, quiet: MutableState<Boolean>, vinyl: MutableState<Boolean>) {
+@Composable internal fun NowPlaying(tune: Tune, face: Shown, quiet: MutableState<Boolean>, isAway: Boolean, vinyl: MutableState<Boolean>) {
     val u = face.u
     val side = CardState.side
     val isLyrics = side == CardState.Side.lyrics
-    val isQuiet = quiet.value && isLyrics
+    val isQuiet = isAway && isLyrics
     /** Goes up with every touch, so that the controls stay a while. */
     var touches by remember { mutableIntStateOf(0) }
     val touched = { touches++; quiet.value = false }
     val context = LocalContext.current
-    LaunchedEffect(isLyrics, Player.isPlaying, touches, tune.id, Player.isOpen) {
+    LaunchedEffect(isLyrics, Player.isPlaying, touches, tune.id, Player.isOpen, quiet.value) {
         // Whoever sings along needs the words, not the buttons. Whoever listens to a screen reader needs the buttons.
         if (!isLyrics || !Player.isPlaying || !Player.isOpen || context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) { quiet.value = false; return@LaunchedEffect }
         delay(5000)
@@ -98,7 +103,7 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
     Names(tune, face)
     Actions(tune, face, vinyl) { quiet.value = false }
     val controls = face.plans.let { if (side == CardState.Side.cover) it.cover else it.other }.controls
-    Column(Modifier.at(controls, u) { alpha = ramp(face.part, 0.5f, 0.95f) * (1 - face.moves.quiet.value).coerceIn(0f, 1f); translationY += face.sunk + 30 * u * face.moves.quiet.value }.then(if (isQuiet) Modifier.clearAndSetSemantics {} else Modifier)) {
+    Column(Modifier.sinks { 30 * u * face.moves.quiet.value }.at(controls, u) { alpha = ramp(face.part, 0.5f, 0.95f) * (1 - face.moves.quiet.value).coerceIn(0f, 1f); translationY += face.sunk }.then(if (isQuiet) Modifier.clearAndSetSemantics {} else Modifier)) {
         Scrubber(touched)
         Spacer(Modifier.height(92.dp))
         if (!whole.isShort) VolumeBar(touched)
@@ -184,9 +189,9 @@ internal fun Modifier.at(place: Rect, u: Float, move: GraphicsLayerScope.() -> U
 /** Play and the two beside it. They travel all the way from the small player to their places in the big one. */
 @Composable internal fun Buttons(face: Shown, hides: Boolean) {
     val isOpen = Player.isOpen
-    fun Modifier.flies(room: Float, from: Float, light: () -> Float, place: () -> Offset): Modifier = graphicsLayer {
+    fun Modifier.flies(room: Float, from: Float, light: () -> Float, place: () -> Offset): Modifier = sinks { 30 * face.u * face.moves.quiet.value * face.part }.graphicsLayer {
         val spot = place()
-        translationX = spot.x - room / 2 * face.u; translationY = spot.y - room / 2 * face.u + 30 * face.u * face.moves.quiet.value * face.part
+        translationX = spot.x - room / 2 * face.u; translationY = spot.y - room / 2 * face.u
         scaleX = mix(from, 1f, face.part); scaleY = scaleX
         alpha = light() * mix(1f, 1 - face.moves.quiet.value, face.part).coerceIn(0f, 1f)
     }

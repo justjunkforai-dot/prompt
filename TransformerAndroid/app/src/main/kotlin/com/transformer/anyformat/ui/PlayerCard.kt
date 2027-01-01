@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -185,6 +187,10 @@ private class Part(private val rect: Rect, private val corner: Float) : Shape {
     LaunchedEffect(isCover) { moves.side.go(if (isCover) 0f else 1f, Springs.swap) }
     val quiet = remember { mutableStateOf(false) }
     LaunchedEffect(quiet.value) { moves.quiet.go(if (quiet.value) 1f else 0f, Springs.swap) }
+    // While they fade away the buttons still count: a finger that's on its way means the button it saw.
+    var isLate by remember { mutableStateOf(false) }
+    LaunchedEffect(quiet.value) { if (quiet.value) delay(450); isLate = quiet.value }
+    val isAway = quiet.value && isLate
     val hasSpot by remember { derivedStateOf { CardState.spot != null } }
     moves.high = whole.height
     val corner = remember(view.rootWindowInsets) { screenCorner(view) }
@@ -219,19 +225,20 @@ private class Part(private val rect: Rect, private val corner: Float) : Shape {
         clip = part < 1f
         shape = if (part < 1f) Part(now.card(part), now.corner(part)) else RectangleShape
         alpha = now.light * if (part > 0f) 1f else CardState.here
-    }.pointerInput(Unit) { pulls(moves) { touch.value } }
+    }.pointerInput(Unit) { awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press && quiet.value && !isLate) quiet.value = false } }
+        .pointerInput(Unit) { pulls(moves) { touch.value } }
         .semantics { if (isUp) { paneTitle = "Player"; dismiss("Close the player") { moves.settle(0f); true } } }) {
         if (isMade) Box(Modifier.fillMaxSize().placedIf { isUp }) {
             Light(tune, face, isUp)
             // Under the letters: on wide screens it reaches as far as them.
             Box(Modifier.onCover(face, breath, { 1f }, { hides.value })) { StageGlow(stage, true) }
-            NowPlaying(tune, face, quiet, vinyl)
+            NowPlaying(tune, face, quiet, isAway, vinyl)
         }
         // It would only get in the way of a screen reader when it's covered.
         val isSmall by remember { derivedStateOf { moves.open.value < 0.5f } }
         if (hasSpot && isSmall) MiniNames(tune, face)
         Cover(tune, face, breath, { hides.value }, stage, vinyl)
-        Buttons(face, quiet.value && !isCover)
+        Buttons(face, isAway && !isCover)
         if (isMade) Box(Modifier.fillMaxSize().placedIf { isUp }) { Film(face) }
         if (isUp) Notice(Player.isOpen, Modifier, Modifier.layout { what, limits ->
             // Above the cover, or over the lower end of the list: never over the names.
