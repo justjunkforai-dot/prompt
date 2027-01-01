@@ -26,9 +26,14 @@ for _ in $(seq 120); do [ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev
 "${adb[@]}" shell rm -rf /data/local/tmp/walk
 only=()
 if [ -n "${ONLY:-}" ]; then only=(-e class "$(tr ',' '\n' <<< "$ONLY" | sed 's/^ */com.transformer.walk./' | paste -sd,)"); fi
-timeout 1800 "${adb[@]}" shell am instrument -w -r "${only[@]}" com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || { [ $? -ne 124 ] || echo "OUT OF TIME" >> "$OUT/walk.txt"; }
-"${adb[@]}" logcat -d > "$OUT/logcat.txt" || true
-"${adb[@]}" pull /data/local/tmp/walk "$OUT/screens" > /dev/null || true
+# It says what it's doing while it does it, and when the emulator dies there's no use in waiting.
+( while kill -0 $PHONE 2>/dev/null; do sleep 2; done; echo "THE EMULATOR DIED" | tee -a "$OUT/walk.txt"; "${adb[@]}" kill-server 2>/dev/null ) &
+WATCH=$!
+trap 'kill $WATCH $PHONE 2>/dev/null || true' EXIT
+timeout ${LONGEST:-1800} "${adb[@]}" shell am instrument -w -r "${only[@]}" com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || { [ $? -ne 124 ] || echo "OUT OF TIME" >> "$OUT/walk.txt"; }
+timeout 60 "${adb[@]}" logcat -d > "$OUT/logcat.txt" || true
+timeout 120 "${adb[@]}" pull /data/local/tmp/walk "$OUT/screens" > /dev/null || true
+if grep -q "THE EMULATOR DIED" "$OUT/walk.txt"; then tail -n 30 "$OUT/emulator.log" | cut -c1-300; fi
 # In plain words
 python3 - "$OUT" "$API" <<'PY'
 import re, sys, pathlib

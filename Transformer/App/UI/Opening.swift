@@ -128,8 +128,12 @@ struct OpeningLayer: View {
         let back = 1 - 0.10 * sin(min(1, flight / 0.24) * .pi)
         let run: Double = min(1, max(0, (flight - 0.16) / 0.84))
         let grown = CGFloat(exp(log(far) * pow(run, 1.9)) * back), scale = unit * grown
-        let move = CGAffineTransform(translationX: middle.x, y: middle.y + (470 - 512) * unit).scaledBy(x: scale, y: scale).translatedBy(x: -512, y: -470)
-        let hole = Sign.whole.applying(move), open = min(1, max(0, (flight - 0.10) / 0.30))
+        let low = middle.y + (470 - 512) * unit
+        let move = CGAffineTransform(translationX: middle.x, y: low).scaledBy(x: scale, y: scale).translatedBy(x: -512, y: -470)
+        // The T becomes fifty times as large as the screen. Only what's on the screen of it is drawn, with a little more around it, so that the glow of the cut isn't seen.
+        let more: CGFloat = 48
+        let seen = CGRect(x: (-more - middle.x) / scale + 512, y: (-more - low) / scale + 470, width: (size.width + 2 * more) / scale, height: (size.height + 2 * more) / scale)
+        let hole = Path(Sign.whole.cgPath.intersection(CGPath(rect: seen, transform: nil))).applying(move), open = min(1, max(0, (flight - 0.10) / 0.30))
         // Everything but the T stays dark.
         var wall = hole
         wall.addPath(all)

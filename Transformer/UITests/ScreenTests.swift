@@ -1379,7 +1379,13 @@ extension ScreenTests {
         playHarbour(["-record-in-steps", "YES"])
         sleep(4)
         XCUIDevice.shared.press(.home)
-        sleep(6)
+        sleep(2)
+        // It comes back to the page with the app, and the widgets may be on another one.
+        func isHere() -> Bool { [pause, play].contains { $0.exists && area.contains($0.frame) } }
+        if !isHere() { XCUIDevice.shared.press(.home); sleep(2) }
+        for _ in 0..<4 where !isHere() { board.swipeLeft(); sleep(1) }
+        XCTAssert(isHere(), "the widgets should still be there")
+        sleep(4)
         snap("94-vinyl-in-steps")
         _ = moves("in steps")
     }

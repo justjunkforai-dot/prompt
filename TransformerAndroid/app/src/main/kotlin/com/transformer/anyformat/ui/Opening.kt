@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.App
+import com.transformer.anyformat.core.Wished
 import kotlin.math.ln
 import kotlin.math.exp
 import kotlin.math.max
@@ -56,8 +57,11 @@ internal fun Modifier.opensUp(): Modifier = if (Opening.isOver) this else graphi
             // The first pictures of an app take their time. It waits until they come quickly, but not for long.
             var last = withFrameNanos { it }; val begin = last; var quick = 0
             while (quick < 2 && last - begin < 450_000_000) { val now = withFrameNanos { it }; if (now - last < 40_000_000) quick++ else quick = 0; last = now }
+            // And where drawing takes too long, the app is worth more than its opening.
+            val late = last + ((Opening.comes + Opening.FLIES - Opening.time) * 2e9f).toLong()
             while (Opening.time < Opening.comes + Opening.FLIES) {
                 val now = withFrameNanos { it }
+                if (now > late) break
                 // One that's late doesn't make it jump.
                 Opening.time += ((now - last) / 1e9f).coerceAtMost(0.034f); last = now
             }
@@ -65,7 +69,7 @@ internal fun Modifier.opensUp(): Modifier = if (Opening.isOver) this else graphi
         }
     }
     val whole = remember { Path().apply { val other = Path().apply { addPath(Streams.edge); transform(Matrix().apply { translate(1024f, 0f); scale(-1f, 1f) }) }; op(Streams.edge, other, PathOperation.Union) } }
-    val hole = remember { Path() }; val move = remember { Matrix() }
+    val hole = remember { Path() }; val move = remember { Matrix() }; val frame = remember { Path() }; val seen = remember { Path() }
     Spacer(Modifier.fillMaxSize().smooth().drawBehind {
         val flight = Opening.flight
         if (Frames.still) { drawRect(Theme.ink, alpha = 1 - flight); return@drawBehind }
@@ -74,7 +78,7 @@ internal fun Modifier.opensUp(): Modifier = if (Opening.isOver) this else graphi
         if (flight <= 0f) {
             drawRect(Theme.ink)
             val at = Offset((size.width - side) / 2, (size.height - side) / 2)
-            if (Opening.hasSign) return@drawBehind streams(side, at)
+            if (Opening.hasSign) { if ("no-sign" !in Wished.all) streams(side, at); return@drawBehind }
             val part = (Opening.time / Opening.comes).coerceIn(0f, 1f)
             // One after the other, fast at first.
             fun come(from: Float) = (1 - (1 - ((part - from) / (1 - from)).coerceIn(0f, 1f)).pow(2.6f))
@@ -90,16 +94,21 @@ internal fun Modifier.opensUp(): Modifier = if (Opening.isOver) this else graphi
         val grown = exp(ln(end) * ((flight - 0.16f) / 0.84f).coerceIn(0f, 1f).pow(1.9f)) * back
         val scale = unit * grown
         move.reset(); move.translate(center.x, center.y + (470 - 512) * unit); move.scale(scale, scale); move.translate(-512f, -470f)
-        hole.rewind(); hole.addPath(whole); hole.transform(move)
+        // The T becomes fifty times as large as the screen. Only what's on the screen of it is ever given to the graphics card, with a little more around it, so that the glow of the cut isn't seen.
+        val more = 48.dp.toPx(); val low = center.y + (470 - 512) * unit
+        frame.rewind(); frame.addRect(Rect((-more - center.x) / scale + 512, (-more - low) / scale + 470, (size.width + more - center.x) / scale + 512, (size.height + more - low) / scale + 470))
+        seen.op(whole, frame, PathOperation.Intersect)
+        hole.rewind(); hole.addPath(seen); hole.transform(move)
         val open = ((flight - 0.10f) / 0.30f).coerceIn(0f, 1f)
         // Everything but the T stays dark.
         hole.fillType = PathFillType.EvenOdd
         hole.addRect(Rect(-2f, -2f, size.width + 2, size.height + 2))
-        drawPath(hole, Theme.ink)
+        if ("no-wall" !in Wished.all) drawPath(hole, Theme.ink)
         // The T itself turns from paint into glass.
-        if (open < 1f) streams(side * grown, Offset(center.x - 512 * scale, center.y + (470 - 512) * unit - 470 * scale), light = 1 - soft(open))
+        if (open < 1f && "no-sign" !in Wished.all) streams(side * grown, Offset(center.x - 512 * scale, center.y + (470 - 512) * unit - 470 * scale), light = 1 - soft(open))
         // And its edge glows in all its colours as it flies by.
-        hole.rewind(); hole.addPath(whole); hole.transform(move)
+        hole.rewind(); hole.addPath(seen); hole.transform(move)
+        if ("no-rim" in Wished.all) return@drawBehind
         val rim = open * (1 - flight).pow(0.6f)
         val colors = Streams.cool.take(3) + Streams.warm.take(3).reversed()
         val brush = Brush.horizontalGradient(colors, center.x - 320 * scale.coerceAtMost(size.width / 300), center.x + 320 * scale.coerceAtMost(size.width / 300))

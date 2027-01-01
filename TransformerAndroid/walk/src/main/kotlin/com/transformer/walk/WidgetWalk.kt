@@ -29,7 +29,10 @@ class WidgetWalk : Walk() {
     /** New ones may land on the page beside the first. */
     private fun onTheHomeScreen(): UiObject2 {
         phone.pressHome(); sleep(1500)
-        for (n in 0..3) { if (has(play, 4)) return find(play); swipe(0.85, 0.35, 0.15, 0.35); sleep(1200) }
+        for (n in 0..3) { if (has(play, 4)) return find(play); snap("page-$n"); swipe(0.85, 0.35, 0.15, 0.35); sleep(1200) }
+        // Or on one before it.
+        for (n in 4..8) { if (has(play, 2)) return find(play); snap("page-$n"); swipe(0.15, 0.35, 0.85, 0.35); sleep(1200) }
+        say("the widgets in use: " + shell("dumpsys appwidget").substringAfter("Widgets:").lines().filter { "provider=" in it || "host" in it || "options" in it || "views" in it }.joinToString(" | ") { it.trim() }.take(1500))
         return find(play, 3)
     }
 
