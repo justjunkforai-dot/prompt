@@ -16,6 +16,13 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +66,9 @@ object SideBar {
     val WIDE = 236.dp; val SLIM = 66.dp; val EDGE = 10.dp
 }
 
+/** How high a line is. A laptop's window is low, and the playlists shouldn't have to hide. */
+private val LocalLine = staticCompositionLocalOf { 38.dp }
+
 private fun open(route: MusicRoute?) { Player.isOpen = false; Library.tool = null; Zoom.source = null; Library.tab = Library.Tab.music; Library.music = listOfNotNull(route) }
 private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if (route == null) Library.music.isEmpty() else Library.music.firstOrNull() == route)
 
@@ -68,9 +78,11 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
     val shape = RoundedCornerShape(20.dp)
     var isNaming by remember { mutableStateOf(false) }
     val all = MusicStore.all
-    Column(modifier.width(width).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).testTag("side")) {
+    val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 800.dp
+    val list = rememberLazyListState()
+    CompositionLocalProvider(LocalLine provides if (isLow) 32.dp else 38.dp) { Column(modifier.width(width).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).testTag("side")) {
         Head(isSlim)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 9.dp, end = 9.dp, bottom = 10.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().fadesOut(list), list, contentPadding = PaddingValues(start = 9.dp, end = 9.dp, bottom = 10.dp)) {
             item { Line("Home", Icons.Rounded.Home, isHere(null), isSlim) { open(null) } }
             item { Line("Search", Icons.Rounded.Search, isHere(MusicRoute.Search), isSlim, tag = "side-search") { open(MusicRoute.Search) } }
             if (Fresh.mix != null) item { Line("Just out", Icons.Rounded.Bolt, isHere(MusicRoute.MixOf("fresh")), isSlim) { open(MusicRoute.MixOf("fresh")) } }
@@ -96,12 +108,37 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
         }
         Column(Modifier.padding(horizontal = 9.dp).padding(bottom = 9.dp)) {
             Spacer(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().height(0.7.dp).background(Color.White.copy(0.09f)))
-            Line("Files", Icons.Rounded.Folder, Library.tab == Library.Tab.files, isSlim, tag = "side-files") { Player.isOpen = false; Library.tool = null; if (Library.tab == Library.Tab.files) Library.path = emptyList() else Library.tab = Library.Tab.files }
-            Line("Get from a link", Icons.Rounded.Link, false, isSlim, tag = "side-link") { Player.isOpen = false; Doors.open(Doors.Way.Paste) }
-            Line("Settings", Icons.Rounded.Settings, false, isSlim, tag = "side-settings") { Settings.isOpen = true }
+            val files = { Player.isOpen = false; Library.tool = null; if (Library.tab == Library.Tab.files) Library.path = emptyList() else Library.tab = Library.Tab.files }
+            val link = { Player.isOpen = false; Doors.open(Doors.Way.Paste) }
+            val settings = { Settings.isOpen = true }
+            val isHere = Library.tab == Library.Tab.files
+            if (isLow && !isSlim) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Foot("Files", Icons.Rounded.Folder, isHere, "side-files", files); Foot("Get from a link", Icons.Rounded.Link, false, "side-link", link); Foot("Settings", Icons.Rounded.Settings, false, "side-settings", settings)
+            } else {
+                Line("Files", Icons.Rounded.Folder, isHere, isSlim, tag = "side-files", onTap = files)
+                Line("Get from a link", Icons.Rounded.Link, false, isSlim, tag = "side-link", onTap = link)
+                Line("Settings", Icons.Rounded.Settings, false, isSlim, tag = "side-settings", onTap = settings)
+            }
         }
-    }
+    } }
     if (isNaming) NameQuestion("New playlist", "Create", close = { isNaming = false }) { open(MusicRoute.Playlist(MusicStore.makePlaylist(it).id)) }
+}
+
+/** Where there's more, the lines fade away instead of being cut. */
+private fun Modifier.fadesOut(list: LazyListState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+    val edge = 26.dp.toPx()
+    val above = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, edge)
+    val below = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - edge, size.height)
+    onDrawWithContent {
+        drawContent()
+        if (list.canScrollBackward) drawRect(above, size = Size(size.width, edge), blendMode = BlendMode.DstIn)
+        if (list.canScrollForward) drawRect(below, Offset(0f, size.height - edge), Size(size.width, edge), blendMode = BlendMode.DstIn)
+    }
+}
+
+/** One of the three at the bottom of a low window. */
+@Composable private fun RowScope.Foot(name: String, icon: ImageVector, on: Boolean, tag: String, onTap: () -> Unit) = Box(Modifier.weight(1f)) {
+    Hint(name) { SideRow(on, false, tag, name, Modifier, onTap) { Icon(icon, null, Modifier.fillMaxWidth().size(19.dp), if (on) Color.White else Color.White.copy(0.72f)) } }
 }
 
 /** The name of the app, and the way to anything. */
@@ -143,7 +180,7 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
 
 @Composable private fun Heading(text: String, isSlim: Boolean, end: @Composable RowScope.() -> Unit = {}) =
     if (isSlim) Spacer(Modifier.padding(horizontal = 12.dp, vertical = 9.dp).fillMaxWidth().height(0.7.dp).background(Color.White.copy(0.10f)))
-    else Row(Modifier.fillMaxWidth().padding(start = 11.dp, end = 2.dp, top = 12.dp).height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+    else Row(Modifier.fillMaxWidth().padding(start = 11.dp, end = 2.dp, top = if (LocalLine.current < 38.dp) 6.dp else 12.dp).height(30.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Theme.third, maxLines = 1, softWrap = false)
         end()
     }
@@ -154,7 +191,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
     val place = if (takes != null) Modifier.takesSongs(tag, takes) { songs -> MusicStore.likeAll(songs); CardState.hearts++; Player.say(if (songs.size == 1) "Liked “${songs[0].title}”" else "Liked ${songs.size} songs") } else Modifier
     val row: @Composable () -> Unit = {
         SideRow(on, SongDrag.over == tag, tag, name, place, onTap) {
-            Box(Modifier.size(if (isSlim) 48.dp else 24.dp, 38.dp), Alignment.Center) { Icon(icon, null, Modifier.size(19.dp), if (on) Color.White else Color.White.copy(0.72f)) }
+            Box(Modifier.size(if (isSlim) 48.dp else 24.dp, LocalLine.current), Alignment.Center) { Icon(icon, null, Modifier.size(19.dp), if (on) Color.White else Color.White.copy(0.72f)) }
             if (!isSlim) {
                 Text(name, Modifier.weight(1f), style = word, color = if (on) Color.White else Color.White.copy(0.84f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 if (count > 0) Text("$count", style = Type.caption.even, color = Theme.third, maxLines = 1)
@@ -170,7 +207,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
     val hovered by source.collectIsHoveredAsState()
     val light by animateFloatAsState(if (takes) 0.26f else if (on) 0.14f else if (hovered || held.isOpen) 0.07f else 0f, tween(if (hovered || on) 80 else 200), label = "line")
     Row(modifier.fillMaxWidth().hoverable(source).drawBehind { if (light > 0.004f) drawRoundRect(Color.White, cornerRadius = CornerRadius(11.dp.toPx()), alpha = light) }
-        .rightClick(held).tapOrHold(held, 0.985f, onTap = onTap).testTag(tag).semantics { selected = on; contentDescription = name }.heightIn(min = 38.dp).padding(horizontal = if (SideBar.isSlim) 0.dp else 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, content)
+        .rightClick(held).tapOrHold(held, 0.985f, onTap = onTap).testTag(tag).semantics { selected = on; contentDescription = name }.heightIn(min = LocalLine.current).padding(horizontal = if (SideBar.isSlim) 0.dp else 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, content)
 }
 
 @Composable private fun ListLine(playlist: MusicStore.Playlist, isSlim: Boolean, plays: Boolean) {
@@ -183,7 +220,7 @@ private val word = Type.subheadline.copy(fontWeight = FontWeight.Medium)
                 val count = MusicStore.add(songs, playlist.id)
                 Player.say(if (count == 0) "It's already in “${playlist.name}”" else "Added to “${playlist.name}”")
             }, { open(route) }, held) {
-                Box(Modifier.size(if (isSlim) 48.dp else 30.dp, 40.dp), Alignment.Center) { if (playlist.tunes.isEmpty() && playlist.picture == null) Box(Modifier.size(30.dp).pane(7.dp), Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.size(16.dp), Theme.second) } else PlaylistCover(playlist.tunes, Modifier.size(30.dp), 7.dp, playlist.picture) }
+                Box(Modifier.size(if (isSlim) 48.dp else 30.dp, LocalLine.current + if (LocalLine.current < 38.dp) 4.dp else 2.dp), Alignment.Center) { if (playlist.tunes.isEmpty() && playlist.picture == null) Box(Modifier.size(30.dp).pane(7.dp), Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.size(16.dp), Theme.second) } else PlaylistCover(playlist.tunes, Modifier.size(30.dp), 7.dp, playlist.picture) }
                 if (!isSlim) {
                     Text(playlist.name, Modifier.weight(1f), style = word, color = if (isHere(route)) Color.White else Color.White.copy(0.84f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     if (plays) PlayingBars(Modifier.size(15.dp))

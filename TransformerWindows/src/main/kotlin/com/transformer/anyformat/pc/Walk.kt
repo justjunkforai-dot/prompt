@@ -280,6 +280,14 @@ internal object Walk {
             check("the title bar takes the window along") { kotlin.math.abs(now.x - before.x + 40) < 12 && kotlin.math.abs(now.y - before.y - 30) < 12 }
             pull(40, -30); window.bounds = old; delay(500)
         }
+        part("low") {
+            // A laptop: its playlists are still in sight, and the three at the bottom stand side by side.
+            val old = window.size; window.setSize(1280, 672); delay(1200); rest(); shot("low window")
+            val files = find("side-files"); val list = see("playlist-Night drive")
+            check("a laptop shows the playlists") { list != null && list.bottom < files.top }
+            click("playlist-Night drive"); check("the playlist opens") { Library.music.lastOrNull() is MusicRoute.Playlist }
+            click("side-files"); check("the files open") { Library.tab == Library.Tab.files }; click("side-home"); window.size = old; delay(600)
+        }
         part("narrow") { val old = window.size; click("side-home"); window.setSize(860, 640); delay(1200); rest(); shot("small window"); window.size = old; delay(600) }
         CardState.side = CardState.Side.cover
         part("mistakes") {
