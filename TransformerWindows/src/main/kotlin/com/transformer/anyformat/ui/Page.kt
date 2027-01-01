@@ -65,6 +65,8 @@ val side: Dp @Composable get() = if (LocalWide.current) SIDE else SIDE - AIR
         Box(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.padding(start = edges.left + AIR, end = edges.right + AIR)).glassSource(source)) { content(PaddingValues(top = top + 4.dp, bottom = maxOf(LocalBars.current, with(density) { lowest.toDp() }) + 20.dp)) }
     }
     Spacer(Modifier.fillMaxWidth().height(top + 26.dp).graphicsLayer { alpha = solid() }.background(Brush.verticalGradient(0f to Theme.ink.copy(0.97f), 0.5f to Theme.ink.copy(0.93f), 0.7f to Theme.ink.copy(0.7f), 1f to Color.Transparent)))
+    // Wherever there's no button up here, the window can be taken along.
+    Spacer(Modifier.fillMaxWidth().height(top - 14.dp).movesWindow())
     CompositionLocalProvider(LocalGlass provides source) {
         Row(Modifier.fillMaxWidth().height(top).padding(start = edges.left + SIDE - 6.dp, end = maxOf(edges.right + 18.dp, Frame.CAPTIONS + 14.dp)), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (begin != null) begin() else if (back || Trail.hasLess) Ways()

@@ -17,7 +17,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,16 +54,31 @@ internal suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.is
     while (true) { val now = awaitPointerEvent().changes.first(); if (!now.pressed) return false; if ((now.position - first.position).getDistance() > 3 * density) return true }
 }
 
-/** Empty places up there move the window, and two quick clicks make it as big as the screen. */
-fun Modifier.movesWindow(): Modifier = pointerInput(Unit) {
+/** Empty places up there move the window, and two quick clicks make it as big as the screen. The wheel still turns what lies underneath. */
+fun Modifier.movesWindow(): Modifier = this then Mover
+private data object Mover : ModifierNodeElement<Mover.Node>() {
+    class Node : DelegatingNode(), PointerInputModifierNode {
+        private val inner = delegate(SuspendingPointerInputModifierNode { moves() })
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = inner.onPointerEvent(pointerEvent, pass, bounds)
+        override fun onCancelPointerInput() = inner.onCancelPointerInput()
+        override fun sharePointerInputWithSiblings() = true
+    }
+    override fun create() = Node()
+    override fun update(node: Node) {}
+    override fun InspectorInfo.inspectableProperties() { name = "movesWindow" }
+}
+private suspend fun PointerInputScope.moves() {
     var last = 0L
     awaitEachGesture {
         val first = awaitFirstDown()
         if (!currentEvent.buttons.isPrimaryPressed || Desk.isFull) return@awaitEachGesture
         val window = Frame.window ?: return@awaitEachGesture
+        // Nobody can see what has scrolled away under the header, so nobody wants to click it.
+        first.consume()
         if (first.uptimeMillis - last < 400) { last = 0; Frame.toggle(); return@awaitEachGesture }
         last = first.uptimeMillis
         if (!isPulled(first)) return@awaitEachGesture
+        last = 0
         if (Frame.grab()) return@awaitEachGesture
         val from = window.location; val mouse = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
         while (true) {

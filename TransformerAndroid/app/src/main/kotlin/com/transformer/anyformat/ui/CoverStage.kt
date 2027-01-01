@@ -94,8 +94,8 @@ internal class Slide(var value: Float) {
     if (feels) Leans(stage::tilt)
     val both by rememberUpdatedState(twice); val hold by rememberUpdatedState(held)
     val whole = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    Box(modifier.onPlaced { whole[0] = it }.pointerInput(isBig) {
-        if (!isBig) return@pointerInput
+    // Something that only waits for fingers and does nothing with them still keeps them from what's underneath: on the small player that was the way to open it.
+    Box(modifier.onPlaced { whole[0] = it }.then(if (!isBig) Modifier else Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val finger = awaitFirstDown()
             val side = this.size.width.toFloat()
@@ -133,7 +133,7 @@ internal class Slide(var value: Float) {
             } finally { stage.letGo() }
             if (isTap && stage.tapped(finger.position, side, finger.uptimeMillis)) both(whole[0]?.takeIf { it.isAttached }?.localToWindow(finger.position) ?: finger.position, stage.tints)
         }
-    }) {
+    })) {
         if (mine == null) StageGlow(stage, isBig)
         Spacer(Modifier.fillMaxSize().graphicsLayer {
             stage.moment

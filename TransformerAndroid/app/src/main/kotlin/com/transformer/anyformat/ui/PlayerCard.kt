@@ -292,6 +292,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
     var pull = CardPull.none
     var way = Offset.Zero
     var from = 0f
+    var ended = first.uptimeMillis
+    val wasSmall = moves.goal == 0f && !moves.open.isRunning
     try {
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
@@ -320,13 +322,18 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
                 else -> {}
             }
             if (pull != CardPull.none && pull != CardPull.ignored) change.consume()
+            ended = change.uptimeMillis
             if (!change.pressed) break
         }
         val speed = tracker.calculateVelocity()
         when (pull) {
-            CardPull.card -> moves.release(speed.y)
+            // A thumb that only slipped a little on the small player meant to tap. The threshold isn't in [way].
+            CardPull.card -> if (wasSmall && abs(way.y) < 11 * u && ended - first.uptimeMillis < 280) { TouchLog.saved(); moves.settle(1f) } else moves.release(speed.y)
             CardPull.cover -> moves.aside.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 90 * u || abs(coming) > 260 * u && coming * far >= 0) moves.throwAway(if (far < 0) -1 else 1, now.whole.width) else moves.aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f), speed.x) }
-            CardPull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far >= 0) moves.skip(if (far < 0) -1 else 1, u) else moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f) }
+            CardPull.names -> moves.nudge.value.let { far -> val coming = far + speed.x * 0.16f; if (abs(far) > 70 * u || abs(coming) > 200 * u && coming * far >= 0) moves.skip(if (far < 0) -1 else 1, u) else {
+                moves.nudge.go(0f, Springs.of(0.3f, 0.62f, 0.5f), speed.x * 0.8f)
+                if (abs(far) < 9 * u && ended - first.uptimeMillis < 280) { TouchLog.saved(); moves.settle(1f) }
+            } }
             else -> {}
         }
         pull = CardPull.none

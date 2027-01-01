@@ -58,6 +58,7 @@ abstract class PlayerFilms : ScreenTest() {
     /** Remembers what's on screen now for the next [film]; only a part of it, when [part] (left, top, width, height from 0 to 1) is given. */
     fun look(part: List<Double> = listOf(0.0, 0.0, 1.0, 1.0)) {
         val whole = rule.onRoot().captureToImage().asAndroidBitmap()
+        Sweep.look(rule, "look ${seen.size}")
         seen += Bitmap.createBitmap(whole, (whole.width * part[0]).toInt(), (whole.height * part[1]).toInt(), (whole.width * part[2]).toInt(), (whole.height * part[3]).toInt())
     }
     fun set(what: () -> Unit) { rule.runOnUiThread(what); rule.waitForIdle() }

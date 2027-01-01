@@ -58,7 +58,7 @@ class FingerWalk : Walk() {
         if (has(tag("now-close"))) { if (has(tag("lyrics"))) { runCatching { phone.click(width / 2, (height * 0.7).toInt()) }; sleep(500) }; awake(what) }
         val place = find(what).visibleBounds
         taps++
-        shell("logcat -c")
+        forget()
         touch(place, way)
         // The emulator draws four pictures a second.
         val end = SystemClock.uptimeMillis() + 9000
@@ -123,6 +123,23 @@ class FingerWalk : Walk() {
         done("all buttons")
     }
 
+    /** Somebody has pushed the page up a little. What still looks out from under the header has to answer: it used to be the header that got the touch, and did nothing with it. */
+    @Test fun underTheHeader() {
+        start()
+        for (way in Way.entries) for (far in listOf(22, 34)) {
+            val gear = find(By.desc("Music settings")).visibleBounds; val whole = find(tag("music-search")).visibleBounds
+            // Slowly, so that it stays where it was left.
+            phone.swipe(width / 2, height / 2, width / 2, height / 2 - ((far + 8) * density).toInt(), 60); sleep(1200)
+            val place = find(tag("music-search")).visibleBounds
+            if (place.top >= whole.top) { say("finger: the page wasn't pushed up"); continue }
+            forget(); touch(Rect(place.left, maxOf(place.top, gear.centerY() + (2 * density).toInt()), gear.left - (10 * density).toInt(), place.bottom), way); taps++
+            if (!has(tag("music-field"), 9)) { lost += "the search bar, pushed up by ${whole.top - place.top}, $way"; say("finger: the half hidden search bar at $place didn't answer, $way: ${touches().joinToString("; ")}"); snap("finger-half-${lost.size}") } else { phone.pressBack(); sleep(400); if (has(tag("music-field"), 1)) phone.pressBack() }
+            find(tag("music-search")); sleep(500)
+            phone.swipe(width / 2, height / 2, width / 2, height / 2 + (120 * density).toInt(), 20); sleep(900)
+        }
+        done("half under the header")
+    }
+
     /** People don't wait until everything has come to rest. Where only a few pictures are drawn in a second, nothing can answer sooner. */
     @Test fun tooEarly() {
         start()
@@ -150,7 +167,7 @@ class FingerWalk : Walk() {
         songs()
         for (wait in listOf(300L, 200, 120).filter { it >= 2 * picture }) {
             tap(By.desc("More about Night Train")); find(By.text("Add to queue")); sleep(900)
-            val small = find(tag("mini-player"), 10).visibleBounds
+            // While the menu is open, Android doesn't say where things under it are. It's still where it was.
             phone.pressBack(); sleep(wait); touch(small, Way.drifts); taps++
             if (!has(tag("now-close"), 5)) { lost += "the small player, $wait ms after a menu was closed"; say("finger: the small player didn't answer $wait ms after a menu was closed") } else { sleep(800); tap(tag("now-close")); sleep(1500) }
         }

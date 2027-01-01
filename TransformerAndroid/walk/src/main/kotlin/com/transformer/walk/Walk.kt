@@ -84,13 +84,19 @@ abstract class Walk {
         if (!has(what)) say("the buttons didn't come back. Touches: ${touches().takeLast(12).joinToString("; ")}")
         return find(what, 1)
     }
-    /** What the app says became of the touches since the last `logcat -c`. "tap": a button got it. */
-    protected fun touches(): List<String> = shell("logcat -d -v raw -s TransformerTouch:I").lines().filter { it.isNotBlank() && !it.startsWith("---") }
+    /** What the app says became of the touches since the last [forget]. "tap": a button got it. */
+    protected fun touches(): List<String> = shell("logcat -d -v raw -s TransformerTouch:I").lines().filter { it.isNotBlank() && !it.startsWith("---") }.let { all -> all.drop(all.lastIndexOf(FROM_HERE) + 1) }
+    /** Nothing is wiped: what this robot has said so far stands in there too. */
+    protected fun forget() { android.util.Log.i("TransformerTouch", FROM_HERE); sleep(60) }
     protected fun has(what: BySelector, seconds: Int = 0): Boolean = if (seconds == 0) phone.hasObject(what) else phone.wait(Until.hasObject(what), seconds * 1000L)
     protected fun goes(what: BySelector, seconds: Int = 10) = assertTrue("$what should be gone", phone.wait(Until.gone(what), seconds * 1000L))
     protected fun tap(what: BySelector, seconds: Int = 20) {
         // It may be drawn anew in the very moment it's touched.
         for (attempt in 1..3) try { return find(what, seconds).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e }
+    }
+    /** The same for something that may be asleep, see [awake]. */
+    protected fun tapAwake(what: BySelector) {
+        for (attempt in 1..3) try { return awake(what).click() } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e }
     }
     /** Scrolls down until it's there. */
     protected fun seek(what: BySelector, most: Int = 8): UiObject2 {
@@ -148,3 +154,5 @@ abstract class Walk {
         shell("dumpsys gfxinfo $APP reset")
     }
 }
+
+private const val FROM_HERE = "from here"

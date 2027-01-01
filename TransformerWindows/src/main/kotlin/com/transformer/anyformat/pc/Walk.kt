@@ -169,6 +169,8 @@ internal object Walk {
     private suspend fun walk() {
         val who = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
         // The keyboard belongs to the app from the very first moment on, before anybody has clicked anywhere. Only a desktop without anything on it gives it to no window.
+        // Windows remembers a key that an earlier walk never let go of.
+        for (key in listOf(KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)) robot.keyRelease(key)
         window.toFront(); delay(600); notes += "the keyboard: ${who.focusOwner?.javaClass?.simpleName}, in front: ${window.isFocused}"
         if (!window.isFocused) { window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300) }
         part("first keys") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
@@ -235,11 +237,11 @@ internal object Walk {
             twice("queued-$next"); check("two clicks in the queue jump once") { Player.tune?.title == next && Player.isPlaying }; press(KeyEvent.VK_Q); gone("panel")
             twice("mini-player"); check("two clicks open the player") { Player.isOpen && Player.isPlaying }; press(KeyEvent.VK_ESCAPE)
             twice("side-settings"); check("two clicks open the settings, and leave them open") { Settings.isOpen }; press(KeyEvent.VK_ESCAPE); check("they close") { !Settings.isOpen }
-            val song = Player.tune?.id; twice("now-next"); check("two clicks on “next” are two songs") { Player.tune?.id != song && Player.index >= 2 || Player.queue.size < 3 }
+            Player.play(songs + songs); delay(700); twice("now-next"); check("two clicks on “next” are two songs") { Player.index == 2 }
         }
         part("picking") {
             val focus = { MusicStore.all.playlists.first { it.name == "Focus" }.tunes.size }; val picked = { SongPicking.now?.picked?.size ?: -1 }
-            suspend fun with(key: Int, what: suspend () -> Unit) { robot.keyPress(key); delay(60); what(); robot.keyRelease(key); delay(150) }
+            suspend fun with(key: Int, what: suspend () -> Unit) { robot.keyPress(key); delay(60); try { what() } finally { robot.keyRelease(key) }; delay(150) }
             click("side-liked-songs"); find("tune-Harbour"); val before = Player.tune?.id; val had = focus()
             val names = nodes().mapNotNull { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.startsWith("tune-") }?.let { it.removePrefix("tune-") to node.boundsInWindow } }.filter { it.second.height > 1 }.distinctBy { it.first }.sortedBy { it.second.top }.map { it.first }
             with(KeyEvent.VK_CONTROL) { click("tune-" + names[0]) }; check("Ctrl and a click pick a song, and don't play it") { picked() == 1 && Player.tune?.id == before }

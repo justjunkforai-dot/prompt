@@ -74,6 +74,7 @@ android {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("shots", rootProject.file("build/shots").path)
+            System.getenv("SWEEP")?.let { on -> it.systemProperty("sweep", on) }
             it.systemProperty("documents", rootProject.file("build/test-files").path)
             // Another copy of Maven Central, for machines that can't reach the original.
             System.getenv("MAVEN_MIRROR")?.let { mirror -> it.systemProperty("robolectric.dependency.repo.url", mirror) }

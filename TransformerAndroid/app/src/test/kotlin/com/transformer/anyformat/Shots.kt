@@ -41,5 +41,6 @@ abstract class ScreenTest {
         val file = File(System.getProperty("shots"), "$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHOT ${file.path}")
+        Sweep.look(rule, name)
     }
 }

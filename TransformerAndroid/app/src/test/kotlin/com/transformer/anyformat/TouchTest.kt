@@ -78,6 +78,41 @@ class TouchTest : PlayerFilms() {
         go(900); assertFalse(Player.isOpen)
     }
 
+    /** A thumb slips a little while it taps. That's neither the next song nor nothing. */
+    @Test fun slippedTaps() {
+        starts()
+        val index = Player.index; var opened = 0
+        // From there on a phone takes it for a push: 8 dp on real ones, twice as much here.
+        val most = android.view.ViewConfiguration.get(rule.activity).scaledTouchSlop.toFloat()
+        for (long in listOf(60L, 120L, 200L)) for (slip in listOf(Offset(3f, 1f), Offset(-3f, 1f), Offset(7f, -3f), Offset(-8f, 2f), Offset(-1f, -4f), Offset(9f, 0f))) {
+            val whole = slip * rule.density.density + slip / slip.getDistance() * most
+            tag("mini-player").performTouchInput { val steps = (long / 10).toInt(); down(center); repeat(steps) { moveBy(whole / steps.toFloat(), 10) }; up() }
+            go(1400); assertTrue("slipped by $slip in $long ms", Player.isOpen); assertEquals(index, Player.index); opened++
+            tap("now-close", 1400); assertFalse(Player.isOpen)
+        }
+        println("CHECKED slipped taps on the small player: $opened of 18 opened it")
+        // Slowly, to look what's there, and back.
+        tag("mini-player").performTouchInput { down(center); repeat(10) { moveBy(Offset(3f * density, 0f), 40) }; up() }
+        go(1400); assertFalse("a slow push", Player.isOpen)
+    }
+
+    /** The small player opens wherever it's touched, on its cover, too. */
+    @Test fun smallPlayerEverywhere() {
+        starts()
+        val lost = ArrayList<String>(); var all = 0
+        for (from in listOf(false, true)) for (x in listOf(4f, 12f, 20f, 30f, 40f, 52f, 70f, 120f, 200f)) for (y in listOf(4f, 14f, 29f, 44f, 54f)) {
+            // Its corners are round.
+            if (x < 6 && (y < 10 || y > 48)) continue
+            val was = Player.isPlaying
+            tag("mini-player").performTouchInput { down(Offset(x, y) * density); moveBy(Offset(0.5f, 0.4f) * density, 40); if (from) moveBy(Offset(-4f, -2f) * density, 40); up() }
+            go(1400); all++
+            if (!Player.isOpen) lost += "$x,$y" else tap("now-close", 1400)
+            assertEquals(was, Player.isPlaying)
+        }
+        println("CHECKED the small player, everywhere: ${lost.size} of $all lost: $lost")
+        assertTrue("$lost", lost.isEmpty())
+    }
+
     /** A busy phone passes a whole swipe on in one piece. */
     @Test fun swipesInOnePiece() {
         starts()

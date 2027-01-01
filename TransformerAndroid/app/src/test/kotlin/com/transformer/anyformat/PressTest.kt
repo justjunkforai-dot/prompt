@@ -145,9 +145,9 @@ class PressTest {
         around(settings, 50f) { finger(it) }; around(search, 50f) { finger(it) }
         assertEquals(mapOf("settings" to 121, "search" to 121), taps)
         finger(Offset(100f, 200f)); assertEquals(1, got("row"))
-        // Nothing behind the name of the page can be tapped, but the list can be pushed from there, from a button too.
-        finger(Offset(100f, 28f)); assertEquals(1, got("row"))
-        for (from in listOf(Offset(100f, 28f), search)) {
+        // Nothing behind the upper half of the header can be tapped, but the list can be pushed from everywhere in it, from a button too.
+        finger(Offset(100f, 18f)); assertEquals(1, got("row"))
+        for (from in listOf(Offset(100f, 18f), Offset(100f, 46f), search)) {
             val before = list.firstVisibleItemIndex
             rule.onRoot().performTouchInput { down(from + Offset(0f, 300f)); repeat(20) { moveBy(Offset(0f, -14f)) }; advanceEventTime(300); up() }; rule.waitForIdle()
             val far = list.firstVisibleItemIndex; assertTrue("up from the page", far > before)
@@ -155,6 +155,22 @@ class PressTest {
             assertTrue("down from the header at $from", list.firstVisibleItemIndex < far)
         }
         assertEquals(mapOf("settings" to 121, "search" to 121, "row" to 1), taps)
+    }
+
+    /** Somebody has pushed the page up a little: half of the search field still looks out from under the header, and has to answer wherever it can be seen. */
+    @Test fun halfHiddenButtonsAnswer() {
+        val list = LazyListState()
+        show { Page("Music", back = false, list = list, end = { GlassIcon(Icons.Rounded.Tune, "Settings") { hit("settings") } }) { pad ->
+            LazyColumn(Modifier.fillMaxSize(), list, pad) { item { Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).tap { hit("field") }.fillMaxWidth().height(48.dp)) }; items(40) { Spacer(Modifier.fillMaxWidth().height(60.dp)) } }
+        } }
+        var sent = 0
+        for (pushed in 0..56 step 4) {
+            rule.runOnIdle { list.requestScrollToItem(0, (pushed * 2.625f).toInt()) }; rule.waitForIdle()
+            val top = 60f - pushed
+            for (y in 30..106 step 4) if (y > top + 1 && y < top + 47) for (x in listOf(30f, 90f, 200f, 320f)) { finger(Offset(x, y.toFloat())); sent++; assertEquals("pushed up by $pushed, at $x, $y", sent, got("field")) }
+        }
+        assertTrue("$sent", sent > 400); assertEquals(0, got("settings"))
+        finger(Offset(365f, 40f)); assertEquals(1, got("settings")); assertEquals(sent, got("field"))
     }
 
     @Test fun holding() {

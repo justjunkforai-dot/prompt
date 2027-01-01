@@ -140,7 +140,7 @@ class MusicWalk : Walk() {
         phone.click(width / 2, (height * 0.4).toInt())
         sleep(600)
         snap("75c-woken")
-        awake(tag("now-queue")).click()
+        tapAwake(tag("now-queue"))
         patient()
         sleep(1500)
         snap("76-queue")

@@ -125,7 +125,7 @@ import kotlinx.coroutines.launch
         }) {
             LazyColumn(Modifier.fillMaxSize().testTag("front"), list, pad.withSides(4.dp)) {
                 item("search", "search") { SearchPill(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp)) { Go.to(MusicRoute.Search) } }
-                item("part", "part") { Segments(listOf(false to "Discover", true to "Library"), isLibrary, Modifier.padding(horizontal = 20.dp).padding(bottom = GAP)) { if (it != isLibrary) { Feel.tick(); Prefs.set("music-part", if (it) "library" else "discover") } } }
+                item("part", "part") { Segments(listOf(false to "Discover", true to "Library"), isLibrary, Modifier.padding(horizontal = 20.dp).padding(bottom = GAP)) { if (it != isLibrary) { Feel.tick(); Prefs.set("music-part", if (it) "library" else "discover"); list.requestScrollToItem(0) } } }
                 if (isLibrary) libraryParts(saved.size) { isNaming = true }
                 else if (isOffline) offlineParts(saved, files)
                 else {
