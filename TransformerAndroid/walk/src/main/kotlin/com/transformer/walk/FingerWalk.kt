@@ -133,7 +133,7 @@ class FingerWalk : Walk() {
             val place = find(tag("music-search")).visibleBounds
             if (place.top >= whole.top) { say("finger: the page wasn't pushed up"); continue }
             forget(); touch(Rect(place.left, maxOf(place.top, gear.centerY() + (2 * density).toInt()), gear.left - (10 * density).toInt(), place.bottom), way); taps++
-            if (!has(tag("music-field"), 9)) { lost += "the search bar, pushed up by ${whole.top - place.top}, $way"; say("finger: the half hidden search bar at $place didn't answer, $way: ${touches().joinToString("; ")}"); snap("finger-half-${lost.size}") } else { phone.pressBack(); sleep(400); if (has(tag("music-field"), 1)) phone.pressBack() }
+            if (!has(tag("music-field"), 9)) { lost += "the search bar, pushed up by ${whole.top - place.top}, $way"; say("finger: the half hidden search bar at $place didn't answer, $way: ${touches().joinToString("; ")}"); snap("finger-half-${lost.size}") } else { sleep(900); tap(By.desc("Back")) }
             find(tag("music-search")); sleep(500)
             phone.swipe(width / 2, height / 2, width / 2, height / 2 + (120 * density).toInt(), 20); sleep(900)
         }

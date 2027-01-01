@@ -49,10 +49,20 @@ import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.launch
 
 /** How many panels and menus can be seen, and how many of them still want keys: what's on its way out doesn't. */
-object Sheets { var open by mutableIntStateOf(0); var menus by mutableIntStateOf(0); var wants by mutableIntStateOf(0) }
+object Sheets {
+    var open by mutableIntStateOf(0); var menus by mutableIntStateOf(0)
+    /** What has the keys at the moment. Whoever has been told to close is out at once: the next key may come before the next picture. */
+    internal class Asker { var isOver = false }
+    internal val askers = ArrayList<Asker>()
+    val wants: Int get() = askers.count { !it.isOver }
+}
 
-/** Counts while [on]. */
-@Composable internal fun WantsKeys(on: Boolean) = DisposableEffect(on) { if (on) Sheets.wants++; onDispose { if (on) Sheets.wants-- } }
+/** Counts while [on], or until it's told that it's over. */
+@Composable internal fun wantsKeys(on: Boolean): Sheets.Asker {
+    val me = remember(on) { Sheets.Asker() }
+    DisposableEffect(me) { if (on) Sheets.askers += me; onDispose { Sheets.askers -= me } }
+    return me
+}
 
 private val dark = Color(0xFF141518)
 
@@ -61,9 +71,9 @@ private val dark = Color(0xFF141518)
     val here = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var isLeaving by remember { mutableStateOf(false) }
-    val leave = { if (!isLeaving) { isLeaving = true; scope.launch { here.animateTo(0f, tween(130)); close() } }; Unit }
+    val keys = wantsKeys(!isLeaving)
+    val leave = { if (!isLeaving) { isLeaving = true; keys.isOver = true; scope.launch { here.animateTo(0f, tween(130)); close() } }; Unit }
     DisposableEffect(Unit) { Sheets.open++; onDispose { Sheets.open-- } }
-    WantsKeys(!isLeaving)
     LaunchedEffect(Unit) { if (!isLeaving) here.animateTo(1f, Motion.snappy()) }
     // Somebody comes in through a door: make room.
     val way = Doors.way
@@ -119,14 +129,14 @@ private class MenuPlace(private val offset: IntOffset, private val edge: Int, pr
     LaunchedEffect(open) { if (open) here.animateTo(1f, Motion.snappy()) else { here.animateTo(0f, tween(110)); isThere = false } }
     if (!isThere) return
     DisposableEffect(Unit) { Sheets.menus++; onDispose { Sheets.menus-- } }
-    WantsKeys(open)
+    val keys = wantsKeys(open)
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     val room = 28.dp
     val place = remember(offset, density) { with(density) { MenuPlace(IntOffset(offset.x.roundToPx(), offset.y.roundToPx()), room.roundToPx()) { origin = it } } }
     val shape = RoundedCornerShape(15.dp)
     // While it fades, clicks and keys are for what's behind it again.
-    Popup(place, close, PopupProperties(focusable = open)) {
+    Popup(place, { keys.isOver = true; close() }, PopupProperties(focusable = open)) {
         val focus = LocalFocusManager.current
         val scroll: ScrollState = rememberScrollState()
         Box(Modifier.graphicsLayer {

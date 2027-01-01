@@ -66,6 +66,13 @@ import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.music.Mix
 import com.transformer.anyformat.music.Tune
 import kotlin.math.roundToInt
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import com.transformer.anyformat.music.Player
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -77,6 +84,18 @@ import kotlinx.coroutines.launch
     val name = remember(tune.id, tune.art) { Covers.name(tune) }
     var isMissing by remember(name) { mutableStateOf(!Covers.mayExist(tune)) }
     Box(modifier.then(CoverElement(tune, name, before, radius, isRound, hasEdge) { isMissing = it })) { if (isMissing) Placeholder(tune, if (isRound) CircleShape else RoundedCornerShape(radius)) }
+}
+
+/** The covers of what comes next are fetched before anybody looks, so that the queue opens with all of them. */
+@Composable internal fun CoversAhead() {
+    val size = with(LocalDensity.current) { 46.dp.roundToPx() }
+    LaunchedEffect(size) {
+        snapshotFlow { Player.comingUp.take(9).map { it.tune } }.distinctUntilChanged().collectLatest { tunes ->
+            // First comes what's on the screen.
+            delay(1200)
+            for (tune in tunes) Covers.load(tune, size)
+        }
+    }
 }
 
 private data class CoverElement(val tune: Tune, val name: String, val before: Tune?, val radius: Dp, val isRound: Boolean, val hasEdge: Boolean, val missing: (Boolean) -> Unit) : ModifierNodeElement<CoverNode>() {

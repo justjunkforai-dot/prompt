@@ -52,7 +52,7 @@ object Mend : WindowExceptionHandlerFactory {
         if (goHome) { Library.music = emptyList(); Library.path = emptyList(); Library.tab = Library.Tab.music }
     }
     /** Before anything of the new window is there: nothing that was counted in the old one is still open. */
-    fun clear() { if (isBroken) { Sheets.open = 0; Sheets.menus = 0; Sheets.wants = 0; Keys.forget() } }
+    fun clear() { if (isBroken) { Sheets.open = 0; Sheets.menus = 0; Sheets.askers.clear(); Keys.forget() } }
     /** The new window is there. */
     fun begin() {
         if (!isBroken) return

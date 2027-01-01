@@ -53,6 +53,7 @@ import com.transformer.anyformat.music.Player
 @Composable fun Root() = TransformerTheme {
     val way = Doors.way
     LaunchedEffect(way) { way?.let(Doors::enter) }
+    CoversAhead()
     Box(Modifier.fillMaxSize().background(Theme.ink).semantics { testTagsAsResourceId = true }) {
         Tabs(Modifier.fillMaxSize().then(if (Player.isOpen || Library.tool != null) Modifier.clearAndSetSemantics {} else Modifier))
         PlayerCard()

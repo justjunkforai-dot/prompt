@@ -30,6 +30,7 @@ import com.transformer.anyformat.pc.Back
 @Composable fun Root() = TransformerTheme {
     val way = Doors.way
     LaunchedEffect(way) { way?.let(Doors::enter) }
+    CoversAhead()
     BackHandler(Trail.hasLess) { Trail.back() }
     val all = rememberGlassSource()
     BoxWithConstraints(Modifier.fillMaxSize().background(Theme.ink)

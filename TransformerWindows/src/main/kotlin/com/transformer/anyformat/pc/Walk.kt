@@ -107,6 +107,11 @@ internal object Walk {
     }
     private val reaches = System.getProperty("transformer.reach") != null
     private val said = HashSet<String>()
+    /** Faster than any hand: no picture is drawn between these keys. */
+    private fun atOnce(vararg keys: Int) { for (key in keys) for (kind in listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED)) {
+        val to = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: window
+        java.awt.Toolkit.getDefaultToolkit().systemEventQueue.postEvent(KeyEvent(to, kind, System.currentTimeMillis(), 0, key, if (key == KeyEvent.VK_SPACE) ' ' else '\u001b', KeyEvent.KEY_LOCATION_STANDARD))
+    } }
     private suspend fun check(what: String, holds: () -> Boolean) { repeat(40) { if (holds()) return; delay(100) }; problems += what; println("WRONG $what"); shot("wrong") }
     /** -Dtransformer.walk=home,files: only these. */
     private val only = System.getProperty("transformer.walk").orEmpty().split(',').filter { it.isNotEmpty() }
@@ -212,7 +217,7 @@ internal object Walk {
         part("liked") { click("side-liked-songs"); find("tune-Harbour"); shot("liked"); click("tune-Harbour"); check("a click on a song plays it") { Player.tune?.title == "Harbour" && Player.isPlaying }; delay(1200); shot("playing"); val before = Player.now; delay(1500); check("the song goes on") { Player.now > before + 0.7 } }
         part("menu") { click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); check("a right click opens a menu") { Sheets.menus > 0 }; shot("menu"); press(KeyEvent.VK_ESCAPE); check("Esc closes it") { Sheets.wants == 0 }
             // Nobody waits until a menu has faded away.
-            click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); val was = Player.isPlaying; for (key in listOf(KeyEvent.VK_ESCAPE, KeyEvent.VK_SPACE)) { robot.keyPress(key); delay(30); robot.keyRelease(key); delay(60) }; if (Player.tune != null) { check("the next key counts right away") { Player.isPlaying != was }; press(KeyEvent.VK_SPACE) } }
+            click("tune-Morning Light", InputEvent.BUTTON3_DOWN_MASK); val was = Player.isPlaying; atOnce(KeyEvent.VK_ESCAPE, KeyEvent.VK_SPACE); if (Player.tune != null) { check("the next key counts right away") { Player.isPlaying != was }; press(KeyEvent.VK_SPACE) } }
         part("panel") { press(KeyEvent.VK_Q); find("panel"); delay(600); shot("queue"); press(KeyEvent.VK_Y); delay(900); shot("lyrics beside"); press(KeyEvent.VK_Y); gone("panel") }
         part("player") { press(KeyEvent.VK_F); delay(1500); shot("player"); press(KeyEvent.VK_Y); delay(1500); shot("player lyrics"); press(KeyEvent.VK_Q); delay(1300); shot("player queue"); press(KeyEvent.VK_Q); press(KeyEvent.VK_ESCAPE); check("Esc closes the player") { !Player.isOpen } }
         part("keys") { press(KeyEvent.VK_SPACE); check("Space pauses") { !Player.isPlaying }; press(KeyEvent.VK_SPACE); check("Space plays on") { Player.isPlaying }; val old = Player.tune?.id; press(KeyEvent.VK_CONTROL, KeyEvent.VK_RIGHT); check("Ctrl and the arrow play the next song") { Player.tune?.id != old } }
