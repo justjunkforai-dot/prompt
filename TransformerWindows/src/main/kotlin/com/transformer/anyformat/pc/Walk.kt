@@ -43,6 +43,9 @@ internal object Walk {
     private val notes = ArrayList<String>()
     private var count = 0
 
+    /** Somebody else goes instead, with what [pretend] brings: for films of the app, see src/test/film. */
+    var guide: (suspend (ComposeWindow) -> Unit)? = null
+
     fun start(window: ComposeWindow, folder: String, end: (Int) -> Unit) {
         this.window = window; this.folder = File(folder).apply { mkdirs() }
         App.scope.launch {
@@ -124,10 +127,21 @@ internal object Walk {
 
     // MARK: The way
 
+    /** Mixes and playlists on the front page whose place for a cover is only grey. */
+    private fun blank(): List<String> {
+        val from = window.contentPane.locationOnScreen
+        return nodes().mapNotNull { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.startsWith("jump-") || it == "spotlight" }?.let { it to node.boundsInWindow } }.filter { (_, at) -> at.width > 1 && at.height > 1 && at.bottom < window.height * scale - 110 * scale }.filter { (name, at) ->
+            val (x, y) = if (name == "spotlight") at.right - at.height * 0.75f to at.center.y else at.left + at.height * 0.3f to at.top + at.height * 0.3f
+            robot.getPixelColor((from.x + x / scale).toInt(), (from.y + y / scale).toInt()).let { maxOf(it.red, it.green, it.blue) < 48 && maxOf(it.red, it.green, it.blue) - minOf(it.red, it.green, it.blue) < 12 }
+        }.map { it.first }
+    }
+
     /** Everything that comes from the internet, with songs that don't exist. */
     private suspend fun online() {
         pretend()
-        part("front") { find("front"); delay(1800); rest(); shot("front"); point(Rect(700f, 600f, 710f, 610f)); repeat(7) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front below"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front further below") }
+        part("front") { find("front"); delay(1800); rest(); shot("front"); point(Rect(700f, 600f, 710f, 610f)); repeat(7) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front below"); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(900); shot("front further below")
+            // Covers that were out of sight are there again when somebody comes back.
+            repeat(18) { robot.mouseWheel(-3); delay(60) }; delay(2500); shot("front again"); blank().let { if (it.isNotEmpty()) { problems += "covers that didn't come back: $it"; println("WRONG covers that didn't come back: $it") } } }
         part("album") { Library.music = listOf(MusicRoute.Page(MusicSamples.album(4))); delay(2200); shot("album") }
         part("artist") { Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); delay(2200); shot("artist") }
         part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found")
@@ -186,13 +200,13 @@ internal object Walk {
     }
 
     /** A site that doesn't exist, with everything that's on a real one. */
-    private fun pretend() {
+    fun pretend(mixes: List<com.transformer.anyformat.music.Mix> = MusicSamples.mixes.take(2) + MusicSamples.mixes.drop(4)) {
         com.transformer.anyformat.ui.Covers.stub = MusicSamples::cover
         com.transformer.anyformat.core.Downloader.stub = { name, about -> MusicSamples.site(name, about.toString()) }
         MusicFront.replace(MusicSamples.front)
         val time = java.time.ZonedDateTime.now()
         val week = time.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + time.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-        val page = ForYou.Page("${time.year * 10000 + time.monthValue * 100 + time.dayOfMonth}", "$week", 100, MusicSamples.mixes.take(2) + MusicSamples.mixes.drop(4), MusicSamples.mixes[2], MusicSamples.mixes[3], MusicSamples.songs(16, 2), Taste.moment(System.currentTimeMillis()), listOf(MusicSamples.because))
+        val page = ForYou.Page("${time.year * 10000 + time.monthValue * 100 + time.dayOfMonth}", "$week", 100, mixes, MusicSamples.mixes[2], MusicSamples.mixes[3], MusicSamples.songs(16, 2), Taste.moment(System.currentTimeMillis()), listOf(MusicSamples.because))
         val field = ForYou.javaClass.getDeclaredField("page\$delegate").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST") (field.get(ForYou) as androidx.compose.runtime.MutableState<ForYou.Page>).value = page
         MusicStore.replace(MusicStore.Contents(liked = MusicSamples.songs(41), recent = MusicSamples.songs(18, 5), saved = List(4) { MusicSamples.album(it) } + MusicSamples.artist(2) + MusicSamples.list(3), playlists = listOf("Late night drive" to 3, "Sunday kitchen" to 9, "Focus" to 14, "Gym" to 20, "Rainy days" to 6, "Best of 2026" to 11).mapIndexed { n, (name, from) -> MusicStore.Playlist("p$n", name, MusicSamples.songs(9 + n * 3, from)) }))
@@ -205,6 +219,7 @@ internal object Walk {
         for (key in listOf(KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)) robot.keyRelease(key)
         window.toFront(); delay(600); notes += "the keyboard: ${who.focusOwner?.javaClass?.simpleName}, in front: ${window.isFocused}"
         if (!window.isFocused) { window.requestFocus(); rest(); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(300) }
+        guide?.let { return it(window) }
         part("first keys") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
         part("the frame") { window.requestFocus(); check("the bare frame hands the keyboard on") { who.focusOwner != null && who.focusOwner !is java.awt.Window }; press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette") }
         part("its letters") { check("the thread for windows knows the app's files") { Thread.currentThread().contextClassLoader != null } }

@@ -124,6 +124,8 @@ private class CoverNode(private var now: CoverElement) : Modifier.Node(), DrawMo
     private val arrival = Animatable(1f)
     private var got = 0
     private var job: Job? = null
+    /** The picture that was wanted is here, or there's none. */
+    private var isDone = false
 
     fun change(next: CoverElement) {
         val same = next.name == now.name
@@ -136,8 +138,12 @@ private class CoverNode(private var now: CoverElement) : Modifier.Node(), DrawMo
         // While it grows into something bigger, the picture it has will do until the next size begins.
         if (Covers.step(maxOf(size.width, size.height)) > got) look()
     }
-    override fun onReset() { old = null; new = null; got = 0; job?.cancel(); job = null }
+    override fun onReset() { old = null; new = null; got = 0; isDone = false; job?.cancel(); job = null }
     override fun onDetach() { got = 0 }
+    /** A row that comes back into sight is often the same one, in the same size: then nobody measures it again, and it has to ask for its picture by itself. */
+    override fun onAttach() {
+        if (!isDone) look() else if (old != null || arrival.value < 1f) coroutineScope.launch { arrival.snapTo(1f); old = null }
+    }
 
     private fun look() {
         if (!isAttached || size.width == 0 || size.height == 0) return
@@ -146,12 +152,14 @@ private class CoverNode(private var now: CoverElement) : Modifier.Node(), DrawMo
         val say = now.missing
         got = Covers.step(wanted)
         job?.cancel()
-        Covers.ready(tune, wanted)?.let { show(it, new != null); return }
+        isDone = false
+        Covers.ready(tune, wanted)?.let { isDone = true; show(it, new != null); return }
         (Covers.rough(tune) ?: now.before?.let(Covers::rough))?.let { show(it, new != null) }
         job = coroutineScope.launch {
             val found = Covers.load(tune, wanted)
             // The row may have gone while its cover was on the way.
             if (!isAttached) return@launch
+            isDone = true
             if (found != null) show(found, true) else if (new == null) say(true)
         }
     }

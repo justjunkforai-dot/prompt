@@ -23,6 +23,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -73,6 +75,27 @@ class MotionTest : PlayerFilms() {
         rule.onNodeWithTag("cover").performTouchInput { up() }
         repeat(10) { go(112); look(upper) }
         film("motion-record")
+    }
+
+    /** A row that was out of sight is the same one in the same size when somebody scrolls back. Its cover has to be there again. */
+    @Test fun coversComeBack() {
+        Faces.painted = null; Covers.forget(); Covers.stub = MusicSamples::cover
+        val tune = Tune("song", "youtube", "back", "Back", "Nobody", art = "https://lh3.googleusercontent.com/3=w60-h60")
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        fun isGrey(): Boolean { settles(); val color = rule.onNodeWithTag("cover").captureToImage().asAndroidBitmap().let { it.getPixel(it.width / 4, it.height / 4) }; return listOf(16, 8, 0).map { color shr it and 255 }.let { it.max() < 60 && it.max() - it.min() < 12 } }
+        try {
+            show { androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), list) {
+                item("first", "first") { CoverView(tune, Modifier.size(120.dp).testTag("cover")) }
+                items(40, { it }, { "other" }) { Box(Modifier.fillMaxWidth().height(200.dp)) { Text("$it") } }
+            } }
+            assertTrue("there was never a cover", !isGrey())
+            repeat(3) { round ->
+                rule.runOnUiThread { list.requestScrollToItem(30) }; settles()
+                rule.onNodeWithTag("cover").assertDoesNotExist()
+                rule.runOnUiThread { list.requestScrollToItem(0) }
+                assertTrue("the cover didn't come back, round $round", !isGrey())
+            }
+        } finally { Covers.stub = null; Covers.forget() }
     }
 
     /** The sharp cover may come at any moment while the record is being made. There's always one in the end, and with that cover. */
