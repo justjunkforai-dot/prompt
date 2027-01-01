@@ -1,5 +1,10 @@
 package com.transformer.anyformat
 
+import com.transformer.anyformat.ui.Zoom
+import com.transformer.anyformat.ui.Stack
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -184,5 +189,31 @@ class PressTest {
     @Test fun offIsOff() {
         show { Box(Modifier.fillMaxSize()) { Box(Modifier.padding(100.dp).size(60.dp).tap(false) { hit("a") }) } }
         finger(Offset(130f, 130f)); finger(Offset(130f, 158f), Offset(0f, 8f)); assertEquals(0, got("a"))
+    }
+
+    /** Back, and at once a tap on something below: it's meant for the page that comes, also where the other one still covers it. */
+    @Test fun aTapRightAfterGoingBack() {
+        val path = mutableStateOf(listOf("search"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TransformerTheme {
+            Stack(path.value, pop = { path.value = emptyList() }, root = { Box(Modifier.fillMaxSize()) { Box(Modifier.padding(top = 100.dp).fillMaxWidth().height(60.dp).tap { hit("below") }) } }) {
+                Box(Modifier.fillMaxSize().background(Color.DarkGray)) { Box(Modifier.padding(top = 100.dp).fillMaxWidth().height(60.dp).tap { hit("leaving") }) }
+            }
+        } }
+        rule.mainClock.advanceTimeBy(1000)
+        val lost = ArrayList<String>()
+        for (source in listOf(null, "cover")) for (x in listOf(40f, 200f, 360f)) for (wait in listOf(20L, 60L, 120L, 200L, 300L, 500L)) {
+            Zoom.source = source
+            rule.runOnUiThread { path.value = listOf("search") }; rule.mainClock.advanceTimeBy(1200)
+            taps.clear()
+            finger(Offset(x, 130f)); if (got("leaving") != 1) lost += "the page itself, $x"
+            rule.runOnUiThread { path.value = emptyList() }; rule.mainClock.advanceTimeBy(wait)
+            taps.clear()
+            finger(Offset(x, 130f)); rule.mainClock.advanceTimeBy(900)
+            if (got("leaving") > 0) lost += "the page that's going got it: $x dp, after $wait ms, $source"
+            if (got("below") != 1) lost += "$x dp, after $wait ms, ${source ?: "slides"}"
+        }
+        Zoom.source = null
+        assertEquals("", lost.joinToString(" | "))
     }
 }

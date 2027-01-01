@@ -19,7 +19,8 @@ class MusicWalk : Walk() {
 
     /** The user's own songs: works without the internet. */
     @Test fun ownSongs() {
-        start()
+        // On a slow computer the three songs are over before this is, and what would come next doesn't play there.
+        start("samples loop")
         find(tag("music-search"))
         tap(By.desc("Library"))
         sleep(1000)
