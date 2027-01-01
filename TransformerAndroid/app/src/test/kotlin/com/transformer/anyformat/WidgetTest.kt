@@ -37,6 +37,7 @@ import com.transformer.anyformat.music.QuickWidget
 import com.transformer.anyformat.music.Tiles
 import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.music.WidgetFeed
+import com.transformer.anyformat.music.VinylWidget
 import com.transformer.anyformat.music.Widgets
 import java.io.File
 import kotlin.reflect.KClass
@@ -122,6 +123,34 @@ class WidgetTest {
         wait("the one that was tapped") { Player.tune == songs[2] && text(id, R.id.title) == "Three" }
     }
 
+    /** The layout is what moves. As long as it stays the same one, the record goes on turning while everything else changes. */
+    @Test fun theRecordPlayer() {
+        Player.makeDeck = { FakeDeck("fake", SystemClock::elapsedRealtime, App.scope) }
+        val id = put(VinylWidget::class, SizeF(360f, 170f))
+        wait("the empty one") { text(id, R.id.title) == "Nothing is playing" }
+        val songs = listOf("One", "Two", "Three").map(::song)
+        Player.play(songs)
+        wait("the song") { text(id, R.id.title) == "One" && look<View>(id, R.id.toggle)?.contentDescription == "Pause" }
+        wait("the cover's colour") { WidgetFeed.board.now?.song?.tint?.let { it != Board.TINT } == true }
+        idle(1000)
+        val record = look<View>(id, R.id.disc)!!
+        tap(id, R.id.like)
+        wait("it's liked") { look<View>(id, R.id.like)?.contentDescription == "Remove from liked songs" }
+        idle(45_000)
+        assertTrue("the same record all the time", look<View>(id, R.id.disc) === record)
+        tap(id, R.id.toggle)
+        wait("it's paused") { look<View>(id, R.id.toggle)?.contentDescription == "Play" }
+        assertTrue("it runs out", look<View>(id, R.id.disc) !== record)
+        tap(id, R.id.toggle); wait("it goes on") { look<View>(id, R.id.toggle)?.contentDescription == "Pause" }
+        for (title in listOf("Two", "Three")) {
+            tap(id, R.id.next)
+            wait(title) { text(id, R.id.title) == title }
+            assertEquals("the other one rolls away", View.VISIBLE, look<View>(id, R.id.leaving)!!.visibility)
+        }
+        idle(2000); tap(id, R.id.like); idle(1000)
+        assertEquals("and isn't sent any more", View.GONE, look<View>(id, R.id.leaving)!!.visibility)
+    }
+
     @Test fun nothingIsSaidWithoutAReason() {
         // Songs that keep exact time: real sound is played in fits and starts in here.
         Player.makeDeck = { FakeDeck("fake", SystemClock::elapsedRealtime, App.scope) }
@@ -144,7 +173,7 @@ class WidgetTest {
         assertEquals("nobody is looking", emptyList<Double>(), moves)
         assertEquals("One", text(id, R.id.title)); assertEquals(emptyList<Set<Widgets.Kind>>(), told)
         Player.pause(); idle(1000)
-        assertEquals("only the one that shows it", setOf(Widgets.Kind.now, Widgets.Kind.play), told.single())
+        assertEquals("only the one that shows it", setOf(Widgets.Kind.now, Widgets.Kind.vinyl, Widgets.Kind.play), told.single())
     }
 
     @Test fun quickButtonsPlayOrOpen() {

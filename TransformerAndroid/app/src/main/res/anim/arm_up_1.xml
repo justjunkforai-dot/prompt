@@ -1,0 +1,7 @@
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:delay="0">
+    <aapt:attr name="android:animation">
+        <set android:shareInterpolator="false">
+            <rotate android:fromDegrees="24" android:toDegrees="0" android:pivotX="87.8%" android:pivotY="13.9%" android:duration="620" android:interpolator="@android:anim/accelerate_decelerate_interpolator"/>
+        </set>
+    </aapt:attr>
+</layoutAnimation>

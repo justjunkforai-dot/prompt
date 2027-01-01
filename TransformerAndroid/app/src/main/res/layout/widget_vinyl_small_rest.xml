@@ -1,0 +1,6 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_glass" android:clipChildren="false" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/tint" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <include layout="@layout/vinyl_rest" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_gravity="center_horizontal"/>
+    <include layout="@layout/vinyl_words_small" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"/>
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/w_rim" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+</FrameLayout>

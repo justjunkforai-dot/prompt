@@ -1,0 +1,5 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:layoutAnimation="@anim/vinyl_rest"><ImageView android:id="@+id/cover" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:importantForAccessibility="no"/></FrameLayout>
+    <ImageView android:id="@+id/toggle" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="center" android:background="@drawable/w_round"/>
+</FrameLayout>

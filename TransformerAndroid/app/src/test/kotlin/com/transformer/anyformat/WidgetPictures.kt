@@ -1,5 +1,6 @@
 package com.transformer.anyformat
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Looper
 import android.util.SizeF
 import android.view.View
 import android.widget.FrameLayout
@@ -25,18 +27,23 @@ import androidx.test.core.app.ApplicationProvider
 import com.transformer.anyformat.music.Board
 import com.transformer.anyformat.music.Quick
 import com.transformer.anyformat.music.QuickSetup
+import com.transformer.anyformat.music.Turntable
 import com.transformer.anyformat.music.WidgetFaces
 import com.transformer.anyformat.music.WidgetFeed
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 /** The widgets as a launcher draws them, in the sizes phones and tablets give them. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,12 +70,14 @@ class WidgetPictures {
         if (!isRound) canvas.clipPath(Path().apply { val radius = context.resources.getDimension(R.dimen.widget_radius); addRoundRect(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), radius, radius, Path.Direction.CW) })
         view.draw(canvas)
     }
+    /** As it looks when everything has come in. Without a window no time goes by. */
+    private fun settle(view: View) { if (view is android.view.ViewGroup) { view.layoutAnimation = null; for (n in 0 until view.childCount) settle(view.getChildAt(n)) } }
     private fun save(name: String, image: Bitmap) { val file = File(System.getProperty("shots"), "$name.png").apply { parentFile!!.mkdirs() }; file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }; println("SHOT ${file.path}") }
     /** Several on a wallpaper. */
     private fun sheet(name: String, vararg rows: List<Pair<SizeF, (SizeF) -> RemoteViews>>) {
         val density = context.resources.displayMetrics.density
         val gap = (14 * density).roundToInt()
-        val pictures = rows.map { row -> row.map { (size, face) -> val view = view(face(size), size); check(view, size, name); draw(view, isRound = size.width < 90) } }
+        val pictures = rows.map { row -> row.map { (size, face) -> val view = view(face(size), size); check(view, size, name); settle(view); draw(view, isRound = size.width < 90) } }
         val wide = pictures.maxOf { row -> row.sumOf { it.width + gap } } + gap; val high = pictures.sumOf { row -> row.maxOf { it.height } + gap } + gap
         val image = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
@@ -102,15 +111,68 @@ class WidgetPictures {
     private val fresh = { size: SizeF -> faces.fresh(BOARD, size) }
     private val quick = { size: SizeF -> faces.quick(BOARD, size, Quick.usual) }
     private val one = { size: SizeF -> faces.one(BOARD, size, Quick.mix) }
-    private val play = { size: SizeF -> faces.play(BOARD, size) }
+    private val play = { size: SizeF -> faces.play(BOARD, size, null) }
 
     @Test fun theSong() = sheet("widget-now", listOf(SizeF(170f, 170f) to now, SizeF(360f, 170f) to now), listOf(SizeF(360f, 82f) to now, SizeF(170f, 82f) to now, SizeF(76f, 76f) to play), listOf(SizeF(360f, 280f) to now, SizeF(360f, 400f) to now), listOf(SizeF(250f, 230f) to now, SizeF(170f, 320f) to now))
+    private fun vinyl(way: Turntable.Way, board: Board = BOARD): (SizeF) -> RemoteViews {
+        // The ways one after the other: first it lies there, then it plays, then it's another song.
+        val table = Turntable().apply { isCalm = { false } }; val now = board.now!!
+        fun look(now: Board.Now) = runBlocking { table.look(now) }
+        val look = when (way) { Turntable.Way.still -> look(now.copy(isPlaying = false)); Turntable.Way.play -> look(now); Turntable.Way.rest -> { look(now); look(now.copy(isPlaying = false)) }
+            else -> { look(now.copy(song = SONGS[1])); val one = look(now); if (way == Turntable.Way.next) one else { look(now.copy(song = SONGS[2])) } } }
+        assertEquals(way, look.way)
+        return { size -> faces.vinyl(board, size, look) }
+    }
+    @Test fun theRecord() {
+        val still = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false)))
+        val plain = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false, song = Board.Song("x", "A song without a cover", "Nobody", null, Board.TINT))))
+        sheet("widget-vinyl", listOf(SizeF(170f, 170f) to still, SizeF(360f, 170f) to still), listOf(SizeF(360f, 380f) to still, SizeF(170f, 220f) to plain), listOf(SizeF(300f, 300f) to plain, SizeF(260f, 120f) to still))
+    }
+    /** At several moments, as a home screen draws it. */
+    @Test fun theRecordMoves() {
+        val size = SizeF(360f, 170f); val density = context.resources.displayMetrics.density
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun film(name: String, way: Turntable.Way, moments: List<Int>, between: (View) -> Unit = {}): List<Bitmap> {
+            val parent = FrameLayout(activity); activity.setContentView(parent, android.view.ViewGroup.LayoutParams((size.width * density).roundToInt(), (size.height * density).roundToInt()))
+            val view = vinyl(way)(size).apply(activity, parent)
+            parent.addView(view, FrameLayout.LayoutParams((size.width * density).roundToInt(), (size.height * density).roundToInt()))
+            shadowOf(Looper.getMainLooper()).idle()
+            val info = ReflectionHelpers.getField<Any>(view, "mAttachInfo"); var changed = false
+            val pictures = moments.map { at ->
+                ReflectionHelpers.setField(info, "mDrawingTime", 5000L + at)
+                if (at >= 2500 && !changed) { changed = true; between(view) }
+                // What moves is one picture late in here.
+                draw(view); draw(view)
+            }
+            val small = (size.width * density / 3).roundToInt(); val high = (size.height * density / 3).roundToInt()
+            val sheet = Bitmap.createBitmap(small * 3, high * ((moments.size + 2) / 3), Bitmap.Config.ARGB_8888); val canvas = Canvas(sheet)
+            pictures.forEachIndexed { n, it -> canvas.drawBitmap(Bitmap.createScaledBitmap(it, small, high, true), (n % 3 * small).toFloat(), (n / 3 * high).toFloat(), null) }
+            save("widget-vinyl-$name", sheet)
+            return pictures
+        }
+        /** How much of the label looks different, from 0 to 255. */
+        fun change(a: Bitmap, b: Bitmap): Double {
+            val middle = (size.height * density / 2).roundToInt(); val reach = (size.height * density * 0.12f).roundToInt(); var sum = 0.0; var count = 0
+            for (x in middle - reach..middle + reach step 3) for (y in middle - reach..middle + reach step 3) { sum += kotlin.math.abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x, y))); count++ }
+            return sum / count
+        }
+        val plays = film("play", Turntable.Way.play, listOf(0, 120, 240, 360, 480, 600, 760, 1000, 1200, 2000, 2450, 3800)) { view ->
+            // Something else has changed in the meantime.
+            vinyl(Turntable.Way.play, BOARD.copy(now = BOARD.now!!.copy(isLiked = false)))(size).reapply(activity, view)
+        }
+        val quarter = change(plays[9], plays[10]); val round = change(plays[9], plays[11])
+        println("CHECKED the record on the home screen: a quarter round changes $quarter, a whole round $round")
+        assertTrue("a quarter of a round changes $quarter", quarter > 8); assertTrue("after a round it's where it was: $round", round < 2)
+        val rests = film("rest", Turntable.Way.rest, listOf(0, 150, 300, 450, 600, 800, 1000, 1500, 2000))
+        assertTrue(change(rests[0], rests[8]) > 8); assertEquals("it has stopped", 0.0, change(rests[7], rests[8]), 0.01)
+        film("next", Turntable.Way.next, listOf(0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1100, 1300, 1400, 1500, 1800))
+    }
     @Test fun theMixes() = sheet("widget-mixes", listOf(SizeF(170f, 170f) to mixes, SizeF(360f, 180f) to mixes), listOf(SizeF(360f, 380f) to mixes, SizeF(170f, 380f) to mixes), listOf(SizeF(600f, 200f) to mixes))
     @Test fun theNewSongs() = sheet("widget-fresh", listOf(SizeF(170f, 170f) to fresh, SizeF(360f, 180f) to fresh), listOf(SizeF(360f, 380f) to fresh, SizeF(250f, 180f) to fresh))
     @Test fun theButtons() = sheet("widget-quick", listOf(SizeF(360f, 90f) to quick, SizeF(170f, 170f) to quick), listOf(SizeF(360f, 180f) to quick, SizeF(76f, 76f) to one, SizeF(170f, 76f) to quick))
     @Test fun nothingYet() {
         val empty = Board(); val some = Board(ready = setOf(Quick.liked))
-        sheet("widget-empty", listOf(SizeF(170f, 170f) to { faces.now(empty, it) }, SizeF(360f, 170f) to { faces.now(some, it) }), listOf(SizeF(360f, 82f) to { faces.now(some, it) }, SizeF(170f, 170f) to { faces.now(some, it) }, SizeF(76f, 76f) to { faces.play(empty, it) }),
+        sheet("widget-empty", listOf(SizeF(170f, 170f) to { faces.now(empty, it) }, SizeF(360f, 170f) to { faces.now(some, it) }), listOf(SizeF(360f, 82f) to { faces.now(some, it) }, SizeF(170f, 170f) to { faces.now(some, it) }, SizeF(76f, 76f) to { faces.play(empty, it, null) }),
             listOf(SizeF(170f, 170f) to { faces.mixes(empty, it) }, SizeF(360f, 180f) to { faces.fresh(empty, it) }), listOf(SizeF(360f, 400f) to { faces.now(BOARD.copy(next = emptyList(), now = BOARD.now!!.copy(isPlaying = false, isMoving = false, isLiked = false, song = Board.Song("x", "A title that is much too long to fit into any widget", "Somebody with a very long name & the band"))), it) }))
     }
     /** While a song plays only the line is sent on. It has to fit the widget that's there. */
@@ -123,16 +185,26 @@ class WidgetPictures {
             assertEquals(500, there.findViewById<ProgressBar>(R.id.progress).progress)
             assertEquals("Harbour Lights", there.findViewById<TextView>(R.id.title).text.toString())
         }
-        faces.ring(BOARD.now!!, SizeF(76f, 76f)).reapply(context, (view(play(SizeF(76f, 76f)), SizeF(76f, 76f)) as FrameLayout).getChildAt(0))
+        val table = Turntable().apply { isCalm = { false } }; val look = runBlocking { table.look(BOARD.now!!) }
+        for (size in listOf(SizeF(360f, 170f), SizeF(360f, 380f))) {
+            val there = view(faces.vinyl(BOARD, size, look), size); val later = BOARD.now!!.copy(time = 190.0); val next = runBlocking { table.look(later) }
+            assertTrue("the needle has gone on", next.arm !== look.arm && next.disc === look.disc && next.hand == look.hand)
+            faces.moved(later, size, next, isOther = true).reapply(context, (there as FrameLayout).getChildAt(0))
+            assertEquals(945, there.findViewById<ProgressBar>(R.id.progress).progress)
+            assertEquals("Harbour Lights", there.findViewById<TextView>(R.id.title).text.toString())
+        }
+        faces.ring(BOARD.now!!, SizeF(76f, 76f), null).reapply(context, (view(play(SizeF(76f, 76f)), SizeF(76f, 76f)) as FrameLayout).getChildAt(0))
     }
     /** The sizes in between, small and large letters: nothing may be cut off or too small to hit. */
     @Test fun everySize() {
         for (letters in listOf(1f, 1.5f)) {
             context.resources.configuration.fontScale = letters
             faces = WidgetFaces(context)
+            val record = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false)))
             for (w in listOf(110f, 150f, 180f, 230f, 300f, 380f, 560f, 800f)) for (h in listOf(56f, 84f, 110f, 130f, 160f, 200f, 260f, 330f, 420f, 560f)) {
                 val size = SizeF(w, h)
                 if (w >= 120) check(view(now(size), size), size, "now")
+                check(view(record(size), size), size, "vinyl")
                 if (h >= 110) { check(view(mixes(size), size), size, "mixes"); check(view(fresh(size), size), size, "fresh"); check(view(faces.mixes(Board(), size), size), size, "no mixes") }
                 check(view(quick(size), size), size, "quick"); check(view(faces.now(Board(ready = setOf(Quick.mix)), size), size), size, "nothing")
             }
@@ -141,14 +213,14 @@ class WidgetPictures {
     }
     /** What the launcher's list of widgets shows. */
     @Test fun previews() {
-        for ((name, size, face) in listOf(Triple("now", SizeF(320f, 150f), now), Triple("mixes", SizeF(320f, 176f), mixes), Triple("fresh", SizeF(320f, 176f), fresh), Triple("quick", SizeF(320f, 84f), quick), Triple("one", SizeF(76f, 76f), one), Triple("play", SizeF(76f, 76f), play)))
-            save("preview_$name", draw(view(face(size), size), isRound = size.width < 90))
+        for ((name, size, face) in listOf(Triple("now", SizeF(320f, 150f), now), Triple("vinyl", SizeF(320f, 150f), vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false)))), Triple("mixes", SizeF(320f, 176f), mixes), Triple("fresh", SizeF(320f, 176f), fresh), Triple("quick", SizeF(320f, 84f), quick), Triple("one", SizeF(76f, 76f), one), Triple("play", SizeF(76f, 76f), play)))
+            save("preview_$name", draw(view(face(size), size).also(::settle), isRound = size.width < 90))
     }
 
     /** All phones have to take it: Android allows a widget one and a half screens of pictures. */
     @Test fun itIsLight() {
         val sizes = listOf(SizeF(380f, 420f), SizeF(800f, 300f))
-        for ((name, face) in listOf("now" to now, "mixes" to mixes, "fresh" to fresh)) {
+        for ((name, face) in listOf("now" to now, "vinyl" to vinyl(Turntable.Way.next), "mixes" to mixes, "fresh" to fresh)) {
             val views = RemoteViews(sizes.associateWith(face))
             val memory = RemoteViews::class.java.getMethod("estimateMemoryUsage").invoke(views) as Long
             println("CHECKED $name takes ${memory / 1024} kB of ${1080 * 2400 * 4 * 3 / 2 / 1024}")

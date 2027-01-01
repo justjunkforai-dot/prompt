@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingTop="14dp" android:paddingEnd="14dp" android:paddingBottom="14dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginTop="4dp" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textColor="#FFFFFFFF" android:textSize="16dp" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif" android:textColor="#A8FFFFFF" android:textSize="13dp" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" android:layout_marginTop="3dp"/>
+        </LinearLayout>
+        <ImageView android:id="@+id/like" android:layout_width="44dp" android:layout_height="44dp" android:padding="10dp" android:src="@drawable/w_like" android:background="@drawable/w_round" android:scaleType="fitCenter" android:layout_marginTop="-6dp" android:layout_marginEnd="-6dp"/>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"><ProgressBar android:id="@+id/progress" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="4dp" android:max="1000" android:progressDrawable="@drawable/w_progress" android:layout_gravity="center_vertical"/></FrameLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"><ImageView android:id="@+id/previous" android:layout_width="48dp" android:layout_height="48dp" android:padding="8dp" android:src="@drawable/w_previous" android:background="@drawable/w_round" android:scaleType="fitCenter" android:layout_gravity="center"/></FrameLayout>
+        <ImageView android:id="@+id/toggle" android:layout_width="48dp" android:layout_height="48dp" android:padding="11dp" android:src="@drawable/w_play" android:background="@drawable/w_silver" android:scaleType="fitCenter" android:tint="#FF0B0C0D"/>
+        <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"><ImageView android:id="@+id/next" android:layout_width="48dp" android:layout_height="48dp" android:padding="8dp" android:src="@drawable/w_next" android:background="@drawable/w_round" android:scaleType="fitCenter" android:layout_gravity="center"/></FrameLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -27,6 +27,8 @@ import kotlin.math.roundToInt
 
 /** Draws the widgets. Black glass that takes on a little of the cover's colour, like the app. Not on the main thread. */
 class WidgetFaces(private val context: Context) {
+    /** What the song's widget lies in. Another one of them lets the new song slide in, see [Widgets]. */
+    internal var entrance = R.layout.widget_room
     private val density = context.resources.displayMetrics.density
     /** Letters grow with the phone's setting, but only as far as the widgets have room. */
     private val letters = context.resources.configuration.fontScale.coerceIn(0.9f, 1.2f)
@@ -36,7 +38,7 @@ class WidgetFaces(private val context: Context) {
 
     private fun views(layout: Int) = RemoteViews(context.packageName, layout)
     /** The glass, with a face on it. A tap anywhere else opens the app at [door]. */
-    private fun room(size: SizeF, tint: Int?, door: String, face: RemoteViews) = views(R.layout.widget_room).apply {
+    private fun room(size: SizeF, tint: Int?, door: String, face: RemoteViews, layout: Int = R.layout.widget_room) = views(layout).apply {
         setImageViewBitmap(R.id.tint, glow(size, tint))
         removeAllViews(R.id.content)
         addView(R.id.content, face)
@@ -94,7 +96,7 @@ class WidgetFaces(private val context: Context) {
     // MARK: Now playing
 
     fun now(board: Board, size: SizeF): RemoteViews {
-        val now = board.now ?: return room(size, null, "music", nothing(board, size))
+        val now = board.now ?: return room(size, null, "music", nothing(board, size), entrance)
         val w = size.width; val h = size.height
         val isLine = h < 116
         val isSmall = !isLine && w < 220
@@ -131,10 +133,10 @@ class WidgetFaces(private val context: Context) {
             val songs = board.next.take(((h - 256) / 46).toInt().coerceIn(1, 6))
             list(face, songs) { "jump:" + it.id }
         }
-        return room(size, now.song.tint, "player", face)
+        return room(size, now.song.tint, "player", face, entrance)
     }
     /** Only what goes on with the time. */
-    fun time(now: Board.Now) = views(R.layout.widget_room).apply { setProgressBar(R.id.progress, 1000, part(now), false); setTextViewText(R.id.time, clock(now.time)) }
+    fun time(now: Board.Now) = views(entrance).apply { setProgressBar(R.id.progress, 1000, part(now), false); setTextViewText(R.id.time, clock(now.time)) }
     private fun part(now: Board.Now) = (now.time / now.length * 1000).toInt().coerceIn(0, 1000)
     private fun times(face: RemoteViews, now: Board.Now) {
         // The launcher counts by itself, as long as a second is a second.
@@ -155,6 +157,53 @@ class WidgetFaces(private val context: Context) {
             button(R.id.song, word(song), "Play ${song.title}" + if (song.artist.isEmpty()) "" else " by ${song.artist}")
         })
     }
+
+    // MARK: The record player
+
+    internal fun vinyl(board: Board, size: SizeF, look: Turntable.Look?): RemoteViews {
+        val now = board.now
+        val w = size.width; val h = size.height
+        val shape = shape(size)
+        if (now == null || look == null || shape == null) return now(board, size)
+        val face = views(LAYOUTS.getValue(shape)[look.way.ordinal])
+        face.setImageViewBitmap(R.id.tint, glow(size, now.song.tint))
+        face.setOnClickPendingIntent(android.R.id.background, door("player"))
+        face.setImageViewBitmap(R.id.plate, look.plate); face.setImageViewBitmap(R.id.disc, look.disc); face.setImageViewBitmap(R.id.light, look.light)
+        if (look.way == Turntable.Way.next || look.way == Turntable.Way.again) { face.show(R.id.leaving, look.old != null); if (look.old != null) face.setImageViewBitmap(R.id.old, look.old) }
+        needle(face, look)
+        val big = if (shape == Shape.small) 14f else if (shape == Shape.tall && w >= 300) 18f else 16f
+        face.words(R.id.title, now.song.title, big)
+        face.words(R.id.artist, now.song.artist, big - 2.5f)
+        face.show(R.id.artist, now.song.artist.isNotEmpty())
+        face.setImageViewResource(R.id.toggle, if (now.isPlaying) R.drawable.w_pause else R.drawable.w_play)
+        face.button(R.id.toggle, "toggle", if (now.isPlaying) "Pause" else "Play")
+        if (shape == Shape.small) return face
+        face.show(R.id.progress, now.length > 0 && (shape == Shape.tall || h >= 132))
+        if (now.length > 0) face.setProgressBar(R.id.progress, 1000, part(now), false)
+        face.button(R.id.previous, "previous", "Previous song"); face.button(R.id.next, "next", "Next song")
+        // What's left of the width when the record, or the title, has what it needs.
+        val rest = if (shape == Shape.wide) w - h else w - 120
+        face.show(R.id.previous, rest >= if (shape == Shape.wide) 150 else 130)
+        face.setImageViewResource(R.id.like, if (now.isLiked) R.drawable.sign_liked else R.drawable.w_like)
+        face.show(R.id.like, rest >= if (shape == Shape.wide) 120 else 175)
+        face.button(R.id.like, "like", if (now.isLiked) "Remove from liked songs" else "Like")
+        return face
+    }
+    /** Only what goes on with the time. It has to be the same layout, or the record would begin anew. */
+    internal fun moved(now: Board.Now, size: SizeF, look: Turntable.Look, isOther: Boolean): RemoteViews {
+        val face = views(LAYOUTS[shape(size) ?: return time(now)]!![look.way.ordinal])
+        if (now.length > 0) face.setProgressBar(R.id.progress, 1000, part(now), false)
+        if (isOther) face.setImageViewBitmap(ARMS[look.hand], look.arm)
+        if (look.old == null && (look.way == Turntable.Way.next || look.way == Turntable.Way.again)) face.show(R.id.leaving, false)
+        return face
+    }
+    /** Nothing when there's no room for a record. */
+    private fun shape(size: SizeF) = if (size.height < 100) null else if (size.width >= size.height * 0.93f + 166) Shape.wide else if (size.height >= 220 && size.width >= 190) Shape.tall else Shape.small
+    private fun needle(face: RemoteViews, look: Turntable.Look) {
+        if (look.way == Turntable.Way.play || look.way == Turntable.Way.rest) for (n in HANDS.indices) face.show(HANDS[n], n == look.hand)
+        face.setImageViewBitmap(ARMS[look.hand], look.arm)
+    }
+    @Suppress("EnumEntryName") private enum class Shape { wide, tall, small }
 
     /** Before the first song, or after the queue was cleared. */
     private fun nothing(board: Board, size: SizeF): RemoteViews {
@@ -178,33 +227,41 @@ class WidgetFaces(private val context: Context) {
         }
     }
 
-    /** One round button with the cover in it, and the song's progress around it. */
-    fun play(board: Board, size: SizeF): RemoteViews = views(R.layout.widget_disc).apply {
-        val now = board.now
-        setImageViewBitmap(R.id.cover, disc(now, min(size.width, size.height)))
-        setImageViewResource(R.id.toggle, if (now == null) R.drawable.w_note else if (now.isPlaying) R.drawable.w_pause else R.drawable.w_play)
-        if (now == null && Quick.mix !in board.ready) { setOnClickPendingIntent(R.id.toggle, door("music")); setContentDescription(R.id.toggle, "Open Transformer") }
-        else button(R.id.toggle, "toggle", if (now?.isPlaying == true) "Pause ${now.song.title}" else if (now != null) "Play ${now.song.title}" else "Play my mix")
+    /** One round button with the cover in it, which turns with the music, and the song's progress around it. */
+    internal fun play(board: Board, size: SizeF, look: Turntable.Look?): RemoteViews {
+        val now = board.now; val side = min(size.width, size.height)
+        val face = if (now == null) views(R.layout.widget_disc).apply { setImageViewBitmap(R.id.cover, disc(null, side)) } else ring(now, size, look).apply { setImageViewBitmap(R.id.cover, round(now.song, side, look?.lies ?: 0f)) }
+        face.setImageViewResource(R.id.toggle, if (now == null) R.drawable.w_note else if (now.isPlaying) R.drawable.w_pause else R.drawable.w_play)
+        if (now == null && Quick.mix !in board.ready) { face.setOnClickPendingIntent(R.id.toggle, door("music")); face.setContentDescription(R.id.toggle, "Open Transformer") }
+        else face.button(R.id.toggle, "toggle", if (now?.isPlaying == true) "Pause ${now.song.title}" else if (now != null) "Play ${now.song.title}" else "Play my mix")
+        return face
     }
-    fun ring(now: Board.Now, size: SizeF) = views(R.layout.widget_disc).apply { setImageViewBitmap(R.id.cover, disc(now, min(size.width, size.height))) }
+    internal fun ring(now: Board.Now, size: SizeF, look: Turntable.Look?) = views(ROUNDS[look?.way?.ordinal ?: 0]).apply { setImageViewBitmap(R.id.ring, disc(now, min(size.width, size.height))) }
+    private fun room(side: Float) = (side.coerceIn(40f, 160f) * density).roundToInt()
+    private val edge get() = 3.5f * density
+    /** The cover as a round plate, a little darker, so that the sign on it can be read. */
+    private fun round(song: Board.Song, side: Float, angle: Float): Bitmap {
+        val room = room(side); val middle = room / 2f; val inner = middle - edge * 2.2f
+        val image = Bitmap.createBitmap(room, room, Bitmap.Config.ARGB_8888)
+        val cover = song.cover ?: return image
+        val canvas = Canvas(image); val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val place = Matrix().apply { setScale(inner * 2 / cover.width, inner * 2 / cover.height); postTranslate(middle - inner, middle - inner); postRotate(angle, middle, middle) }
+        paint.shader = BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(place) }
+        canvas.drawCircle(middle, middle, inner, paint)
+        paint.shader = null; paint.color = 0x73000000
+        canvas.drawCircle(middle, middle, inner, paint)
+        return image
+    }
+    /** What's under it, and the line around it. */
     private fun disc(now: Board.Now?, side: Float): Bitmap {
-        val room = (side.coerceIn(40f, 160f) * density).roundToInt()
+        val room = room(side)
         val image = Bitmap.createBitmap(room, room, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
         val middle = room / 2f
-        val wide = 3.5f * density
+        val wide = edge
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.shader = LinearGradient(0f, 0f, 0f, room.toFloat(), 0xFF24262A.toInt(), 0xFF0C0D0F.toInt(), Shader.TileMode.CLAMP)
         canvas.drawCircle(middle, middle, middle, paint)
-        val inner = middle - wide * 2.2f
-        now?.song?.cover?.let { cover ->
-            val place = Matrix().apply { setScale(inner * 2 / cover.width, inner * 2 / cover.height); postTranslate(middle - inner, middle - inner) }
-            paint.shader = BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(place) }
-            canvas.drawCircle(middle, middle, inner, paint)
-            paint.shader = null
-            paint.color = 0x73000000
-            canvas.drawCircle(middle, middle, inner, paint)
-        }
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = wide
@@ -331,5 +388,12 @@ class WidgetFaces(private val context: Context) {
     private companion object {
         val TURNS = floatArrayOf(-5f, 7f, 16f)
         val PLACES = listOf(-0.09f to 0.03f, 0.09f to -0.02f, 0.23f to 0.01f)
+        val ROUNDS = intArrayOf(R.layout.widget_round_still, R.layout.widget_round_rest, R.layout.widget_round_play, R.layout.widget_round_next, R.layout.widget_round_again)
+        val HANDS = intArrayOf(R.id.hand_0, R.id.hand_1, R.id.hand_2); val ARMS = intArrayOf(R.id.arm_0, R.id.arm_1, R.id.arm_2)
+        /** In the order of [Turntable.Way]. */
+        val LAYOUTS = mapOf(
+            Shape.wide to intArrayOf(R.layout.widget_vinyl_wide_still, R.layout.widget_vinyl_wide_rest, R.layout.widget_vinyl_wide_play, R.layout.widget_vinyl_wide_next, R.layout.widget_vinyl_wide_again),
+            Shape.tall to intArrayOf(R.layout.widget_vinyl_tall_still, R.layout.widget_vinyl_tall_rest, R.layout.widget_vinyl_tall_play, R.layout.widget_vinyl_tall_next, R.layout.widget_vinyl_tall_again),
+            Shape.small to intArrayOf(R.layout.widget_vinyl_small_still, R.layout.widget_vinyl_small_rest, R.layout.widget_vinyl_small_play, R.layout.widget_vinyl_small_next, R.layout.widget_vinyl_small_again))
     }
 }

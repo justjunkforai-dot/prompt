@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The widgets on the home screen, and on the lock screen of phones that allow them there. */
 object Widgets {
     @Suppress("EnumEntryName") enum class Kind(val provider: KClass<out AppWidgetProvider>) {
-        now(NowWidget::class), play(PlayWidget::class), mixes(MixesWidget::class), fresh(FreshWidget::class), quick(QuickWidget::class), one(OneWidget::class)
+        now(NowWidget::class), vinyl(VinylWidget::class), play(PlayWidget::class), mixes(MixesWidget::class), fresh(FreshWidget::class), quick(QuickWidget::class), one(OneWidget::class)
     }
 
     private fun manager() = AppWidgetManager.getInstance(App.context)
@@ -37,10 +37,22 @@ object Widgets {
     private var there: Set<Kind>? = null
     private val kinds: Set<Kind> get() = there ?: Kind.entries.filterTo(HashSet()) { ids(it).isNotEmpty() }.also { there = it }
     val areThere: Boolean get() = kinds.isNotEmpty() || Tiles.areThere
-    val showProgress: Boolean get() = Kind.now in kinds || Kind.play in kinds
+    val showProgress: Boolean get() = Kind.now in kinds || Kind.play in kinds || Kind.vinyl in kinds
     internal fun changed() { there = null }
     /** Where they're drawn. */
     internal var place: CoroutineDispatcher = Dispatchers.Default
+    private val turntable by lazy { Turntable() }
+    /** Which song the other widget showed last, and in which layout. Only another layout moves, so two that are the same take turns. */
+    private var shown: Pair<String?, Int>? = null
+    private fun entrance(song: String?): Int {
+        val last = shown
+        val layout = if (last == null) R.layout.widget_room else if (last.first == song) last.second else if (last.second == R.layout.widget_room_in) R.layout.widget_room_again else R.layout.widget_room_in
+        shown = song to layout
+        return layout
+    }
+    private val turning = setOf(Kind.vinyl, Kind.play)
+    /** The needle that was sent last. */
+    private var needle: android.graphics.Bitmap? = null
 
     suspend fun show(board: Board, which: Set<Kind>) {
         val mine = which.filter { it in kinds }
@@ -48,8 +60,11 @@ object Widgets {
         withContext(place) {
             val manager = manager() ?: return@withContext
             val faces = WidgetFaces(App.context)
+            val look = board.now?.takeIf { mine.any(turning::contains) }?.let { turntable.look(it) }
+            if (Kind.now in mine) faces.entrance = entrance(board.now?.song?.id)
+            if (look != null) needle = look.arm
             // One that can't be shown right now mustn't keep the others from it.
-            for (kind in mine) for (id in ids(kind)) runCatching { manager.updateAppWidget(id, views(kind, faces, board, id, manager.getAppWidgetOptions(id))) }
+            for (kind in mine) for (id in ids(kind)) runCatching { manager.updateAppWidget(id, views(kind, faces, board, id, manager.getAppWidgetOptions(id), look)) }
         }
     }
     /** Only the time went on. The pictures stay where they are, so the home screen isn't disturbed. */
@@ -57,16 +72,25 @@ object Widgets {
         val now = board.now ?: return@withContext
         val manager = manager() ?: return@withContext
         val faces = WidgetFaces(App.context)
+        shown?.let { faces.entrance = it.second }
         for (id in ids(Kind.now)) runCatching { manager.partiallyUpdateAppWidget(id, faces.time(now)) }
-        for (id in ids(Kind.play)) runCatching { manager.partiallyUpdateAppWidget(id, faces.ring(now, sizes(manager.getAppWidgetOptions(id)).first())) }
+        val records = ids(Kind.vinyl); val rounds = ids(Kind.play)
+        if (records.isEmpty() && rounds.isEmpty()) return@withContext
+        val look = turntable.look(now); val isOther = needle !== look.arm
+        needle = look.arm
+        for (id in rounds) runCatching { manager.partiallyUpdateAppWidget(id, fit(manager.getAppWidgetOptions(id)) { faces.ring(now, it, look) }) }
+        for (id in records) runCatching { manager.partiallyUpdateAppWidget(id, fit(manager.getAppWidgetOptions(id)) { faces.moved(now, it, look, isOther) }) }
     }
-    private fun views(kind: Kind, faces: WidgetFaces, board: Board, id: Int, options: Bundle): RemoteViews {
-        fun face(size: SizeF) = when (kind) {
-            Kind.now -> faces.now(board, size); Kind.play -> faces.play(board, size); Kind.mixes -> faces.mixes(board, size); Kind.fresh -> faces.fresh(board, size)
+    private fun views(kind: Kind, faces: WidgetFaces, board: Board, id: Int, options: Bundle, look: Turntable.Look?): RemoteViews = fit(options) { size ->
+        when (kind) {
+            Kind.now -> faces.now(board, size); Kind.vinyl -> faces.vinyl(board, size, look); Kind.play -> faces.play(board, size, look); Kind.mixes -> faces.mixes(board, size); Kind.fresh -> faces.fresh(board, size)
             Kind.quick -> faces.quick(board, size, Quick.of(id, 4)); Kind.one -> faces.one(board, size, Quick.of(id, 1).first())
         }
+    }
+    /** One for each size it can have. */
+    private fun fit(options: Bundle, face: (SizeF) -> RemoteViews): RemoteViews {
         val sizes = sizes(options)
-        return if (Build.VERSION.SDK_INT >= 31 && sizes.size > 1) RemoteViews(sizes.associateWith(::face)) else if (sizes.size == 2) RemoteViews(face(sizes[1]), face(sizes[0])) else face(sizes[0])
+        return if (Build.VERSION.SDK_INT >= 31 && sizes.size > 1) RemoteViews(sizes.associateWith(face)) else if (sizes.size == 2) RemoteViews(face(sizes[1]), face(sizes[0])) else face(sizes[0])
     }
     /** The sizes it can have: usually one for each way of holding the phone, first upright and then lying. */
     internal fun sizes(options: Bundle): List<SizeF> {
@@ -95,6 +119,7 @@ abstract class Room(private val kind: Widgets.Kind) : AppWidgetProvider() {
     }
 }
 class NowWidget : Room(Widgets.Kind.now)
+class VinylWidget : Room(Widgets.Kind.vinyl)
 class PlayWidget : Room(Widgets.Kind.play)
 class MixesWidget : Room(Widgets.Kind.mixes)
 class FreshWidget : Room(Widgets.Kind.fresh)

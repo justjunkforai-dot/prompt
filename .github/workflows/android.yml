@@ -106,7 +106,7 @@ jobs:
       matrix:
         api: [28, 33, 36]
         # One after another they'd take longer than half an hour.
-        part: [FilesWalk, FingerWalk, MusicWalk]
+        part: [FilesWalk, FingerWalk, MusicWalk, WidgetWalk]
     steps:
       - *checkout
       - uses: actions/download-artifact@v4

@@ -78,7 +78,7 @@ object WidgetFeed {
         val kinds = HashSet(anew)
         if (!new.saysTheSameAs(old)) {
             val buttons = new.ready != old.ready
-            if (new.now != old.now || new.next != old.next || buttons) { kinds += Widgets.Kind.now; kinds += Widgets.Kind.play }
+            if (new.now != old.now || new.next != old.next || buttons) { kinds += Widgets.Kind.now; kinds += Widgets.Kind.vinyl; kinds += Widgets.Kind.play }
             if (new.mixes != old.mixes) kinds += Widgets.Kind.mixes
             if (new.fresh != old.fresh || new.unseen != old.unseen) kinds += Widgets.Kind.fresh
             if (buttons) { kinds += Widgets.Kind.quick; kinds += Widgets.Kind.one }
@@ -115,6 +115,8 @@ object WidgetFeed {
             Board.Now(song(tune, LARGE), Player.isPlaying, Player.isPlaying && !Player.isBuffering, MusicStore.likes(tune), time, length, speed,
                 SystemClock.elapsedRealtime() - (time * 1000 / speed).toLong())
         }
+        // The next one's cover should be here before the song is.
+        if (now != null && Widgets.showProgress) Player.comingUp.firstOrNull()?.let { song(it.tune, LARGE) }
         val shelves = shelves
         return Board(now, Player.comingUp.take(6).map { song(it.tune, SMALL, it.id) },
             shelves?.mixes.orEmpty().map { mix -> Board.Mix(mix.id, mix.title, mix.tunes.distinctBy { it.album ?: it.id }.take(3).map { song(it, SMALL * 2) }, !mix.isReleases) },
@@ -124,8 +126,9 @@ object WidgetFeed {
     /** With its cover when that's here already. If not, it's fetched and everything is said again. */
     private fun song(tune: Tune, side: Int, id: String = tune.id): Board.Song {
         val key = "${tune.art ?: tune.id} $side"
-        val picture = pictures[key]
-        if (picture == null) fetch(tune, side, key)
+        if (pictures[key] == null) fetch(tune, side, key)
+        // The small one is often here already, from the list of what comes next. Better than none until the other comes.
+        val picture = pictures[key] ?: pictures["${tune.art ?: tune.id} $SMALL"]
         return Board.Song(id, tune.title, tune.artist ?: "", picture?.image, picture?.tint ?: Board.TINT)
     }
     private fun fetch(tune: Tune, side: Int, key: String) {

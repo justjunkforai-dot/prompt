@@ -17,6 +17,7 @@ music/WidgetFaces.kt
 music/WidgetFeed.kt
 music/WidgetSetup.kt
 music/Widgets.kt
+music/Turntable.kt
 music/Shortcuts.kt
 music/MusicHaptics.kt
 music/LocalMusic.kt

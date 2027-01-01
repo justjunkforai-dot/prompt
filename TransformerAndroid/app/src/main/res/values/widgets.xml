@@ -2,6 +2,8 @@
     <dimen name="widget_radius">24dp</dimen>
     <string name="widget_now">Now playing</string>
     <string name="widget_now_about">The song that\'s playing, with buttons that work right here.</string>
+    <string name="widget_vinyl">Record player</string>
+    <string name="widget_vinyl_about">Your song as a record that turns while it plays, with the cover in the middle.</string>
     <string name="widget_play">Play button</string>
     <string name="widget_play_about">Play and pause, with the cover and how far the song is.</string>
     <string name="widget_mixes">Made for you</string>
