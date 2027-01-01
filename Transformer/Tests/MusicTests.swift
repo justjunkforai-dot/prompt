@@ -108,6 +108,33 @@ final class MusicTests: XCTestCase {
         XCTAssertNil(player.problem)
     }
 
+    /// The engine says a moment later what it did. A pause in the very moment a song begins must not be taken back by that.
+    func testPauseInTheMomentItBegins() async throws {
+        let player = Player.shared
+        let songs = try (1...3).map { Tune.file(try tone("moment \($0).wav", seconds: 30)) }
+        for (round, wait) in [0, 1, 5, 15, 30, 60, 100, 200, 0, 10, 20, 40].enumerated() {
+            player.play(songs, at: round % 3)
+            try await self.wait("the song should be there") { !player.isLoading && player.engine.currentItem != nil }
+            try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+            player.pause()
+            XCTAssertFalse(player.isPlaying)
+            try await Task.sleep(nanoseconds: 1_300_000_000)
+            XCTAssertFalse(player.isPlaying, "paused \(wait) ms after it began, it should stay paused")
+            XCTAssertEqual(player.engine.timeControlStatus, .paused, "paused \(wait) ms after it began")
+        }
+        // The news itself, as if the engine had been slow.
+        player.resume()
+        try await wait("it should go on when asked") { player.engine.timeControlStatus == .playing }
+        player.pause()
+        player.engine.play()
+        try await wait("the engine should be told again") { player.engine.timeControlStatus == .paused }
+        XCTAssertFalse(player.isPlaying)
+        // Later it was somebody: the picture-in-picture window has a button of its own.
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        player.engine.play()
+        try await wait("what's started from outside counts") { player.isPlaying }
+    }
+
     /// Music goes on after a call, but not when something else has ended it meanwhile.
     func testCallsAndHeadphones() async throws {
         let player = Player.shared, center = NotificationCenter.default, session = AVAudioSession.sharedInstance()

@@ -103,7 +103,8 @@ abstract class Walk {
         while (android.os.SystemClock.uptimeMillis() < end) {
             phone.findObject(what)?.let { return it }
             runCatching { phone.findObject(tag("now-wake"))?.visibleCenter?.let { phone.click(it.x, it.y) } }
-            phone.wait(Until.hasObject(what), 1500)
+            // Taken at once: on a slow phone they may be asleep again by the time it's looked for a second time.
+            phone.wait(Until.findObject(what), 1500)?.let { return it }
         }
         if (!has(what)) say("the buttons didn't come back. Touches: ${touches().takeLast(12).joinToString("; ")}")
         return find(what, 1)

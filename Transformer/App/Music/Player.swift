@@ -80,6 +80,8 @@ final class Player: NSObject, ObservableObject {
     private var resumeAfterCall = false
     /// When something outside the app paused the music last.
     private var pausedOutside = Date.distantPast
+    /// When it was paused here.
+    private var quietSince = Date.distantPast
     private var sleeping: Task<Void, Never>?
     private var noticing: Task<Void, Never>?
     private var saving: Task<Void, Never>?
@@ -244,6 +246,7 @@ final class Player: NSObject, ObservableObject {
     func pause() {
         guard isPlaying else { return }
         isPlaying = false
+        quietSince = Date()
         endFade()
         engine.pause()
         Beat.shared.check()
@@ -1150,7 +1153,10 @@ final class Player: NSObject, ObservableObject {
         }
         if status == .playing {
             if soundsSince == nil, !seeking { soundsSince = engine.currentTime().seconds }
-            if !isPlaying { renewSleep(); isPlaying = true }
+            if !isPlaying {
+                // Paused in the moment it began: the engine still reports that beginning. Nobody has asked for music since.
+                if Date().timeIntervalSince(quietSince) < 1 { engine.pause() } else { renewSleep(); isPlaying = true }
+            }
         }
         Beat.shared.check()
         objectWillChange.send()
