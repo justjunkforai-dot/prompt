@@ -345,6 +345,7 @@ struct StretchBar: View {
     var marks: ClosedRange<Double>?
     let ended: (Double) -> Void
     @State private var start: Double?
+    @GestureState private var isTouched = false
     @State private var pull: CGFloat = 0
     @State private var bars: [Float] = []
     @State private var grown: CGFloat = 0
@@ -375,6 +376,7 @@ struct StretchBar: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($isTouched) { _, on, _ in on = true }
                 .onChanged { drag in
                     guard isEnabled else { return }
                     // The bar moves with the finger, it doesn't jump to it.
@@ -389,12 +391,18 @@ struct StretchBar: View {
                 }
                 .onEnded { _ in
                     if let held { grip = CGFloat(held); ended(held) }
-                    start = nil
-                    subside()
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.6)) { held = nil; pull = 0 }
+                    letGo()
                 })
+            // iOS took the finger away, for a call or an alert. Nobody chose a place then.
+            .onChange(of: isTouched) { if !$0, start != nil { letGo() } }
         }
         .frame(height: 28)
+    }
+
+    private func letGo() {
+        start = nil
+        subside()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.6)) { held = nil; pull = 0 }
     }
 
     // MARK: The wave

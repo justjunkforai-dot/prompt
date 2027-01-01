@@ -137,6 +137,64 @@ final class MusicTests: XCTestCase {
         call(false)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertFalse(player.isPlaying, "the headphones are gone, so it stays quiet")
+        // The sleep timer runs out while somebody is talking.
+        player.resume()
+        try await wait("it should play again") { player.isPlaying && player.engine.timeControlStatus == .playing }
+        player.setSleep(.at(Date().addingTimeInterval(0.5)))
+        call(true)
+        try await wait("the last call") { !player.isPlaying }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        call(false)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertFalse(player.isPlaying, "it's time to sleep, so it stays quiet")
+        XCTAssertNil(player.sleep)
+    }
+
+    /// A sleep timer that ran out while nothing played, like last night, doesn't turn off what's played today.
+    func testAnOldSleepTimerIsOver() async throws {
+        let player = Player.shared, song = Tune.file(try tone("sleep.wav", seconds: 60)), later = Date().addingTimeInterval(900), before = Date().addingTimeInterval(-3600)
+        defer { player.close() }
+        player.play([song])
+        try await wait("it should play") { player.clock.time > 0.5 }
+        player.setSleep(.at(later))
+        player.pause()
+        player.resume()
+        XCTAssertEqual(player.sleep, .at(later), "its time is still to come")
+        player.pause()
+        player.setSleep(.at(before))
+        player.resume()
+        XCTAssertNil(player.sleep, "going on with the song")
+        player.pause()
+        player.setSleep(.at(before))
+        player.play([song])
+        XCTAssertNil(player.sleep, "starting another one")
+        let time = player.clock.time
+        try await wait("it should go on playing") { player.isPlaying && player.clock.time > time + 1 }
+    }
+
+    /// When the part of iOS that makes the sound breaks down, players from before stay silent.
+    func testMusicGoesOnAfterTheSoundSystemBrokeDown() async throws {
+        let player = Player.shared, center = NotificationCenter.default, reset = AVAudioSession.mediaServicesWereResetNotification
+        defer { player.close() }
+        player.play([Tune.file(try tone("reset.wav", seconds: 60))])
+        try await wait("it should play") { player.clock.time > 0.5 }
+        player.seek(to: 30)
+        try await wait("it should go on from there") { player.clock.time > 30.5 }
+        let first = player.engine
+        center.post(name: reset, object: AVAudioSession.sharedInstance())
+        try await wait("there should be a new player") { player.engine !== first }
+        // From the beginning it would take longer than this waits.
+        try await wait("it should go on where it was") { player.isPlaying && player.engine.timeControlStatus == .playing && player.clock.time > 31.5 }
+        XCTAssertNil(first.currentItem)
+        player.pause()
+        let second = player.engine, time = player.clock.time
+        center.post(name: reset, object: AVAudioSession.sharedInstance())
+        try await wait("there should be another one") { player.engine !== second }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertFalse(player.isPlaying, "nobody asked for music")
+        XCTAssertEqual(player.clock.time, time, accuracy: 0.6)
+        player.resume()
+        try await wait("it should go on when asked") { player.engine.timeControlStatus == .playing && player.clock.time > time + 0.5 }
     }
 
     /// A radio for the song that's playing: what was waiting behind it is gone.
@@ -424,10 +482,26 @@ final class MusicTests: XCTestCase {
         let name = Tune(kind: "song", source: "match", key: "spotify:1", title: "Name only")
         store.change(list.id) { $0.tunes.append(name) }
         store.found(song, for: name)
-        XCTAssertEqual(store.playlist(list.id)?.tunes.last, song)
+        XCTAssertEqual(store.playlist(list.id)?.tunes.map(\.id), [song.id, tune("song.webm").id], "the name turned out to be a song that was there already")
         store.deletePlaylist(list.id)
         store.toggleLike(song)
         XCTAssertThrowsError(try store.restore(tone("not-a-backup.wav")))
+    }
+
+    /// A song that's twice in a list from somewhere else is in the playlist once, or taking out one would take out both.
+    func testEverySongIsInAPlaylistOnce() throws {
+        let store = MusicStore.shared, a = tune("song.m4a", "A"), b = tune("song.webm", "B")
+        let name = Tune(kind: "song", source: "match", key: "twice:\(UUID().uuidString)", title: "Name only")
+        let list = store.makePlaylist("Twice", [a, name, b, a])
+        defer { store.deletePlaylist(list.id) }
+        XCTAssertEqual(list.tunes.map(\.id), [a.id, name.id, b.id])
+        store.found(b, for: name)
+        XCTAssertEqual(store.playlist(list.id)?.tunes.map(\.id), [a.id, b.id])
+        // Lists from before this was looked after.
+        var old = MusicStore.Contents()
+        old.playlists = [.init(name: "Old", tunes: [a, b, a])]
+        let read = try JSONDecoder().decode(MusicStore.Contents.self, from: JSONEncoder().encode(old))
+        XCTAssertEqual(read.playlists.first?.tunes.map(\.id), [a.id, b.id])
     }
 
     func testOfflineMode() async throws {
@@ -514,6 +588,32 @@ final class MusicTests: XCTestCase {
         let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertEqual(left.count, 1)
         XCTAssertTrue(left[0].hasPrefix("taste-unreadable-"), left[0])
+    }
+
+    /// The same when iOS doesn't let the app at the file. What's in it comes back as soon as it can be read.
+    func testWhatWasPutAsideComesBack() throws {
+        let store = MusicStore.shared, manager = FileManager.default, folder = try Paths.temporary(), file = folder.appendingPathComponent("music.json")
+        XCTAssertNil(MusicStore.read(MusicStore.Contents.self, file), "the first start")
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path), [])
+        let song = Tune(kind: "song", source: "youtube", key: UUID().uuidString, title: "Kept")
+        var old = MusicStore.Contents()
+        old.liked = [song]
+        try JSONEncoder().encode(old).write(to: file)
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertNil(MusicStore.read(MusicStore.Contents.self, file))
+        XCTAssertFalse(manager.fileExists(atPath: file.path), "nothing may write over it")
+        let aside = try XCTUnwrap(manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        store.bringBack(file)
+        XCTAssertFalse(store.likes(song))
+        XCTAssertTrue(manager.fileExists(atPath: aside.path), "it still can't be read, so it stays")
+        try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: aside.path)
+        let broken = folder.appendingPathComponent("music-unreadable-1.json")
+        try Data("{broken".utf8).write(to: broken)
+        store.bringBack(file)
+        XCTAssertTrue(store.likes(song))
+        XCTAssertFalse(manager.fileExists(atPath: aside.path))
+        XCTAssertTrue(manager.fileExists(atPath: broken.path), "maybe somebody can still do something with it")
+        store.toggleLike(song)
     }
 
     /// Needs the real services. YouTube turns these computers away, so it can't be asked for more than names here.

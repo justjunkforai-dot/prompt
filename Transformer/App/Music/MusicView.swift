@@ -764,15 +764,20 @@ struct SearchView: View {
     @State private var problem: Downloader.Problem?
     @State private var attempt = 0
     @State private var arrived: Date?
+    /// Without internet, only this iPhone was searched.
+    @State private var isFromHere = false
     @FocusState private var typing: Bool
 
     private static let filters = [("all", "All"), ("songs", "Songs"), ("artists", "Artists"), ("albums", "Albums"), ("videos", "Videos"), ("playlists", "Playlists"), ("soundcloud", "SoundCloud"), ("stations", "Radio stations")]
     private struct Question: Equatable { var text: String; var filter: String; var attempt: Int }
 
+    /// Words to pick from, or what was found? Whoever only touches the field again still sees what was found.
+    nonisolated static func suggests(_ text: String, asked: String, typing: Bool) -> Bool { asked.isEmpty || typing && text != asked }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                if typing || asked.isEmpty { suggestions } else { results }
+                if Self.suggests(text, asked: asked, typing: typing) { suggestions } else { results }
             }
             .padding(.vertical, 12)
         }
@@ -788,16 +793,19 @@ struct SearchView: View {
         }
         .task(id: Question(text: asked, filter: filter, attempt: attempt)) {
             let question = Question(text: asked, filter: filter, attempt: attempt)
-            // Coming back from a song or an album, everything is where it was.
-            guard !asked.isEmpty, answered != question else { return }
+            // Coming back from a song or an album, everything is where it was. With internet again there's more to find.
+            guard !asked.isEmpty, answered != question || isFromHere && !Offline.shared.isOn else { return }
             page = nil
             answered = nil
             problem = nil
+            isFromHere = false
             if Offline.shared.isOn {
                 // What's here can still be found.
                 await Offline.shared.lookNow()
+                guard !Task.isCancelled else { return }
                 let words = asked.lowercased().split(separator: " "), all = Offline.shared.songs + LocalMusic.find().map { LocalMusic.known[$0.id] ?? $0 }
                 page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
+                (answered, isFromHere, arrived) = (question, true, Date())
                 return
             }
             do { let new = try await Music.search(asked, filter); withAnimation(Motion.fade) { arrived = Date(); page = new; answered = question } } catch { if !Task.isCancelled { problem = error.problem } }
@@ -889,6 +897,7 @@ struct SearchView: View {
         text = clean
         asked = clean
         typing = false
+        if isFromHere { attempt += 1 }
         store.searched(clean)
     }
 }

@@ -41,6 +41,8 @@ struct MiniFace: View {
     var showsCover = true
     @ObservedObject private var player = Player.shared
     @State private var aside: CGFloat = 0
+    @State private var isPulled = false
+    @GestureState private var isTouched = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -60,8 +62,13 @@ struct MiniFace: View {
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("mini-player").accessibilityLabel("Now playing: \(tune.title)")
             .simultaneousGesture(DragGesture(minimumDistance: 12)
-                .onChanged { drag in if abs(drag.translation.width) > abs(drag.translation.height) { aside = drag.translation.width * 0.8 } }
+                .updating($isTouched) { _, on, _ in on = true }
+                .onChanged { drag in
+                    isPulled = true
+                    if abs(drag.translation.width) > abs(drag.translation.height) { aside = drag.translation.width * 0.8 }
+                }
                 .onEnded { drag in
+                    isPulled = false
                     let way = drag.translation
                     // A thumb that only slipped a little meant to tap.
                     if way.height < -24 && abs(way.height) > abs(way.width) || hypot(way.width, way.height) < 20 { player.isOpen = true; return withAnimation(Motion.touch) { aside = 0 } }
@@ -75,6 +82,8 @@ struct MiniFace: View {
                         withAnimation(Motion.swap) { aside = 0 }
                     }
                 })
+            // iOS took the finger away, for a call or an alert. Then the swipe never ends by itself.
+            .onChange(of: isTouched) { if !$0, isPulled { isPulled = false; withAnimation(Motion.touch) { aside = 0 } } }
             Button { Feel.tap(); player.toggle() } label: {
                 ZStack { if player.isBuffering { ProgressView() } else { PlayGlyph(isPlaying: player.isPlaying, size: 21) } }
             }

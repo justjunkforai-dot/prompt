@@ -50,6 +50,8 @@ final class MusicStore: ObservableObject {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             liked = try c.decodeIfPresent([Tune].self, forKey: .liked) ?? []
             playlists = try c.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+            // Lists that were brought along could have a song twice.
+            for i in playlists.indices { playlists[i].tunes = MusicStore.once(playlists[i].tunes) }
             recent = try c.decodeIfPresent([Tune].self, forKey: .recent) ?? []
             saved = try c.decodeIfPresent([Tune].self, forKey: .saved) ?? []
             searches = try c.decodeIfPresent([String].self, forKey: .searches) ?? []
@@ -67,15 +69,26 @@ final class MusicStore: ObservableObject {
 
     private init() {
         if let found = Self.read(Contents.self, Self.file) { all = found }
+        bringBack(Self.file)
     }
 
     /// What was saved in a file. Something that can't be read is put aside, so that nothing writes over it.
     static func read<T: Decodable>(_ type: T.Type, _ file: URL) -> T? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        if let found = try? JSONDecoder().decode(type, from: data) { return found }
+        // A file that's there but can't be read isn't the same as none: what's in it would be written over.
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        if let data = try? Data(contentsOf: file), let found = try? JSONDecoder().decode(type, from: data) { return found }
         let name = file.deletingPathExtension().lastPathComponent + "-unreadable-\(Int(Date().timeIntervalSince1970)).json"
         try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(name))
         return nil
+    }
+
+    /// What was put aside another time and can be read now is added to what's here. The rest stays where it is.
+    func bringBack(_ file: URL) {
+        let folder = file.deletingLastPathComponent(), name = file.deletingPathExtension().lastPathComponent + "-unreadable-"
+        let aside = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for old in aside where old.lastPathComponent.hasPrefix(name) {
+            if (try? restore(old)) != nil, save() { try? FileManager.default.removeItem(at: old) }
+        }
     }
 
     private func saveSoon() {
@@ -86,11 +99,12 @@ final class MusicStore: ObservableObject {
         }
     }
 
-    func save() {
-        guard let data = try? JSONEncoder().encode(all) else { return }
+    /// Says whether it worked.
+    @discardableResult func save() -> Bool {
+        guard let data = try? JSONEncoder().encode(all) else { return false }
         try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Playing goes on while the phone is locked, so the file has to stay reachable.
-        try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return (try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 
     // MARK: Likes and saved things
@@ -159,9 +173,15 @@ final class MusicStore: ObservableObject {
 
     // MARK: Playlists
 
+    /// Every song is in a playlist once. Two with the same id couldn't be told apart: taking out one would take out both.
+    nonisolated static func once(_ tunes: [Tune]) -> [Tune] {
+        var seen = Set<String>()
+        return tunes.filter { seen.insert($0.id).inserted }
+    }
+
     @discardableResult func makePlaylist(_ name: String, _ tunes: [Tune] = []) -> Playlist {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let new = Playlist(name: clean.isEmpty ? "New playlist" : clean, tunes: tunes)
+        let new = Playlist(name: clean.isEmpty ? "New playlist" : clean, tunes: Self.once(tunes))
         note(tunes)
         all.playlists.insert(new, at: 0)
         return new
@@ -211,12 +231,7 @@ final class MusicStore: ObservableObject {
 
     /// An imported name turned out to be this song. Remembered, so that it's only looked up once.
     func found(_ tune: Tune, for name: Tune) {
-        guard name.source == "match" else { return }
-        func swap(_ tunes: inout [Tune]) { for i in tunes.indices where tunes[i].id == name.id { tunes[i] = tune } }
-        var next = all
-        swap(&next.liked); swap(&next.recent)
-        for i in next.playlists.indices { swap(&next.playlists[i].tunes) }
-        all = next
+        if name.source == "match" { found([name.id: tune]) }
     }
 
     // MARK: Brought along from other apps

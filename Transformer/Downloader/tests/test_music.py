@@ -222,6 +222,16 @@ class Finding(unittest.TestCase):
             got = call('link', url='https://open.spotify.com/playlist/abc?si=1')
         self.assertEqual(got['shelves'][0]['items'], [{'kind': 'song', 'source': 'match', 'id': 'spotify:track:1', 'title': 'T', 'artist': 'A, B', 'duration': 61}])
 
+    def test_a_song_twice_in_a_list_comes_once(self):
+        rows = [{'uri': 'spotify:track:%d' % n, 'title': 'T%d' % n, 'subtitle': 'A'} for n in (1, 2, 1, 3, 2)]
+        page = '<script id="__NEXT_DATA__" type="application/json">%s</script>' % json.dumps({'props': {'pageProps': {'state': {'data': {'entity': {'name': 'Mine', 'trackList': rows}}}}}})
+        with mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: Reply(text=page))):
+            got = call('link', url='https://open.spotify.com/playlist/abc')
+        self.assertEqual([i['title'] for i in got['shelves'][0]['items']], ['T1', 'T2', 'T3'])
+        self.assertTrue(got['detail'].startswith('3 songs'), got['detail'])
+        same = [{'source': 'youtube', 'id': 'a', 'title': 'First'}, {'source': 'soundcloud', 'id': 'a', 'title': 'Elsewhere'}, {'source': 'youtube', 'id': 'a', 'title': 'Again'}]
+        self.assertEqual([i['title'] for i in music.shelf('', same)['items']], ['First', 'Elsewhere'])
+
     def test_match(self):
         rows = [{'resultType': 'song', 'videoId': '1', 'title': 'Hello (Live)', 'artists': [{'name': 'Adele'}], 'duration_seconds': 400},
                 {'resultType': 'song', 'videoId': '2', 'title': 'Hello', 'artists': [{'name': 'Adele'}], 'duration_seconds': 296},

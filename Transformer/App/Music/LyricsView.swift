@@ -36,6 +36,14 @@ struct LyricLine: Identifiable, Equatable {
         }
         return low == 0 ? nil : low - 1
     }
+
+    /// Waits until text that was pulled away may follow the song again: a while after it was let go, and not before something plays. Whoever pauses may still be reading.
+    /// False when it was pulled again in the meantime.
+    @MainActor static func mayFollow(after seconds: Double = 3.8, isPlaying: () -> Bool) async -> Bool {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+        while !Task.isCancelled, !isPlaying() { try? await Task.sleep(nanoseconds: 300_000_000) }
+        return !Task.isCancelled
+    }
 }
 
 struct LyricsView: View {
@@ -244,8 +252,7 @@ private struct FlowingLyrics: View {
     private func comeBack() {
         returning?.cancel()
         returning = Task {
-            try? await Task.sleep(nanoseconds: 3_800_000_000)
-            guard !Task.isCancelled, Player.shared.isPlaying else { return }
+            guard await LyricLine.mayFollow(isPlaying: { Player.shared.isPlaying }) else { return }
             withAnimation(.spring(response: 0.7, dampingFraction: 0.88)) { free = nil }
         }
     }
@@ -256,6 +263,7 @@ struct SingControl: View {
     var touched: () -> Void = {}
     @ObservedObject private var sound = Equalizer.shared
     @State private var start: Float?
+    @GestureState private var isPulled = false
     private let width: CGFloat = 46, height: CGFloat = 168
 
     var body: some View {
@@ -271,6 +279,7 @@ struct SingControl: View {
         .contentShape(Capsule())
         .scaleEffect(start == nil ? 1 : 1.05, anchor: .bottomTrailing)
         .gesture(DragGesture(minimumDistance: 4)
+            .updating($isPulled) { _, on, _ in on = true }
             .onChanged { drag in
                 guard sound.sings else { return }
                 if start == nil { withAnimation(Motion.touch) { start = sound.voice } }
@@ -280,6 +289,8 @@ struct SingControl: View {
                 touched()
             }
             .onEnded { _ in withAnimation(Motion.touch) { start = nil } })
+        // iOS took the finger away, for a call or an alert.
+        .onChange(of: isPulled) { if !$0, start != nil { withAnimation(Motion.touch) { start = nil } } }
         .simultaneousGesture(TapGesture().onEnded {
             Feel.land()
             touched()

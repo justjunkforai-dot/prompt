@@ -106,6 +106,23 @@ final class TasteTests: XCTestCase {
         XCTAssertEqual(stirred, [])
     }
 
+    /// When there isn't enough for a weekly list, that's looked at again the next day and not with every page.
+    func testTheWeeklyListIsLookedForOnceADay() throws {
+        var page = ForYou.Page()
+        XCTAssertTrue(page.wantsWeekly("1", "1", daily: false))
+        page.searched = "1"
+        XCTAssertFalse(page.wantsWeekly("1", "1", daily: false))
+        XCTAssertTrue(page.wantsWeekly("1", "1", daily: true), "everything is made anew")
+        XCTAssertTrue(page.wantsWeekly("2", "1", daily: false))
+        page.week = "1"
+        page.weekly = Mix(id: "weekly", title: "", detail: "", tunes: songs("A"))
+        XCTAssertFalse(page.wantsWeekly("2", "1", daily: true), "this week's is there")
+        XCTAssertTrue(page.wantsWeekly("2", "2", daily: false))
+        // A page from before this was written down still opens.
+        page.searched = nil
+        XCTAssertEqual(try JSONDecoder().decode(ForYou.Page.self, from: JSONEncoder().encode(page)).week, "1")
+    }
+
     func testWhatComesNext() {
         var taste = Taste()
         for n in 0..<4 { taste.heard(listen(song("Mine", n), days: 9)) }

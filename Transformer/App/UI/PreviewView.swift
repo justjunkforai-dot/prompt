@@ -19,9 +19,18 @@ struct PreviewView: View {
     @State private var mode = Mode.loading
     @State private var kind = FileKind.other
     @State private var choice = "auto"
-    @State private var scratch: URL?
+    @State private var scratch: Scratch?
     /// When the file on screen was last changed.
     @State private var stamp: Date?
+    /// What's on screen was chosen as this.
+    @State private var shown: String?
+
+    /// A folder for copies that are made only to be looked at. It goes with the page, but stays while another tab is open.
+    private final class Scratch {
+        let folder: URL
+        init() throws { folder = try Paths.temporary() }
+        deinit { try? FileManager.default.removeItem(at: folder) }
+    }
 
     var body: some View {
         content
@@ -52,7 +61,6 @@ struct PreviewView: View {
             .task(id: choice) { await load() }
             // Saved over by one of the tools.
             .onChange(of: library.version) { _ in if let stamp, let now = Self.changed(url), now != stamp { Task { await load() } } }
-            .onDisappear { discard() }
     }
 
     @ViewBuilder private var content: some View {
@@ -76,20 +84,20 @@ struct PreviewView: View {
 
     private static func changed(_ url: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
 
-    /// Temporary copies are only needed while on screen; `load` runs again when the view comes back.
-    private func discard() {
-        if let scratch { try? FileManager.default.removeItem(at: scratch) }
-        scratch = nil
-    }
-
     private func load() async {
+        let now = Self.changed(url)
+        // This runs again when somebody comes back from another tab. Then the page, or the place in the video, is still the one they left.
+        if shown == choice, stamp == now { return }
         mode = .loading
-        discard()
-        stamp = Self.changed(url)
+        shown = nil
+        scratch = nil
+        stamp = now
         let url = url, choice = choice
+        var mine: Scratch?
         do {
-            let folder = try Paths.temporary()
-            scratch = folder
+            let work = try Scratch(), folder = work.folder
+            mine = work
+            scratch = work
             // Leaving the screen stops the work, so it can't hold up the next conversion.
             let (found, result) = try await Task.detached { () -> (FileKind, Mode) in
                 try await Paths.$scope.withValue(folder) {
@@ -97,9 +105,10 @@ struct PreviewView: View {
                     return (kind, try await Self.mode(for: url, kind: kind, choice: choice))
                 }
             }.valueCancellingInner()
-            guard !Task.isCancelled else { return }
-            (kind, mode) = (found, result)
-        } catch { if !Task.isCancelled { mode = .failed(error.localizedDescription) } }
+            // Meanwhile it may have been started anew, because the file was saved over.
+            guard !Task.isCancelled, scratch === work else { return }
+            (kind, mode, shown) = (found, result, choice)
+        } catch { if !Task.isCancelled, scratch === mine { mode = .failed(error.localizedDescription) } }
     }
 
     nonisolated static func mode(for url: URL, kind: FileKind, choice: String) async throws -> Mode {

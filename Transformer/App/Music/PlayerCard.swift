@@ -366,6 +366,9 @@ struct SongCover: View {
             let found = await Covers.load(tune, 360)
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.38)) { image = found }
+            // The last song's cover is gone by now, so this one may take its time.
+            guard found == nil, let late = await Covers.insist(tune, 360), !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.38)) { image = late }
         }
     }
 }

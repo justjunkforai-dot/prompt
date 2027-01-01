@@ -39,6 +39,48 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(LyricLine.from(Lyrics(lines: [.init(text: "a"), .init(text: "")], timed: false)).map(\.text), ["a", ""])
     }
 
+    /// Text that was pulled away comes back to the song, also when it was paused in between.
+    @MainActor func testLyricsFollowAgain() async {
+        var asked = 0
+        let follows = await LyricLine.mayFollow(after: 0.05) { asked += 1; return asked > 2 }
+        XCTAssertTrue(follows)
+        XCTAssertEqual(asked, 3, "not while it's paused")
+        let again = Task { @MainActor in await LyricLine.mayFollow(after: 0.05) { false } }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        again.cancel()
+        let stays = await again.value
+        XCTAssertFalse(stays, "it was pulled again")
+    }
+
+    /// A cover that didn't come is asked for again, but not one that can't come.
+    func testCoversAreAskedForAgain() async {
+        func tries(_ tune: Tune, works: Int = 99) async -> (count: Int, found: Bool) {
+            var count = 0
+            let image = await Covers.insist(tune, 50, waits: [0.01, 0.01, 0.01]) { _, _ in count += 1; return count == works ? UIImage() : nil }
+            return (count, image != nil)
+        }
+        let far = Tune(kind: "song", source: "soundcloud", key: "a", title: "A", art: "https://a.b/c.jpg")
+        let third = await tries(far, works: 3), never = await tries(far)
+        XCTAssertEqual(third.count, 3)
+        XCTAssertTrue(third.found)
+        XCTAssertEqual(never.count, 4)
+        XCTAssertFalse(never.found)
+        let still = await tries(Tune(kind: "song", source: "youtube", key: "a", title: "A"))
+        XCTAssertEqual(still.count, 4, "there's always a picture of the video")
+        let bare = await tries(Tune(kind: "song", source: "soundcloud", key: "a", title: "A")), own = await tries(Tune(kind: "song", source: "file", key: "a", title: "A", art: "file:///a.png"))
+        XCTAssertEqual(bare.count, 1)
+        XCTAssertEqual(own.count, 1)
+    }
+
+    /// Touching the search field doesn't take away what was found. Typing something else does.
+    func testWhatWasFoundStays() {
+        XCTAssertTrue(SearchView.suggests("", asked: "", typing: false))
+        XCTAssertTrue(SearchView.suggests("d", asked: "", typing: true))
+        XCTAssertFalse(SearchView.suggests("daft punk", asked: "daft punk", typing: true))
+        XCTAssertTrue(SearchView.suggests("daft", asked: "daft punk", typing: true))
+        XCTAssertFalse(SearchView.suggests("daft", asked: "daft punk", typing: false))
+    }
+
     /// On every screen: nothing on top of each other, nothing outside.
     func testThePlayerFitsEveryScreen() {
         let phones: [(CGSize, EdgeInsets)] = [

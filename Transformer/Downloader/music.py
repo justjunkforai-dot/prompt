@@ -138,8 +138,16 @@ def things(found):
     return out
 
 
+def once(items):
+    """Everything once, where it came first. The apps tell songs apart by where they're from and their id, so the same one twice gets in its own way."""
+    found = {}
+    for i in items:
+        found.setdefault((i.get('source'), i.get('id')), i)
+    return list(found.values())
+
+
 def shelf(title, items, **more):
-    return {'title': title or '', 'items': items, **more}
+    return {'title': title or '', 'items': once(items), **more}
 
 
 def flat(e, source=None, page=None):
@@ -416,6 +424,7 @@ def album(yt, key):
             one.update(tidy({'kind': 'song', 'album': found['title'], 'albumId': key, 'art': art or one.get('art'), 'number': t.get('trackNumber') or n + 1,
                              'artist': one.get('artist') or names(found.get('artists')), 'artistId': one.get('artistId') or first_id(found.get('artists'))}))
             songs.append(one)
+    songs = once(songs)
     about = [found.get('type'), str(found.get('year') or ''), '%d songs' % len(songs) if len(songs) != 1 else '1 song', found.get('duration')]
     shelves = [shelf('', songs)]
     others = things(found.get('other_versions'))
@@ -527,7 +536,7 @@ def link(arg):
             i['artist'] = site
         if not i.get('art') and grab.picture_of(info):
             i['art'] = grab.picture_of(info)
-    items = [tidy(i) for i in items]
+    items = once([tidy(i) for i in items])
     if not items:
         raise Problem('No music was found at this link.')
     return tidy({'title': info.get('title') or items[0]['title'], 'detail': '%d songs' % len(items) if len(items) > 1 else None, 'art': items[0].get('art'),
@@ -562,6 +571,7 @@ def spotify(url):
 def imported(title, art, items, place):
     if not items:
         raise Problem('There are no songs in this list.')
+    items = once(items)
     return tidy({'title': title, 'art': art, 'detail': '%d songs · from %s' % (len(items), place), 'shelves': [shelf('', items)]})
 
 

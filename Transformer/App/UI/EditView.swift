@@ -152,6 +152,7 @@ private struct CropStage: View {
     @Binding var edit: PictureEdit
     /// The frame when the finger came down.
     @State private var held: CGRect?
+    @GestureState private var isTouched = false
 
     var body: some View {
         GeometryReader { box in
@@ -172,6 +173,8 @@ private struct CropStage: View {
             .position(x: box.size.width / 2, y: box.size.height / 2)
         }
         .padding(22)
+        // Also when iOS took the finger away, for a call or an alert.
+        .onChange(of: isTouched) { if !$0 { held = nil } }
     }
 
     private func cropFrame(_ shown: CGSize) -> some View {
@@ -180,7 +183,7 @@ private struct CropStage: View {
             Around(hole: r).fill(.black.opacity(0.6), style: FillStyle(eoFill: true)).allowsHitTesting(false)
             Thirds().stroke(.white.opacity(0.35), lineWidth: 0.7).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY).allowsHitTesting(false)
             Rectangle().strokeBorder(.white, lineWidth: 1.5).frame(width: r.width, height: r.height).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { value in
+                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).updating($isTouched) { _, on, _ in on = true }.onChanged { value in
                     let start = held ?? edit.crop
                     held = start
                     edit.slide(start, by: CGSize(width: value.translation.width / shown.width, height: value.translation.height / shown.height))
@@ -195,7 +198,7 @@ private struct CropStage: View {
     private func handle(_ corner: PictureEdit.Corner, _ shown: CGSize) -> some View {
         Circle().fill(.white).frame(width: 16, height: 16).shadow(color: .black.opacity(0.5), radius: 3)
             .frame(width: 44, height: 44).contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { value in
+            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).updating($isTouched) { _, on, _ in on = true }.onChanged { value in
                 let start = held ?? edit.crop
                 held = start
                 let x = (corner.isLeft ? start.minX : start.maxX) + value.translation.width / shown.width

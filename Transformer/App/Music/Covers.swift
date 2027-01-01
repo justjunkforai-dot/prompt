@@ -45,6 +45,22 @@ enum Covers {
         return nil
     }
 
+    /// For a place somebody looks at: a cover that didn't come is asked for again, with more and more time in between. Without internet it waits for it.
+    static func insist(_ tune: Tune, _ size: Double, waits: [Double] = [3, 6, 15, 40], ask: (Tune, Double) async -> UIImage? = { await Covers.load($0, $1) }) async -> UIImage? {
+        if let image = await ask(tune, size) { return image }
+        // What's on this iPhone is either there or not.
+        guard tune.cover(size)?.scheme?.hasPrefix("http") ?? !tune.stills(size).isEmpty else { return nil }
+        var tries = 0
+        while tries < waits.count {
+            try? await Task.sleep(nanoseconds: UInt64(waits[tries] * 1e9))
+            if Task.isCancelled { return nil }
+            if await Offline.shared.isOn { tries = 0; continue }
+            if let image = await ask(tune, size) { return image }
+            tries += 1
+        }
+        return nil
+    }
+
     private static func side(_ image: UIImage) -> Double { max(image.size.width, image.size.height) * image.scale }
 
     private static func keep(_ image: UIImage, _ tune: Tune, _ size: Double) async -> UIImage {
@@ -110,7 +126,7 @@ struct CoverView: View {
             .accessibilityHidden(true)
             .task(id: tune.art ?? tune.id) {
                 image = Covers.ready(tune, wanted)
-                guard image == nil, let found = await Covers.load(tune, wanted), !Task.isCancelled else { return }
+                guard image == nil, let found = await Covers.insist(tune, wanted), !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.26)) { image = found }
             }
     }

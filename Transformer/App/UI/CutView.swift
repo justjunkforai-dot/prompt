@@ -226,6 +226,7 @@ private struct CutStrip: View {
     private static let grip: CGFloat = 18
     /// Where a handle would be if it could be anywhere, and how far the finger had come.
     @State private var held: (place: Double, way: CGFloat)?
+    @GestureState private var isTouched = false
 
     var body: some View {
         GeometryReader { box in
@@ -242,6 +243,8 @@ private struct CutStrip: View {
                 handle("Start", "chevron.compact.left", high, room, model.cut.start) { model.setStart($0) }.offset(x: from - 13)
                 handle("End", "chevron.compact.right", high, room, model.cut.end) { model.setEnd($0) }.offset(x: to + Self.grip - 13)
             }
+            // Also when iOS took the finger away, for a call or an alert.
+            .onChange(of: isTouched) { if !$0 { held = nil } }
         }
     }
 
@@ -274,7 +277,7 @@ private struct CutStrip: View {
             .overlay { Image(systemName: symbol).font(.body.weight(.bold)).foregroundStyle(.black) }
             // Wider for the finger than for the eye.
             .frame(width: 44, height: high).contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { value in
+            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).updating($isTouched) { _, on, _ in on = true }.onChanged { value in
                 let last = held ?? (now, 0)
                 // Further away from the strip it moves more slowly, to be more precise.
                 let pace = Cut.pace(away: Double(value.location.y - value.startLocation.y))

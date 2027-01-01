@@ -27,6 +27,13 @@ final class ForYou: ObservableObject {
         var quick: [Tune] = []
         var moment = -1
         var because: [Mix] = []
+        /// The day too little was found for a new weekly list.
+        var searched: String?
+
+        /// Every page view would ask again otherwise. `daily`: everything is made anew anyway.
+        func wantsWeekly(_ day: String, _ week: String, daily: Bool) -> Bool {
+            (self.week != week || weekly?.tunes.isEmpty != false) && (daily || searched != day)
+        }
     }
 
     @Published private(set) var taste = Taste() { didSet { known = nil; saveSoon() } }
@@ -146,7 +153,7 @@ final class ForYou: ObservableObject {
         guard knowsSomething, !isWorking else { return }
         // The first day everything is new, so the page follows sooner.
         let grown = page.listens < 30 && taste.listens.count >= page.listens + 8
-        let daily = again || grown || page.day != stamp.day, weekly = page.week != stamp.week || page.weekly == nil || page.weekly?.tunes.isEmpty == true
+        let daily = again || grown || page.day != stamp.day, weekly = page.wantsWeekly(stamp.day, stamp.week, daily: daily)
         guard daily || weekly || page.moment != moment else { return }
         isWorking = true
         problem = nil
@@ -179,7 +186,7 @@ final class ForYou: ObservableObject {
                     next.offered = next.offered.filter { now.timeIntervalSince($0.value) < 86400 * 90 }
                     for tune in found { next.offered[Taste.song(tune)] = now }
                     self.taste = next
-                }
+                } else { page.searched = stamp.day }
             }
             if daily {
                 let artists = Self.favourites(taste, profile, count: 14)

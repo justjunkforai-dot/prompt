@@ -58,7 +58,7 @@ final class Player: NSObject, ObservableObject {
     var playing: AVPlayerItem? { item }
 
     /// Two, so that songs can overlap. The one that isn't the engine holds the next song, or lets the last one fade out.
-    private let players: [AVQueuePlayer]
+    private var players: [AVQueuePlayer]
     @Published private(set) var engine: AVQueuePlayer
     private var other: AVQueuePlayer { engine === players[0] ? players[1] : players[0] }
     private let store = MusicStore.shared
@@ -71,6 +71,8 @@ final class Player: NSObject, ObservableObject {
     var isFading: Bool { fading != nil }
     private var planning: Task<Void, Never>?
     private var watching: Set<AnyCancellable> = []
+    private var playerWatching: Set<AnyCancellable> = []
+    private var ticking: [(player: AVQueuePlayer, token: Any)] = []
     private var itemWatching: Set<AnyCancellable> = []
     private var unshuffled: [UUID] = []
     private var fetchedWhole: Set<UUID> = []
@@ -124,16 +126,7 @@ final class Player: NSObject, ObservableObject {
         players = both
         engine = both[0]
         super.init()
-        for player in players {
-            player.actionAtItemEnd = .pause
-            // Videos go on as sound when the phone is locked.
-            player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-            player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self, weak player] time in
-                Task { @MainActor in if let self, player === self.engine { self.tick(time.seconds) } }
-            }
-            player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self, weak player] _ in if let self, player === self.engine { self.statusChanged() } }.store(in: &watching)
-            player.publisher(for: \.currentItem).receive(on: DispatchQueue.main).sink { [weak self] item in self?.arrived(at: item) }.store(in: &watching)
-        }
+        watchPlayers()
         let center = NotificationCenter.default
         center.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in self?.ended(note.object as? AVPlayerItem) }.store(in: &watching)
         center.publisher(for: .AVPlayerItemFailedToPlayToEndTime).receive(on: DispatchQueue.main).sink { [weak self] note in
@@ -145,6 +138,7 @@ final class Player: NSObject, ObservableObject {
             // Headphones pulled out: nobody wants the speaker to go on.
             if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.stopped = "headphones"; self?.stopForGood() }
         }.store(in: &watching)
+        center.publisher(for: AVAudioSession.mediaServicesWereResetNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.startOver() }.store(in: &watching)
         center.publisher(for: UIApplication.didEnterBackgroundNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.save(); self?.store.save() }.store(in: &watching)
         store.likeChanged = { [weak self] tune, on in
             guard let self, self.flow.steps.contains(where: { Taste.song($0.tune) == Taste.song(tune) }) || self.tune?.id == tune.id else { return }
@@ -155,6 +149,51 @@ final class Player: NSObject, ObservableObject {
         Beat.shared.ask = { [weak self] in self?.heard }
         connectRemote()
         bringBack()
+    }
+
+    private func watchPlayers() {
+        ticking.forEach { $0.player.removeTimeObserver($0.token) }
+        ticking = []
+        playerWatching = []
+        for player in players {
+            player.actionAtItemEnd = .pause
+            // Videos go on as sound when the phone is locked.
+            player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+            let token = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self, weak player] time in
+                Task { @MainActor in if let self, player === self.engine { self.tick(time.seconds) } }
+            }
+            ticking.append((player, token))
+            player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self, weak player] _ in if let self, player === self.engine { self.statusChanged() } }.store(in: &playerWatching)
+            player.publisher(for: \.currentItem).receive(on: DispatchQueue.main).sink { [weak self] item in self?.arrived(at: item) }.store(in: &playerWatching)
+        }
+    }
+
+    /// The part of iOS that makes the sound broke down and is back. Players from before stay silent, so there are new ones, and the song goes on where it was.
+    private func startOver() {
+        // The engine may have stopped a moment before the news gets here.
+        let time = isLive ? 0 : clock.time, goesOn = isPlaying || Date().timeIntervalSince(pausedOutside) < 10
+        forgetLoop()
+        dropUpcoming()
+        endFade()
+        loading?.cancel()
+        loading = nil
+        players.forEach { $0.removeAllItems() }
+        item = nil
+        source = nil
+        itemWatching = []
+        // A jump that was on its way never arrives.
+        seeking = false
+        players = [AVQueuePlayer(), AVQueuePlayer()]
+        engine = players[0]
+        players.forEach { $0.defaultRate = speed }
+        setVolume()
+        watchPlayers()
+        // What was paused is fetched when it's asked for.
+        if goesOn { return load(index, at: time) }
+        isLoading = false
+        isHeld = false
+        releaseBackground()
+        tellSystem()
     }
 
     // MARK: Starting something
@@ -180,6 +219,7 @@ final class Player: NSObject, ObservableObject {
 
     func resume() {
         guard entry != nil else { return }
+        renewSleep()
         began = Date()
         pushes = 0
         // It has to be heard again before a pause counts as somebody's wish, or a call would end the music.
@@ -519,6 +559,7 @@ final class Player: NSObject, ObservableObject {
 
     private func load(_ place: Int, at time: Double = 0, whole: Bool = false) {
         guard queue.indices.contains(place) else { return }
+        renewSleep()
         loading?.cancel()
         if queue[place].id != hearing?.entry.id { leave(skipped: false) }
         index = place
@@ -1056,6 +1097,12 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
+    /// Music starts after a break. When the sleep timer's time came meanwhile, nobody means it any more. Otherwise it's counted anew: it stood still while the phone slept.
+    private func renewSleep() {
+        guard !isPlaying, case .at(let date) = sleep else { return }
+        setSleep(date > Date() ? .at(date) : nil)
+    }
+
     // MARK: What the engine reports
 
     private func tick(_ time: Double) {
@@ -1090,7 +1137,7 @@ final class Player: NSObject, ObservableObject {
         }
         if status == .playing {
             if soundsSince == nil, !seeking { soundsSince = engine.currentTime().seconds }
-            if !isPlaying { isPlaying = true }
+            if !isPlaying { renewSleep(); isPlaying = true }
         }
         Beat.shared.check()
         objectWillChange.send()
@@ -1159,6 +1206,8 @@ final class Player: NSObject, ObservableObject {
             resumeAfterCall = isPlaying || Date().timeIntervalSince(pausedOutside) < 1
             if isPlaying { stopped = "interrupted"; pause() }
         } else {
+            // The sleep timer ran out during the call, so it stays quiet.
+            if !isPlaying, case .at(let date) = sleep, date <= Date() { resumeAfterCall = false; setSleep(nil) }
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             if resumeAfterCall, options.contains(.shouldResume) { resume() }
             resumeAfterCall = false
