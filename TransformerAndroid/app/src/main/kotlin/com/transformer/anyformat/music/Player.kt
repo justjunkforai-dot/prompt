@@ -1210,7 +1210,11 @@ object Player {
         saving = task { delay(800); val memory = memory(); withContext(io) { runCatching { file.writeJson(memory) } } }
     }
     /** Right now, when the app may be gone in a moment. */
-    fun save() { saving?.cancel(); runCatching { file.writeJson(memory()) } }
+    fun save() {
+        // In the very first moment what was there the last time hasn't been read yet, and nothing would be written over it.
+        if (queue.isEmpty() && beginning?.isActive == true) return
+        saving?.cancel(); runCatching { file.writeJson(memory()) }
+    }
 
     /** A long queue is cut around where it plays. */
     private fun memory(): Memory { val start = max(0, index - 50); return Memory(queue.drop(start).take(400), index - start, if (isLive) 0.0 else now, repeats, isShuffled, unshuffled, flow.copy()) }

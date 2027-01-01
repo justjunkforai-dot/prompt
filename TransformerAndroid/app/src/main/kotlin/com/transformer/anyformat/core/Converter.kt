@@ -3,9 +3,15 @@ package com.transformer.anyformat.core
 import android.graphics.Bitmap
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
 
 data class TargetGroup(val title: String, val formats: List<String>)
 @Suppress("EnumEntryName") enum class Quality(val title: String) { small("Small"), balanced("Balanced"), best("Best") }
@@ -128,7 +134,7 @@ object Converter {
                 return listOf(output)
             }
             FileKind.PDF -> {
-                if (format in Images.targets || format == "pptx") return Pdf.open(file, options.password).use { pdf -> fromImages(pages(pdf, options), name, format, folder, options, progress) }
+                if (format in Images.targets || format == "pptx") return Pdf.open(file, options.password).use { pdf -> fromImages(pages(pdf, options), name, format, folder, options, progress, true) }
                 richDoc(file, kind, options, progress, format in Writers.withPictures).write(output, format)
                 return listOf(output)
             }
@@ -167,7 +173,7 @@ object Converter {
         if (format in Images.targets || format == "pptx") {
             val paper = File(Paths.temporary(), "document.pdf")
             documentPDF(file, kind, options, paper)
-            return Pdf.open(paper).use { pdf -> fromImages(pages(pdf, options), name, format, folder, options, progress) }
+            return Pdf.open(paper).use { pdf -> fromImages(pages(pdf, options), name, format, folder, options, progress, true) }
         }
         val doc = richDoc(file, kind, options)
         if (format in tables) {
@@ -236,14 +242,30 @@ object Converter {
         return Images.asItIs(file) ?: try { Images.page(Images.pages(file).open(n)) } catch (e: CancellationException) { throw e } catch (e: AppError) { throw AppError("“${file.name}” couldn't be read.") }
     }
 
-    private suspend fun fromImages(pages: Images.Pages, name: String, format: String, folder: File, options: ConvertOptions, progress: (Double) -> Unit): List<File> {
+    /** [several]: a few of these pages fit into memory at once. */
+    private suspend fun fromImages(pages: Images.Pages, name: String, format: String, folder: File, options: ConvertOptions, progress: (Double) -> Unit, several: Boolean = false): List<File> {
         val output = File(folder, "$name.$format")
         suspend fun flat(n: Int): RichDoc.Block.Picture { currentCoroutineContext().ensureActive(); progress(n.toDouble() / pages.count); return Images.page(pages.open(n)) }
         if (format == "pdf") { Images.pdf(pages.count, output, ::flat); return listOf(output) }
         if (format == "pptx") { Slides.write(pages.count, output, ::flat); return listOf(output) }
+        fun place(n: Int) = if (pages.count == 1) output else File(folder, "%s %03d.%s".format(java.util.Locale.ROOT, name, n + 1, format))
+        // Drawing a page is quick, packing it isn't. So while the next one is drawn, those before it are still being saved. What goes through FFmpeg or the phone's video encoder has to wait for its turn anyway.
+        if (several && pages.count > 1 && format in setOf("png", "jpg", "webp")) return coroutineScope {
+            val room = Semaphore(3)
+            val done = AtomicInteger()
+            List(pages.count) { n ->
+                room.acquire()
+                val bitmap = pages.open(n)
+                async(Dispatchers.Default) {
+                    try { Images.write(bitmap, place(n), format, options.quality) } finally { bitmap.recycle(); room.release() }
+                    progress(done.incrementAndGet().toDouble() / pages.count)
+                    place(n)
+                }
+            }.awaitAll()
+        }
         return List(pages.count) { n ->
             currentCoroutineContext().ensureActive()
-            val target = if (pages.count == 1) output else File(folder, "%s %03d.%s".format(java.util.Locale.ROOT, name, n + 1, format))
+            val target = place(n)
             val bitmap = pages.open(n)
             Images.write(bitmap, target, format, options.quality)
             bitmap.recycle()

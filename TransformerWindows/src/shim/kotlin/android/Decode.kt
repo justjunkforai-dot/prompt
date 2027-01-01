@@ -5,6 +5,8 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.max
+import org.jetbrains.skia.AnimationDisposalMode
+import org.jetbrains.skia.AnimationFrameInfo
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -37,6 +39,9 @@ private fun read(codec: Codec, frame: Int, before: Bitmap?): Bitmap {
     return to
 }
 
+/** The same picture in another size. The large one was only needed on the way there: a photo takes hundreds of megabytes that Java doesn't see, and a list of covers some gigabytes, until it cleans up. */
+private fun smaller(from: Bitmap, w: Int, h: Int): Bitmap = Bitmap.createScaledBitmap(from, w, h, true).also { if (it !== from) from.recycle() }
+
 object BitmapFactory {
     class Options { @JvmField var inJustDecodeBounds = false; @JvmField var inSampleSize = 1; @JvmField var outWidth = -1; @JvmField var outHeight = -1; @JvmField var outMimeType: String? = null; @JvmField var inMutable = false }
     @JvmStatic fun decodeFile(path: String, options: Options? = null): Bitmap? = try { File(path).readBytes().let { decodeByteArray(it, 0, it.size, options) } } catch (_: IOException) { null }
@@ -45,7 +50,7 @@ object BitmapFactory {
         val codec = codec(if (offset == 0 && length == data.size) data else data.copyOfRange(offset, offset + length)) ?: return null
         options?.let { it.outWidth = codec.width; it.outHeight = codec.height; it.outMimeType = "image/" + codec.encodedImageFormat.name.lowercase(); if (it.inJustDecodeBounds) return null }
         val by = max(1, options?.inSampleSize ?: 1)
-        return try { read(codec, 0, null).let { if (by == 1) it else Bitmap.createScaledBitmap(it, max(1, it.width / by), max(1, it.height / by), true) } } catch (_: IOException) { null }
+        return try { read(codec, 0, null).let { if (by == 1) it else smaller(it, max(1, it.width / by), max(1, it.height / by)) } } catch (_: IOException) { null }
     }
 }
 
@@ -81,15 +86,25 @@ class ImageDecoder private constructor() {
             var now = raw
             upright(codec.encodedOrigin, raw.width.toFloat(), raw.height.toFloat())?.let { (turn, lies) ->
                 val new = Bitmap.createBitmap(if (lies) raw.height else raw.width, if (lies) raw.width else raw.height)
-                Canvas(new).drawBitmap(raw, turn, null); new.setHasAlpha(raw.hasAlpha()); now = new
+                Canvas(new).drawBitmap(raw, turn, null); new.setHasAlpha(raw.hasAlpha()); raw.recycle(); now = new
             }
-            return if (target == null) now else Bitmap.createScaledBitmap(now, target.width, target.height, true)
+            return if (target == null) now else smaller(now, target.width, target.height)
         }
         @JvmStatic fun decodeBitmap(source: Source, listener: OnHeaderDecodedListener? = null): Bitmap = decode(source, listener) { codec, target -> finished(codec, read(codec, 0, null), target) }
         @JvmStatic fun decodeDrawable(source: Source, listener: OnHeaderDecodedListener? = null): android.graphics.drawable.Drawable = decode(source, listener) { codec, target ->
             if (codec.frameCount > 1) android.graphics.drawable.AnimatedImageDrawable(codec, target ?: Size(codec.width, codec.height)) else android.graphics.drawable.BitmapDrawable(finished(codec, read(codec, 0, null), target))
         }
-        internal fun frame(codec: Codec, n: Int, before: Bitmap?) = read(codec, n, before)
+        /** One picture of those that move. Nobody draws on it any more, and when Skia knows that, it isn't copied to be shown. */
+        internal fun frame(codec: Codec, n: Int): Bitmap = read(codec, n, null).also { it.skia.setImmutable() }
+        /**
+         * The one after [last], painted over a copy of it. When it has to begin with nothing, Skia paints all of those before it first, every time: the hundredth would take a hundred times as long.
+         * Null when that isn't how this one is made.
+         */
+        internal fun frameAfter(codec: Codec, n: Int, about: AnimationFrameInfo, before: AnimationFrameInfo, last: Bitmap): Bitmap? {
+            if (about.requiredFrame !in 0 until n || before.disposalMethod == AnimationDisposalMode.RESTORE_PREVIOUS) return null
+            val to = org.jetbrains.skia.Bitmap()
+            return try { if (!to.allocPixels(last.skia.imageInfo) || !last.image.readPixels(to)) { to.close(); return null }; codec.readPixels(to, n, n - 1); to.setImmutable(); Bitmap(to) } catch (_: Exception) { to.close(); null }
+        }
     }
 }
 
@@ -103,6 +118,6 @@ class BitmapRegionDecoder private constructor(private val whole: Bitmap) {
         Canvas(out).drawBitmap(whole, area, RectF(0f, 0f, out.width.toFloat(), out.height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     }
-    fun recycle() {}
-    companion object { @JvmStatic fun newInstance(path: String, share: Boolean): BitmapRegionDecoder? = BitmapFactory.decodeFile(path)?.let(::BitmapRegionDecoder) }
+    fun recycle() = whole.recycle()
+    companion object { @JvmStatic fun newInstance(path: String, share: Boolean): BitmapRegionDecoder? = BitmapFactory.decodeFile(path)?.let { it.skia.setImmutable(); BitmapRegionDecoder(it) } }
 }

@@ -172,17 +172,60 @@ def flat(e, source=None, page=None):
 
 _clients = {}
 _starting = threading.Lock()
+_visiting = threading.Lock()
+_visitor = {}
+
+
+def visitor(ask):
+    """YouTube gives every visitor a number. It's on its front page, which is large, so one call gets it for all of them, and it's kept for a day."""
+    file = os.path.join(os.environ.get('TRANSFORMER_CACHE', '/tmp'), 'visitor.json')
+    while not _visiting.acquire(timeout=0.1):
+        check()
+    try:
+        known = dict(_visitor)
+        if not known:
+            try:
+                with open(file, encoding='utf-8') as f:
+                    known = dict(json.load(f))
+            except (OSError, ValueError, TypeError):
+                pass
+        if not (known.get('id') and 0 <= time.time() - known.get('date', 0) < 86400):
+            known = {'id': ask() or '', 'date': time.time()}
+            if known['id']:
+                try:
+                    with open(file + '.new', 'w', encoding='utf-8') as f:
+                        json.dump(known, f)
+                    os.replace(file + '.new', file)
+                except OSError:
+                    pass
+        _visitor.update(known)
+        return known['id']
+    finally:
+        _visiting.release()
+
+
+def stranger():
+    """YouTube didn't like something, perhaps the number. The next call gets a new one."""
+    _visitor.clear()
+    _clients.clear()
+    try:
+        os.remove(os.path.join(os.environ.get('TRANSFORMER_CACHE', '/tmp'), 'visitor.json'))
+    except OSError:
+        pass
 
 
 def catalogue(arg):
     """One client per kind of call: it isn't made to be shared between threads."""
     key = (getattr(grab._here, 'slot', 1), arg.get('country') or '')
     with _starting:
-        if key not in _clients:
+        client = _clients.get(key)
+        if client is None:
             import ytmusicapi.ytmusic
             from ytmusicapi.constants import SUPPORTED_LOCATIONS
+            from ytmusicapi.helpers import get_visitor_id
             # It would change the language settings of the whole app, which the other engines rely on.
             ytmusicapi.ytmusic.locale = types.SimpleNamespace(setlocale=lambda *a: None, LC_ALL=0, Error=ValueError)
+            ytmusicapi.ytmusic.get_visitor_id = lambda get: {'X-Goog-Visitor-Id': visitor(lambda: get_visitor_id(get)['X-Goog-Visitor-Id'])}
             s = grab.session({})
             s.headers.clear()
             ask = s.request
@@ -190,11 +233,15 @@ def catalogue(arg):
             def request(*args, **options):
                 check()
                 options.setdefault('timeout', 15)
-                return ask(*args, **options)
+                answer = ask(*args, **options)
+                if answer.status_code in (400, 401, 403):
+                    stranger()
+                return answer
 
             s.request = request
-            _clients[key] = ytmusicapi.ytmusic.YTMusic(requests_session=s, location=key[1] if key[1] in SUPPORTED_LOCATIONS else '')
-        return _clients[key]
+            client = ytmusicapi.ytmusic.YTMusic(requests_session=s, location=key[1] if key[1] in SUPPORTED_LOCATIONS else '')
+            _clients[key] = client
+        return client
 
 
 class _Attentive(grab._Quiet):
@@ -1289,7 +1336,8 @@ def trouble(e):
 
 # name -> (slot, function). Calls in one slot wait for each other; a new one can cancel the last.
 CALLS = {
-    'music-search': (2, search), 'music-home': (2, home), 'music-open': (2, open_item), 'music-link': (2, link),
+    'music-search': (13, search), 'music-home': (14, home),  # whoever searches doesn't wait for the front page
+    'music-open': (2, open_item), 'music-link': (2, link),
     'music-prepare': (3, prepare), 'music-watch': (3, watch), 'music-local': (3, local),
     'music-keep': (4, keep),
     'music-next': (5, following), 'music-lyrics': (5, lyrics),

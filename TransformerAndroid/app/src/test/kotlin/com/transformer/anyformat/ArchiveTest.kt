@@ -113,6 +113,29 @@ class ArchiveTest : EngineTest() {
         assertEquals(listOf("Stuff", "Stuff/日本 é.txt"), out.walk().drop(1).map { it.relativeTo(out).path }.sorted().toList())
     }
 
+    /** Looking at the first file of a big archive doesn't unpack everything behind it. Here that couldn't even be read. */
+    @Test fun nothingIsReadBehindWhatsWanted() = test {
+        val folder = File(Paths.temporary(), "Clips").apply { mkdirs() }
+        for (i in 1..4) File(folder, "$i.mp4").writeBytes(kotlin.random.Random(i).nextBytes(200_000))
+        val archive = File(Paths.temporary(), "a.tar.gz")
+        Archive.create(archive, listOf(folder), "tar.gz", null) {}
+        archive.writeBytes(archive.readBytes().copyOf(500_000))
+        val out = Paths.temporary()
+        assertNull(Archive.extract(archive, out, only = setOf("Clips/1.mp4")))
+        assertArrayEquals(File(folder, "1.mp4").readBytes(), File(out, "Clips/1.mp4").readBytes())
+        assertEquals(1, out.walk().count { it.isFile })
+    }
+
+    /** Shared storage takes 255 bytes, and no half letters. */
+    @Test fun longNamesFit() {
+        for (name in listOf("日本語の長い名前".repeat(20) + ".zip", "Vol. " + "日本語".repeat(60), "🎵".repeat(100) + ".mp3", "x." + "🎵".repeat(90), "a." + "b".repeat(19) + "🎵".repeat(90), "a".repeat(50_000))) {
+            val clean = Paths.clean(name)
+            assertTrue("${clean.encodeToByteArray().size} bytes: $clean", clean.encodeToByteArray().size in 100..240)
+            assertEquals("half a letter", clean, clean.encodeToByteArray().decodeToString())
+        }
+        assertTrue(Paths.clean("日本語の長い名前".repeat(20) + ".zip").endsWith(".zip"))
+    }
+
     @Test fun hostilePathsStayInside() = test {
         assertEquals(listOf("etc", "passwd"), Archive.safeComponents("../../etc/passwd"))
         assertEquals(listOf("abs", "x"), Archive.safeComponents("/abs/./x"))

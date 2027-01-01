@@ -92,7 +92,7 @@ object Downloader {
             val done = CountDownLatch(1)
             // Python and the page scripts it runs nest deeply.
             Thread(null, { try { result = runCatching { Snake.call(name, argument.toString(), slot) } } finally { done.countDown() } }, "python-$slot", 16L shl 20).start()
-            while (!done.await(if (job.isActive) 300 else 100, TimeUnit.MILLISECONDS)) if (!job.isActive) Host.stop[slot] = 1
+            while (!done.await(50, TimeUnit.MILLISECONDS)) if (!job.isActive) Host.stop[slot] = 1
             Host.stop[slot] = 0  // must not linger: whoever looks at this slot next would stop too
             ensureActive()
             result!!.getOrElse { throw Problem("The downloader stopped working: " + (it.message ?: "unknown error").takeLast(400)) }

@@ -144,6 +144,18 @@ class MusicScreensTest : ScreenTest() {
         assertEquals(true, state.page != null)
     }
 
+    /** Who searches while suggestions are on their way gets the answer, and not the suggestions over it. */
+    @Test fun suggestionsThatComeTooLate() {
+        val state = Searching()
+        state.text = "mila"
+        done { state.suggest() }
+        assertEquals("mila storm", state.words.firstOrNull())
+        state.text = "milk"; state.words = emptyList()
+        Downloader.stub = { name, about -> state.asked = "milk"; MusicSamples.site(name, about.toString()) }
+        done { state.suggest() }
+        assertEquals(emptyList<String>(), state.words)
+    }
+
     @Test fun front() {
         show()
         picture("music/front")

@@ -8,6 +8,9 @@ link can be looked up while something is downloading. Music has slots of its own
 A link is tried as, in order: a plain file, somebody's profile, a site yt-dlp or gallery-dl knows,
 a page yt-dlp can find a player on, and finally any page with pictures or files on it.
 """
+import collections
+import concurrent.futures
+import errno
 import html
 import html.parser
 import json
@@ -28,6 +31,7 @@ ANDROID = getattr(_transformer, 'platform', '') == 'android'
 AGENT = os.environ.get('TRANSFORMER_AGENT') or ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
                                                 '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1')
 LIMIT = 300  # items offered from one album or playlist
+AT_ONCE = 4  # files fetched at the same time. Browsers do six.
 FIRST_LOOK = 60  # items listed from something endless, like a profile; the rest comes with "everything"
 # Posts here mix pictures and videos, which only gallery-dl fetches together.
 MIXED = ('instagram.com', 'twitter.com', 'x.com', 'reddit.com', 'bsky.app', 'tumblr.com', 'pinterest.', 'facebook.com', 'weibo.com', 'vsco.co')
@@ -59,6 +63,13 @@ class Problem(Exception):
     def __init__(self, message, browser=False):
         super().__init__(message)
         self.browser = browser
+
+
+class Full(Problem):
+    """No room for another byte, so there's no point in going on."""
+
+    def __init__(self):
+        super().__init__('Stopped: there’s no storage left for this download.')
 
 
 class Cancelled(BaseException):
@@ -113,6 +124,8 @@ def explain(e):
     text = re.split(r'[;.]\s*(?:please report|Confirm you are on|See  ?https|Use --|Also see|To pass|Set )', text)[0].strip()
     low = text.lower()
     has = lambda *words: any(w in low for w in words)
+    if has('no space left', 'disk quota'):
+        return {'error': str(Full()), 'browser': False}
     if has('drm'):
         return {'error': 'This is copy-protected (DRM), so it can’t be downloaded.', 'browser': False}
     if has('sign in', 'log in', 'login', 'logged', 'cookies', 'private', 'members', 'subscri', 'not a bot', 'impersonat', 'your age', 'age-restricted', 'age restricted', 'age verif', 'forbidden', '403', '401', 'authoriz', 'captcha', 'cloudflare'):
@@ -556,6 +569,7 @@ _together_lock = threading.Lock()
 def gallery(arg):
     """gallery-dl, set up for this request."""
     from gallery_dl import config, extractor
+    from gallery_dl.extractor import common
     together(extractor)
     cache = os.environ.get('TRANSFORMER_CACHE', '/tmp')
     config.clear()
@@ -581,7 +595,7 @@ def gallery(arg):
                 host.progress(-1, 'Waiting a few seconds so %s doesn’t block you…' % self.category.capitalize())
             time.sleep(min(0.2, max(0, until - time.monotonic())))
 
-    extractor.common.Extractor.sleep = sleep
+    common.Extractor.sleep = sleep
     return extractor
 
 
@@ -716,6 +730,8 @@ def profile(arg, plan):
         parts = [('avatar', 'channel-art'), ('background', 'channel-art'), ('videos', 'ytdl-all'), ('shorts', 'ytdl-all'), ('streams', 'ytdl-all')]
         rows = [(name, (how, base + '/' + name if how == 'ytdl-all' else base, name)) for name, how in parts]
         who = m[1].rsplit('/', 1)[-1]
+    elif re.match(r'https?://(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)(?:[:/?#]|$)', url, re.I):
+        return None  # a video or a playlist. gallery-dl doesn't know YouTube, but would load all of its hundreds of sites to find that out
     else:
         from gallery_dl import config
         from gallery_dl.extractor.common import Dispatch
@@ -775,31 +791,29 @@ def fetch_all(source, how, arg):
     only_new = arg.get('onlyNew', True) and os.path.isdir(folder) and bool(os.listdir(folder))
     os.makedirs(folder, exist_ok=True)
     history, meter = History(), Meter(0, 1)
-    tally = {'saved': 0, 'skipped': 0, 'failed': 0, 'reason': ''}
-    captions = {}
+    tally = {'saved': 0, 'skipped': 0, 'failed': 0, 'reason': '', 'full': False}
+    captions, speeds = {}, {}
 
     def progress(done, total, speed=0):
         check()
         now = time.monotonic()
+        speeds[threading.get_ident()] = speed if done < total or not total else 0
         if now - meter.last > 0.2:
             meter.last = now
+            speed = sum(list(speeds.values()))
             position = '%d of %d' % (tally['saved'] + 1, count) if count else '%d saved' % tally['saved']
             host.progress(tally['saved'] / count if count else -1, position + (' · %.1f MB/s' % (speed / 1e6) if speed else ''))
 
     progress.parts = 1
     progress.part = 0
+    workshops = os.path.join(folder, '.downloading')
+    shutil.rmtree(workshops, ignore_errors=True)
+    pool, pending, started = helpers(), collections.deque(), 0  # pending: what's on its way, the oldest first, as (job, key, target, workshop)
 
-    def save(key, name, work):
-        """work(temporary folder) returns the finished file."""
-        target = os.path.join(folder, name)
-        if only_new and history.has(key) or os.path.exists(target):
-            tally['skipped'] += 1
-            return not count or tally['saved'] + tally['skipped'] < count
-        workshop = os.path.join(folder, '.downloading')
-        shutil.rmtree(workshop, ignore_errors=True)
-        os.makedirs(workshop)
+    def keep(result, key, target, workshop):
+        """result() returns the finished file. Only ever called here, and not by a helper: the history belongs to this thread."""
         try:
-            made = work(workshop)
+            made = result()
             ext = made['video'].rsplit('.', 1)[-1]
             target = target if target.lower().endswith('.' + ext.lower()) else re.sub(r'\.\w{1,8}$', '', target) + '.' + ext
             os.replace(made['video'], target)
@@ -809,9 +823,38 @@ def fetch_all(source, how, arg):
             raise
         except Exception as e:
             tally['failed'] += 1
-            tally['reason'] = tally['reason'] or (str(e) if isinstance(e, Problem) else explain(e)['error'])
-            if tally['failed'] >= 8 and not tally['saved']:
-                return False  # nothing works: the site is refusing us
+            told = str(e) if isinstance(e, Problem) else explain(e)['error']
+            tally['full'] = tally['full'] or told == str(Full())
+            tally['reason'] = told if tally['full'] else tally['reason'] or told
+        finally:
+            shutil.rmtree(workshop, ignore_errors=True)
+
+    def settle(left=0):
+        while len(pending) > left:
+            job, *rest = pending.popleft()
+            keep(job.result, *rest)
+
+    def save(key, name, work, alone=False):
+        """work(temporary folder) returns the finished file. [alone]: not while others are on their way."""
+        nonlocal started
+        target = os.path.join(folder, name)
+        if alone or any(key == k or target == t for _, k, t, _ in pending):
+            settle()
+        if only_new and history.has(key) or os.path.exists(target):
+            tally['skipped'] += 1
+        else:
+            workshop = os.path.join(workshops, str(started))
+            started += 1
+            os.makedirs(workshop)
+            if alone:
+                keep(lambda: work(workshop), key, target, workshop)
+            else:
+                pending.append((pool.submit(work, workshop), key, target, workshop))
+        # Some wait in line, so that a long one doesn't hold up the others. But never more than are still wanted.
+        while pending and (pending[0][0].done() or len(pending) > 2 * AT_ONCE or count and tally['saved'] + tally['skipped'] + len(pending) >= count):
+            settle(len(pending) - 1)
+        if tally['full'] or tally['failed'] >= 8 and not tally['saved']:
+            return False  # nothing works: the site is refusing us
         return not count or tally['saved'] + tally['skipped'] < count  # "newest 25" means those 25, saved before or not
 
     try:
@@ -823,9 +866,10 @@ def fetch_all(source, how, arg):
                 text = words(info)
                 if arg.get('captions') and text:
                     captions.setdefault(text, []).append(name)
-                return save(key_of(url, info, extractor), name, lambda workshop: get(source, ('gallery', url, info, extractor, how[1]), workshop, progress)[0])
+                return save(key_of(url, info, extractor), name, lambda workshop: get(source, ('gallery', url, info, extractor, how[1]), workshop, progress)[0], alone=not is_light(('gallery', url)))
 
             status = walk(found, visit)
+            settle()
             if status and not tally['saved'] and not tally['skipped']:
                 raise Problem(tally['reason'], True) if tally['reason'] else gallery_problem()
         else:
@@ -836,15 +880,20 @@ def fetch_all(source, how, arg):
                 if not link:
                     continue
                 name = safe('%s [%s]' % (safe(e.get('title')) or 'Video', e.get('id'))) + '.mp4'
-                if not save('%s:%s' % (e.get('ie_key') or 'video', e.get('id') or link), name, lambda workshop: get(source, ('ytdl-link', link, None), workshop, progress)[0]):
+                if not save('%s:%s' % (e.get('ie_key') or 'video', e.get('id') or link), name, lambda workshop: get(source, ('ytdl-link', link, None), workshop, progress)[0], alone=True):
                     break
     finally:
+        pool.shutdown(cancel_futures=True)
+        for job, *rest in pending:  # stopped in the middle: what has arrived is kept
+            if not job.cancelled() and not job.exception():
+                keep(job.result, *rest)
         history.close()
-        shutil.rmtree(os.path.join(folder, '.downloading'), ignore_errors=True)
+        shutil.rmtree(workshops, ignore_errors=True)
         if captions and tally['saved']:
             with open(os.path.join(folder, 'Captions.txt'), 'a', encoding='utf-8') as f:
                 for text, names in captions.items():
                     f.write('%s\n%s\n\n———\n\n' % (', '.join(names), text))
+        del tally['full']
         fetch_all.last = dict(tally)
     return dict(tally, folder=folder)
 
@@ -1013,23 +1062,73 @@ def fetch(arg):
     ids = [i for i in arg['ids'] if i in plan]
     if len(ids) == 1 and plan[ids[0]][0] in ('gallery-all', 'ytdl-all') and not arg.get('single'):
         return fetch_all(source, plan[ids[0]], arg)
-    for n, key in enumerate(ids):
+    got = {}
+
+    def work(n, meter):
         check()
-        meter = Meter(n, len(ids))
         folder = os.path.join(arg['folder'], str(n))
         os.makedirs(folder, exist_ok=True)
         try:
-            files += get(source, plan[key], folder, meter)
+            got[n] = get(source, plan[ids[n]], folder, meter)
         except Cancelled:
             raise
         except Exception as e:
-            problem = {'error': str(e), 'browser': e.browser} if isinstance(e, Problem) else explain(e)
-            if len(ids) == 1:
-                raise Problem(problem['error'], problem['browser'])
-            failed.append(problem['error'])
+            got[n] = {'error': str(e), 'browser': e.browser} if isinstance(e, Problem) else explain(e)
+
+    light = [n for n, key in enumerate(ids) if is_light(plan[key])]
+    if len(light) > 1:  # an album
+        if any(plan[ids[n]][0] == 'file' for n in light):
+            # One for all of them: opening a connection takes longer than a small picture.
+            source = {**source, 'session': session(source)}
+        crowd = Crowd(len(light), len(ids))
+        with helpers() as pool:
+            for job in [pool.submit(work, n, crowd.meter(i)) for i, n in enumerate(light)]:
+                job.result()
+    for n in range(len(ids)):
+        if n not in got:
+            work(n, Meter(len(got), len(ids)))
+    for n in range(len(ids)):
+        if isinstance(got[n], list):
+            files += got[n]
+        elif len(ids) == 1:
+            raise Problem(got[n]['error'], got[n]['browser'])
+        else:
+            failed.append(got[n]['error'])
     if not files:
         raise Problem(failed[0] if failed else 'Nothing was downloaded.')
     return {'files': files, 'failed': len(failed), 'reason': failed[0] if failed else ''}
+
+
+def is_light(how):
+    """Whether it's an ordinary file. Several of those can arrive at the same time; what yt-dlp fetches uses several connections by itself."""
+    return how[0] == 'file' or how[0] == 'gallery' and not how[1].startswith('ytdl:')
+
+
+def helpers():
+    """Threads for what can arrive side by side. They belong to the same call as this one."""
+    return concurrent.futures.ThreadPoolExecutor(AT_ONCE, initializer=setattr, initargs=(_here, 'slot', getattr(_here, 'slot', 1)))
+
+
+class Crowd:
+    """The progress of several files that arrive side by side. [count]: how many there are altogether."""
+
+    def __init__(self, size, count):
+        self.count, self.last = count, 0
+        self.bytes, self.parts, self.speeds = [0] * size, [0] * size, [0] * size
+
+    def meter(self, n):
+        def told(done, total, speed=0):
+            check()
+            part = min(1, done / total) if total else 0
+            self.bytes[n], self.parts[n], self.speeds[n] = done, part, speed if part < 1 else 0
+            now = time.monotonic()
+            if now - self.last < 0.2:
+                return
+            self.last = now
+            arrived = sum(self.parts)
+            text = '%d of %d · %.1f MB' % (min(int(arrived) + 1, self.count), self.count, sum(self.bytes) / 1e6)
+            host.progress(arrived / self.count, text + (' · %.1f MB/s' % (sum(self.speeds) / 1e6) if any(self.speeds) else ''))
+        return told
 
 
 class Meter:
@@ -1056,7 +1155,7 @@ def get(source, how, folder, meter):
     kind = how[0]
     if kind == 'file':
         _, url, headers, name = how
-        return [get_file(session(source), url, headers, name, folder, meter)]
+        return [get_file(source.get('session') or session(source), url, headers, name, folder, meter)]
     if kind == 'channel-art':
         return [channel_art(source, how[1], how[2], folder, meter)]
     if kind == 'gallery-all':  # a section with one thing in it, like a profile picture
@@ -1132,6 +1231,8 @@ def get_file(s, url, headers, name, folder, meter):
         except (Problem, Cancelled):
             raise
         except Exception as e:
+            if getattr(e, 'errno', None) == errno.ENOSPC:
+                raise Full
             attempts += 1
             status = getattr(getattr(e, 'response', None), 'status_code', None)
             if attempts > 5 or status and status < 500 and status != 429:

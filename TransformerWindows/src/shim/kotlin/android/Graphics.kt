@@ -389,7 +389,8 @@ class Bitmap(val skia: SkBitmap) {
     private var isSolid = skia.alphaType == ColorAlphaType.OPAQUE
     fun hasAlpha() = !isSolid
     fun setHasAlpha(value: Boolean) { isSolid = !value }
-    fun recycle() { isRecycled = true; known = null }
+    /** Gives the dots back right now. Java doesn't see how many there are, and would keep hundreds of megabytes until it happens to clean up. */
+    fun recycle() { isRecycled = true; known?.close(); known = null; skia.reset() }
     fun prepareToDraw() {}
     fun eraseColor(color: Int) { skia.erase(color); touched() }
     fun copy(config: Config, mutable: Boolean): Bitmap = createBitmap(width, height).also { new -> Canvas(new).drawBitmap(this, 0f, 0f, SOURCE); new.isSolid = isSolid }
@@ -406,8 +407,7 @@ class Bitmap(val skia: SkBitmap) {
         val bytes = ByteArray(w * h * 4)
         val to = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
         for (row in 0 until h) to.put(row * w, from, offset + row * stride, w)
-        val part = SkImage.makeRaster(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL), bytes, w * 4)
-        org.jetbrains.skia.Canvas(skia).drawImage(part, x.toFloat(), y.toFloat(), SOURCE.skia); touched()
+        SkImage.makeRaster(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL), bytes, w * 4).use { part -> org.jetbrains.skia.Canvas(skia).drawImage(part, x.toFloat(), y.toFloat(), SOURCE.skia) }; touched()
     }
     fun compress(format: CompressFormat, quality: Int, out: OutputStream): Boolean {
         val data = image.encodeToData(format.skia, if (format == CompressFormat.PNG || format == CompressFormat.WEBP_LOSSLESS) 100 else quality.coerceIn(1, 100), 1) ?: return false

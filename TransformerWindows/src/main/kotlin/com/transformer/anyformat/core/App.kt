@@ -2,6 +2,7 @@ package com.transformer.anyformat.core
 
 import android.content.Context
 import com.transformer.anyformat.pc.Places
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,8 @@ object App {
     fun start() {
         context = Context(Places.own)
         SampleStart.prepare()
-        Paths.cleanTemporary()
+        // What the last time left behind when it didn't end well. That may be thousands of files, and the window shouldn't wait for them; what's made from now on isn't on this list.
+        val old = Paths.caches.listFiles { f -> f.name.startsWith("work-") }.orEmpty()
+        if (old.isNotEmpty()) thread(isDaemon = true, name = "tidy") { old.forEach { it.deleteRecursively() } }
     }
 }

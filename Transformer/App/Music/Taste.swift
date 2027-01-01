@@ -146,7 +146,10 @@ struct Taste: Codable {
         case next
     }
 
-    func isBlocked(_ tune: Tune) -> Bool { blockedSongs[Self.song(tune)] != nil || Self.artists(tune).contains { blockedArtists[$0] != nil } }
+    /// Asked thousands of times in a row, and mostly nothing is blocked. Then the names needn't be looked at.
+    func isBlocked(_ tune: Tune) -> Bool {
+        !blockedSongs.isEmpty && blockedSongs[Self.song(tune)] != nil || !blockedArtists.isEmpty && Self.artists(tune).contains { blockedArtists[$0] != nil }
+    }
 
     func rank(_ sources: [Source], for goal: Goal, _ profile: Profile, count: Int, luck: UInt64, now: Date = Date()) -> [Tune] {
         // A song that turns up high in several lists fits better than one that leads a single list.

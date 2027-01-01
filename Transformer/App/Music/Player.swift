@@ -85,9 +85,12 @@ final class Player: NSObject, ObservableObject {
     private var saving: Task<Void, Never>?
     private var startTime = 0.0
     private var seeking = false
+    private var seeks = 0
     /// A finger is on the record: nothing is heard until it lets go.
     private var isHeld = false
     private var artwork: (id: String, art: MPMediaItemArtwork)?
+    /// The cover that's on its way to the lock screen.
+    private var fetching: String?
     private var background = UIBackgroundTaskIdentifier.invalid
     private(set) var flow = Flow()
     /// Quieter than full, so that every song sounds as loud as the others.
@@ -117,6 +120,8 @@ final class Player: NSObject, ObservableObject {
     var entry: Entry? { queue.indices.contains(index) ? queue[index] : nil }
     var tune: Tune? { entry?.tune }
     var comingUp: [Entry] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
+    /// Only the next few. A queue can be thousands of songs long, and copying it takes a while.
+    func nextUp(_ count: Int) -> ArraySlice<Entry> { queue.dropFirst(index + 1).prefix(count) }
     var autoplays: Bool { UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true }
 
     // MARK: Setting up
@@ -282,8 +287,16 @@ final class Player: NSObject, ObservableObject {
         // A jump isn't something that was heard.
         if hasSounded { heardOnce = true } else { soundsSince = nil }
         seeking = true
+        seeks += 1
+        let mine = seeks
         engine.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.seeking = false; Beat.shared.check(); self?.tellSystem() }
+            Task { @MainActor in
+                // A newer jump ends this one early. Until that one is there too, the old time would show for a moment.
+                guard let self, self.seeks == mine else { return }
+                self.seeking = false
+                Beat.shared.check()
+                self.tellSystem()
+            }
         }
     }
 
@@ -1273,8 +1286,15 @@ final class Player: NSObject, ObservableObject {
 
     private func fetchArtwork(_ tune: Tune) {
         artwork = nil
+        // While a song starts this is asked for several times. Once is enough, the song itself needs the internet too.
+        // The name of the cover counts as well: a song that was only known by its title gets one while it's prepared.
+        let wanted = tune.id + " " + Covers.name(tune)
+        guard fetching != wanted else { return }
+        fetching = wanted
         Task {
-            guard let image = await Covers.load(tune, 360), self.tune?.id == tune.id, artwork?.id != tune.id else { return }
+            let found = await Covers.load(tune, 360)
+            if fetching == wanted { fetching = nil }
+            guard let image = found, self.tune?.id == tune.id, artwork?.id != tune.id else { return }
             artwork = (tune.id, Self.lockScreenArt(image))
             tellSystem()
         }
@@ -1289,14 +1309,14 @@ final class Player: NSObject, ObservableObject {
 
     private func saveSoon() {
         saving?.cancel()
-        saving = Task { try? await Task.sleep(nanoseconds: 800_000_000); if !Task.isCancelled { save() } }
+        saving = Task { try? await Task.sleep(nanoseconds: 800_000_000); if !Task.isCancelled { Scribe.write(memory, to: Self.file) } }
     }
+    private func save() { Scribe.writeNow(memory, to: Self.file) }
 
-    private func save() {
+    private var memory: Memory {
         // A long queue is cut around where it plays.
         let start = max(0, index - 50), part = Array(queue.dropFirst(start).prefix(400))
-        let memory = Memory(queue: part, index: index - start, time: isLive ? 0 : clock.time, repeats: repeats, isShuffled: isShuffled, unshuffled: unshuffled, flow: flow)
-        try? JSONEncoder().encode(memory).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return Memory(queue: part, index: index - start, time: isLive ? 0 : clock.time, repeats: repeats, isShuffled: isShuffled, unshuffled: unshuffled, flow: flow)
     }
 
     private func bringBack() {

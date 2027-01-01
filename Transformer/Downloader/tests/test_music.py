@@ -3,6 +3,7 @@ import functools
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -126,6 +127,58 @@ class Playing(unittest.TestCase):
         self.assertEqual(music.label(yt['formats'][-1]), 'Opus · 131 kbps')
         with self.assertRaises(grab.Problem):
             music.choose({'formats': [{'format_id': 'x', 'acodec': 'mp4a', 'vcodec': 'none', 'has_drm': True, 'url': 'x'}]}, 'original')
+
+
+class Visiting(unittest.TestCase):
+    """All slots are one and the same visitor."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.before = os.environ.get('TRANSFORMER_CACHE')
+        os.environ['TRANSFORMER_CACHE'] = self.folder
+        music._visitor.clear()
+        self.asked = 0
+
+    def tearDown(self):
+        music._visitor.clear()
+        if self.before is None:
+            del os.environ['TRANSFORMER_CACHE']
+        else:
+            os.environ['TRANSFORMER_CACHE'] = self.before
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def ask(self):
+        self.asked += 1
+        time.sleep(0.05)
+        return 'visitor %d' % self.asked
+
+    def test_asked_once(self):
+        got = []
+        all = [threading.Thread(target=lambda: got.append(music.visitor(self.ask))) for _ in range(8)]
+        for t in all:
+            t.start()
+        for t in all:
+            t.join()
+        self.assertEqual((got, self.asked), (['visitor 1'] * 8, 1))
+        music._visitor.clear()  # the app was started again
+        self.assertEqual((music.visitor(self.ask), self.asked), ('visitor 1', 1))
+
+    def test_a_new_one_when_it_is_old_or_was_refused(self):
+        music.visitor(self.ask)
+        music.stranger()
+        self.assertEqual(music.visitor(self.ask), 'visitor 2')
+        music._visitor.clear()
+        with open(os.path.join(self.folder, 'visitor.json'), 'w') as f:
+            json.dump({'id': 'old', 'date': time.time() - 90000}, f)
+        self.assertEqual(music.visitor(self.ask), 'visitor 3')
+        music._visitor.clear()
+        with open(os.path.join(self.folder, 'visitor.json'), 'w') as f:
+            f.write('{"id": ')
+        self.assertEqual(music.visitor(self.ask), 'visitor 4')
+
+    def test_without_an_answer_it_asks_again(self):
+        self.assertEqual(music.visitor(lambda: None), '')
+        self.assertEqual(music.visitor(self.ask), 'visitor 1')
 
 
 class Keeping(unittest.TestCase):

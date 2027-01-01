@@ -100,8 +100,12 @@ private val filters = listOf("all" to "All", "songs" to "Songs", "artists" to "A
     }
     suspend fun suggest() {
         if (text == asked || text.isBlank()) { words = emptyList(); return }
+        val typed = text
         delay(220)
-        words = try { Music.words(text).distinct() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        // Who has searched in the meantime wants the answer, not more suggestions.
+        if (typed == asked) return
+        val new = try { Music.words(typed).distinct() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        if (typed != asked) words = new
     }
     suspend fun answer() {
         val question = question

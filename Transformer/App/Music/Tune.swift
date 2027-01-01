@@ -160,8 +160,8 @@ enum Music {
         struct Result: Decodable { var words: [String] }
         return try await ask(Result.self, "suggest", ["text": text], slot: 6).words
     }
-    static func search(_ text: String, _ filter: String) async throws -> MusicPage { try await ask(MusicPage.self, "search", ["text": text, "filter": filter], slot: 2) }
-    static func home() async throws -> MusicPage { try await ask(MusicPage.self, "home", [:], slot: 2) }
+    static func search(_ text: String, _ filter: String) async throws -> MusicPage { try await ask(MusicPage.self, "search", ["text": text, "filter": filter], slot: 13) }
+    static func home() async throws -> MusicPage { try await ask(MusicPage.self, "home", [:], slot: 14) }
     /// Pages that were open before are shown again when the site can't be reached.
     static func open(_ tune: Tune) async throws -> MusicPage {
         let name = tune.id + (tune.params ?? "")

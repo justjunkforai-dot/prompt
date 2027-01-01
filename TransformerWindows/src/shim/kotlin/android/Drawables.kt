@@ -30,7 +30,7 @@ class AnimatedImageDrawable internal constructor(private val codec: Codec, priva
     override val intrinsicHeight get() = size.height
     private val about = codec.framesInfo
     private var n = 0
-    private var now = ImageDecoder.frame(codec, 0, null)
+    private var now = ImageDecoder.frame(codec, 0)
     private var turns = 0
     private var due = 0L
     private val clock = javax.swing.Timer(10) { step() }.apply { isRepeats = false }
@@ -42,8 +42,11 @@ class AnimatedImageDrawable internal constructor(private val codec: Codec, priva
         val next = (n + 1) % about.size
         if (next == 0) { turns++; if (codec.repetitionCount in 0 until turns) return }
         runCatching {
+            val old = now
             // Skia works out what has to be there before; starting anew is the only case where nothing is.
-            now = ImageDecoder.frame(codec, next, null)
+            now = (if (next == n + 1) ImageDecoder.frameAfter(codec, next, about[next], about[n], old) else null) ?: ImageDecoder.frame(codec, next)
+            // Java doesn't see how large they are. Thirty of them a second would fill the memory long before it cleans up.
+            old.recycle()
         }
         n = next
         callback?.invalidateDrawable(this)

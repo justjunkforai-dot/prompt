@@ -123,10 +123,15 @@ object Archive {
     private fun extractStreaming(file: File, folder: File, only: Set<String>?, stopped: () -> Boolean, progress: (Double) -> Unit) {
         val total = volumes(file).sumOf { it.length() }.toDouble()
         val taken = HashSet<String>()
+        // Getting past a file in a tar.gz or a 7z means unpacking it. So there, nothing is read any more once everything that's wanted is out. Zips and plain tars only skip it, and can hold a second file of the same name.
+        val head = String(FileKind.readHead(file, 262), Charsets.ISO_8859_1)
+        val left = if (head.startsWith("PK") || head.startsWith("ustar", 257)) null else only?.toHashSet()
         requireRoom()
         forEach(file) { reader, path ->
             if (stopped()) throw CancellationException("stopped")
+            if (left != null && left.isEmpty()) return
             if (only != null && path !in only) return@forEach
+            left?.remove(path)
             val parts = safeComponents(path)
             if (parts.isEmpty() || parts[0] == "__MACOSX" || parts.last() == ".DS_Store") return@forEach
             var target = parts.fold(folder, ::File)

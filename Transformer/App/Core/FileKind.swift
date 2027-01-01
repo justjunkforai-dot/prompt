@@ -178,8 +178,9 @@ enum Paths {
 
     static func cleanTemporary() {
         let fm = FileManager.default
-        for item in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-        where item.lastPathComponent.hasPrefix("work-") { try? fm.removeItem(at: item) }
+        let left = ((try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("work-") }
+        // What's new from now on has other names. An archive that was cut short can leave thousands of files, and the app shouldn't open only after those are gone.
+        if !left.isEmpty { DispatchQueue.global(qos: .utility).async { for item in left { try? FileManager.default.removeItem(at: item) } } }
     }
 
     /// `folder/name`, or "name 2", "name 3"… when taken.

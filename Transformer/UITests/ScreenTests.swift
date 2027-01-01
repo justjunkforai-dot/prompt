@@ -624,9 +624,14 @@ extension ScreenTests {
         app.buttons["now-toggle"].tap()
         app.buttons["now-more"].tap()
         XCTAssert(app.buttons["Song details"].waitForExistence(timeout: 10))
-        // The menu is longer than the screen is high.
-        for _ in 0..<3 where !app.buttons["Repeat a part"].exists { app.buttons["Song details"].swipeDown(); sleep(1) }
-        for _ in 0..<3 where !app.buttons["Repeat a part"].exists { app.buttons["Song details"].swipeUp(); sleep(1) }
+        // The menu is longer than the screen is high. On a busy Mac a swipe over it sometimes counts as a tap, and then the details are open: they're closed, and it's tried again.
+        for turn in 0..<8 where !app.buttons["Repeat a part"].exists {
+            if app.descendants(matching: .any)["detail-From"].firstMatch.exists { app.navigationBars.buttons["Done"].firstMatch.tap(); sleep(1) }
+            if !app.buttons["Song details"].exists { app.buttons["now-more"].tap(); sleep(1) }
+            guard app.buttons["Song details"].exists, !app.buttons["Repeat a part"].exists else { continue }
+            if turn % 4 < 2 { app.buttons["Song details"].swipeDown(velocity: .fast) } else { app.buttons["Song details"].swipeUp(velocity: .fast) }
+            sleep(1)
+        }
         XCTAssert(app.buttons["Repeat a part"].waitForExistence(timeout: 10))
         app.buttons["Repeat a part"].tap()
         XCTAssert(app.buttons["Begin here"].waitForExistence(timeout: 10))

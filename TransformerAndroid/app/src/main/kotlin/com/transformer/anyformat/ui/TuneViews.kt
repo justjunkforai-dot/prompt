@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,9 +53,10 @@ import com.transformer.anyformat.music.Tune
 
 /** A song in a list; [among] are the songs around it, which play after it. [numbered] shows its number instead of the cover. [swipes] is off in rows that scroll sideways. [more] are further things for its menu. */
 @Composable fun TuneRow(tune: Tune, modifier: Modifier = Modifier, among: List<Tune> = emptyList(), numbered: Boolean = false, swipes: Boolean = true, more: (@Composable ColumnScope.(() -> Unit) -> Unit)? = null) {
-    val isCurrent = tune.plays && Player.tune?.id == tune.id
-    val isKept = tune.id in MusicStore.all.downloads
-    val fades = tune.plays && !Offline.canPlay(tune)
+    // When a song begins, the queue and the library change several times in a moment. Only the rows it's about are made again.
+    val isCurrent by remember(tune) { derivedStateOf { tune.plays && Player.tune?.id == tune.id } }
+    val isKept by remember(tune) { derivedStateOf { tune.id in MusicStore.all.downloads } }
+    val fades by remember(tune) { derivedStateOf { tune.plays && !Offline.canPlay(tune) } }
     val spot = if (tune.plays) null else rememberSpot()
     val held = remember { Held() }
     val swipe = rememberSwipe()

@@ -54,8 +54,10 @@ object Keys {
 
     fun louder(by: Float) { Loud.set(Loud.level + by) }
 
+    private val held = Repeats()
     /** True when it was meant for the app. Comes before whatever has the focus. */
     fun press(event: KeyEvent): Boolean {
+        val again = held.again(event.key, event.type, System.nanoTime())
         if (event.type != KeyEventType.KeyDown) return false
         byMouse = false
         val key = event.key
@@ -64,13 +66,14 @@ object Keys {
         if (key == Key.Tab) { isWalking = true; return false }
         val ctrl = event.isCtrlPressed; val alt = event.isAltPressed; val shift = event.isShiftPressed
         when {
-            key == Key.F11 -> { Desk.isFull = !Desk.isFull; return true }
+            key == Key.F11 -> { if (!again) Desk.isFull = !Desk.isFull; return true }
             key == Key.F1 -> { showsAll = true; return true }
             // Under something that's open, nobody would see it.
-            ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { if (Palette.isOpen || Sheets.wants == 0 && Library.tool == null) Palette.toggle(); return true }
+            ctrl && (key == Key.K || key == Key.F && documents == 0) && !(alt || shift) -> { if (!again && (Palette.isOpen || Sheets.wants == 0 && Library.tool == null)) Palette.toggle(); return true }
         }
         val isBusy = Sheets.wants > 0 || Palette.isOpen || Library.tool != null
         if (key == Key.Escape && !isBusy) {
+            if (again) return true
             // First out of the field, then back.
             if (typing > 0) { leaveField(); return true }
             if (SongDrag.tune != null) SongDrag.end(false) else if (Player.isOpen) { if (Desk.isFull) Desk.isFull = false; Player.isOpen = false } else if (Desk.isFull) Desk.isFull = false else if (!Back.go()) return false
@@ -80,6 +83,7 @@ object Keys {
         if (alt) return when (key) { Key.DirectionLeft -> { Trail.back(); true }; Key.DirectionRight -> { Trail.forward(); true }; else -> false }
         // What's being looked at turns its own pages.
         if (isForFile(key, ctrl)) return false
+        if (again && ctrl && (key in onceWithCtrl || typing == 0 && key in onceOutside)) return true
         if (ctrl) return when (key) {
             Key.Equals, Key.Plus, Key.NumPadAdd -> { zoomBy(1); true }
             Key.Minus, Key.NumPadSubtract -> { zoomBy(-1); true }
@@ -105,8 +109,13 @@ object Keys {
             if (key == Key.Delete && on.remover != null) { on.remove(); return true }
             if ((key == Key.Enter || key == Key.NumPadEnter) && !isWalking) { val chosen = on.chosen(on.songs); on.stop(); Player.play(chosen); return true }
         }
-        return plays(key, shift)
+        return plays(key, shift, again)
     }
+    /** These turn something on and off, or open it. Held down, they'd do that thirty times a second. */
+    private val once = setOf(Key.Spacebar, Key.M, Key.S, Key.R, Key.L, Key.F, Key.Y, Key.Q)
+    private val onceWithCtrl = setOf(Key.B, Key.M, Key.O)
+    /** In a field these move the cursor and insert text, as often as they come. */
+    private val onceOutside = setOf(Key.DirectionLeft, Key.DirectionRight, Key.V)
     private val zooming = setOf(Key.Equals, Key.Plus, Key.NumPadAdd, Key.Minus, Key.NumPadSubtract, Key.Zero, Key.NumPad0)
     private val playing = setOf(Key.Spacebar, Key.K, Key.J, Key.L, Key.F, Key.DirectionLeft, Key.DirectionRight)
     /** The picture, the film or the document that's open wants this key for itself. */
@@ -120,16 +129,19 @@ object Keys {
 
     /** The mini player only knows the music. Everything else would happen in a window that's somewhere else. */
     fun pressInMini(event: KeyEvent): Boolean {
+        val again = held.again(event.key, event.type, System.nanoTime())
         if (event.type != KeyEventType.KeyDown || event.isAltPressed) return false
         byMouse = false
         if (event.key == Key.Tab) { isWalking = true; return false }
-        if (!event.isCtrlPressed) return plays(event.key, event.isShiftPressed, isMini = true)
+        if (!event.isCtrlPressed) return plays(event.key, event.isShiftPressed, again, isMini = true)
+        if (again && (event.key == Key.M || event.key in onceOutside)) return true
         when (event.key) { Key.M -> MiniWindow.isOpen = false; Key.DirectionRight -> Player.next(); Key.DirectionLeft -> Player.previous(); Key.DirectionUp -> louder(0.05f); Key.DirectionDown -> louder(-0.05f); else -> return false }
         return true
     }
 
-    private fun plays(key: Key, shift: Boolean, isMini: Boolean = false): Boolean {
+    private fun plays(key: Key, shift: Boolean, again: Boolean, isMini: Boolean = false): Boolean {
         val tune = Player.tune
+        if (again && key in once && (key != Key.Spacebar || tune != null && !isWalking)) return true
         when (key) {
             Key.Spacebar -> if (tune != null && !isWalking) Player.toggle() else return false
             Key.DirectionRight -> if (tune != null) Player.seek(Player.now + if (shift) 15 else 5) else return false
@@ -146,5 +158,20 @@ object Keys {
             else -> return false
         }
         return true
+    }
+}
+
+/** Tells whether a key only comes again because it's held down: Java says "down" every time, and "up" once. */
+internal class Repeats {
+    private var key: Key? = null
+    private var at = 0L
+    /** [now] in nanoseconds. */
+    fun again(key: Key, type: KeyEventType, now: Long): Boolean {
+        if (type == KeyEventType.KeyUp) { if (key == this.key) this.key = null; return false }
+        if (type != KeyEventType.KeyDown) return false
+        // Another window may have got the "up". Windows waits a second at most before a key comes again, so what comes later was pressed anew.
+        val again = key == this.key && now - at < 1_200_000_000
+        this.key = key; at = now
+        return again
     }
 }

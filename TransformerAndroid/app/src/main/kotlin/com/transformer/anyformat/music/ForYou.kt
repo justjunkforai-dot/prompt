@@ -12,6 +12,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.IsoFields
+import java.util.concurrent.FutureTask
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
@@ -57,6 +58,9 @@ object ForYou {
     }
     private var thought by mutableStateOf<Thought?>(null)
     private var thinking: Job? = null
+    /** The first thought of all. It's begun while the app starts, so that the first screen doesn't have to go through thousands of listens. */
+    private var early: FutureTask<Thought>? = null
+    private fun begun(): Thought? = early?.let { first -> early = null; runCatching { first.get() }.getOrNull() }
 
     private fun think(taste: Taste, all: MusicStore.Contents, now: Long = System.currentTimeMillis()): Thought {
         val month = now - Taste.DAY * 30
@@ -73,6 +77,8 @@ object ForYou {
         )
     }
     private suspend fun thinkNow(): Thought {
+        // Nobody thinks the same twice.
+        early?.let { first -> withContext(Dispatchers.Default) { runCatching { first.get() } }; if (early === first) thought = begun() }
         thought?.let { if (it.fits) return it }
         val given = taste
         val all = MusicStore.all
@@ -83,7 +89,7 @@ object ForYou {
         thinking = App.scope.launch { delay(50); while (thought?.fits != true) thinkNow() }
     }
     /** At once, which may mean: from a moment ago. Only the very first time somebody has to wait for it. */
-    private val soFar: Thought get() = thought?.also { if (!it.fits) renew() } ?: think(taste, MusicStore.all).also { thought = it }
+    private val soFar: Thought get() = (thought ?: begun()?.also { thought = it })?.also { if (!it.fits) renew() } ?: think(taste, MusicStore.all).also { thought = it }
 
     /** What the scores are made of. A coroutine that wants the very latest takes [profileNow]. */
     val profile: Taste.Profile get() = soFar.profile
@@ -108,8 +114,12 @@ object ForYou {
         if (isSaved || !App.hasPhone) return
         isSaved = true
         val now = taste
-        App.scope.launch(disk) { runCatching { Learned.file.writeJson(now) } }
+        App.scope.launch(disk) { write(now) }
     }
+    /** For the very last moment, when nothing that's only been started would still be finished. */
+    fun saveNow() { if (!isSaved && App.hasPhone) { isSaved = true; write(taste) } }
+    /** When something newer has come, that is written in its own time, and nothing older may be written over it. */
+    private fun write(now: Taste) = synchronized(disk) { if (now === taste) runCatching { Learned.file.writeJson(now) } }
     private fun savePage() { val now = page; if (App.hasPhone) App.scope.launch(disk) { runCatching { Learned.pageFile.writeJson(now) } } }
 
     // MARK: Learning
@@ -144,8 +154,8 @@ object ForYou {
         )
     }
     /** Nothing may tell any more that these were heard. */
-    fun forget(isIt: (Tune) -> Boolean) { if (taste.listens.any { isIt(it.tune) }) { thought = null; taste = taste.copy(listens = taste.listens.filterNot { isIt(it.tune) }) } }
-    fun forget() { thought = null; taste = Taste(); page = Page(); savePage() }
+    fun forget(isIt: (Tune) -> Boolean) { if (taste.listens.any { isIt(it.tune) }) { thought = null; early = null; taste = taste.copy(listens = taste.listens.filterNot { isIt(it.tune) }) } }
+    fun forget() { thought = null; early = null; taste = Taste(); page = Page(); savePage() }
 
     /** Takes what was just blocked off the page. */
     private fun prune() {
@@ -255,7 +265,10 @@ object ForYou {
         }
     }
 
-    init { renew() }
+    init {
+        if (App.hasPhone) { val given = learned; val all = MusicStore.all; early = FutureTask { think(given, all) }.also { Thread(it, "thoughts").start() } }
+        renew()
+    }
 }
 
 /** How the mixes are made. Slow: not on the main thread. */

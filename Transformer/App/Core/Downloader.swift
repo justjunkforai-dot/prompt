@@ -132,8 +132,8 @@ enum Downloader {
                     }
                     thread.stackSize = 16 << 20  // Python and the page scripts it runs nest deeply
                     thread.start()
-                    // The cancel is repeated in case it arrived while the call was only just starting.
-                    while finished.wait(timeout: .now() + 0.3) == .timedOut { if cancelled.isSet { tf_python_cancel(Int32(slot), 1) } }
+                    // The cancel is repeated in case it arrived while the call was only just starting. Looked at often: whoever is next in this slot waits for it.
+                    while finished.wait(timeout: .now() + 0.05) == .timedOut { if cancelled.isSet { tf_python_cancel(Int32(slot), 1) } }
                     tf_python_cancel(Int32(slot), 0)  // must not linger: whoever looks at this slot next would stop too
                     if failed != 0 { return done.resume(throwing: Problem(message: "The downloader stopped working: \((text ?? "unknown error").suffix(400))")) }
                     done.resume(returning: Data((text ?? "{}").utf8))

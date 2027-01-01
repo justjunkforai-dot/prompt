@@ -60,12 +60,14 @@ class WidgetWalk : Walk() {
         val frame = room.visibleBounds
         sleep(2500); snap("92-record-player")
         // The label in the middle of the record. What the record lies on doesn't turn, so it says where that is.
-        val plate = checkNotNull(phone.findObject(By.res(APP, "plate"))) { "there's a record" }.visibleBounds
+        // The home screen may just be drawing it anew.
+        val plate = checkNotNull((1..5).firstNotNullOfOrNull { runCatching { phone.findObject(By.res(APP, "plate"))?.visibleBounds }.getOrNull() ?: run { sleep(600); null } }) { "there's a record" }
         val x = plate.centerX(); val y = plate.centerY()
         val reach = minOf(plate.width(), plate.height()) / 9
         val label = Rect(x - reach, y - reach, x + reach, y + reach)
         say("the widget is ${frame.width()} × ${frame.height()} at ${frame.left}, ${frame.top}, its record ${plate.width()} × ${plate.height()} at ${plate.left}, ${plate.top}")
-        assertTrue("the record is as large as it can be", plate.height() > frame.height() * 0.7)
+        // In a widget that is nearly square the words are below it, and take a good quarter.
+        assertTrue("the record is as large as it can be", plate.height() > frame.height() * 0.6)
         assertTrue("it plays", has(By.pkg(APP).desc("Pause"), 10))
         val turning = changes(label)
         say("while it plays the label changes by ${turning.joinToString { "%.1f".format(it) }}")

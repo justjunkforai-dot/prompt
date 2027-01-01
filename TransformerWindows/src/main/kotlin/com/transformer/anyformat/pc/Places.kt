@@ -14,7 +14,8 @@ object Places {
     /** Downloads, Pictures and so on. People move them to other drives, and Windows knows where they are. */
     fun of(name: String): File = known.getOrPut(name) {
         val id = mapOf("Downloads" to "{374DE290-123F-4565-9164-39C4925E467B}", "Pictures" to "My Pictures", "Music" to "My Music", "Videos" to "My Video", "Documents" to "Personal", "Desktop" to "Desktop")[name]
-        (if (isWindows && id != null) runCatching {
+        // The program that's asked otherwise takes its time, and writes letters like "ü" in a way that leads to a folder that doesn't exist.
+        (if (id != null) ShellFiles.folder(ShellFiles.Folder.valueOf(name)) else null) ?: (if (isWindows && id != null) runCatching {
             val said = ProcessBuilder("reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", id).redirectErrorStream(true).start().let { p -> p.inputStream.bufferedReader().readText().also { p.waitFor() } }
             Regex("REG_\\w+\\s+(.+)").find(said)?.groupValues?.get(1)?.trim()?.replace(Regex("%([^%]+)%")) { System.getenv(it.groupValues[1]) ?: it.value }?.let(::File)?.takeIf { it.isAbsolute }
         }.getOrNull() else null) ?: File(home, name)

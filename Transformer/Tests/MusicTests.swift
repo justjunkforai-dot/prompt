@@ -292,6 +292,8 @@ final class MusicTests: XCTestCase {
         player.jump(to: player.queue[0])
         player.playNext([files[2]])
         XCTAssertEqual(player.comingUp.map(\.tune.title), ["three", "two", "three", "Opus"])
+        XCTAssertEqual(player.nextUp(2).map(\.tune.title), ["three", "two"])
+        XCTAssertEqual(player.nextUp(9).map(\.id), player.comingUp.map(\.id))
         player.move(IndexSet(integer: 3), to: 0)
         player.remove(IndexSet(integer: 1))
         XCTAssertEqual(player.comingUp.map(\.tune.title), ["Opus", "two", "three"])
@@ -577,6 +579,20 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(ready.file), encoding: .utf8), "sound")
         XCTAssertNotNil(SongCache.find(song, .original)?.file)
         XCTAssertEqual(SongCache.songs().map(\.id), [song.id])
+    }
+
+    /// What's written later also stays, however long something older takes.
+    func testTheNewestIsWritten() throws {
+        let file = try Paths.temporary().appendingPathComponent("new/list.json"), song = Tune(kind: "song", source: "youtube", key: "1", title: "T")
+        func read() throws -> [Tune] { try JSONDecoder().decode([Tune].self, from: Data(contentsOf: file)) }
+        for count in 1...20 { Scribe.write(Array(repeating: song, count: 2000 - count), to: file) }
+        XCTAssertTrue(Scribe.writeNow([song], to: file))
+        XCTAssertEqual(try read(), [song])
+        Scribe.write([song, song], to: file)
+        XCTAssertTrue(Scribe.writeNow([song], to: file.deletingLastPathComponent().appendingPathComponent("other.json")))
+        XCTAssertEqual(try read().count, 2)
+        XCTAssertFalse(Scribe.writeNow([Double.nan], to: file), "what can't be written says so")
+        XCTAssertEqual(try read().count, 2, "and leaves what's there")
     }
 
     /// A file that can't be read is put aside instead of being written over.

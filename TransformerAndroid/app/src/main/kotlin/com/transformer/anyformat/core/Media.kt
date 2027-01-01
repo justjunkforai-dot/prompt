@@ -30,7 +30,10 @@ object Media {
 
         if (ext in audioTargets) {
             if (!info.hasAudio) throw AppError("This video has no sound, so it can't become an audio file.")
-            return run(source + listOf("-vn", "-sn", "-dn", "-map", "0:a:0") + audioCodec(ext, quality))
+            val sounds = source + listOf("-vn", "-sn", "-dn", "-map", "0:a:0")
+            // The sound of a film often has the right form already. Taken out as it is, it loses nothing and is there at once.
+            if (info.audioCodec == inside[ext] && quality != Quality.small && part == null && input.extension.lowercase() != ext && worked { run(sounds + listOf("-c:a", "copy") + wrapper(ext)) }) return
+            return run(sounds + audioCodec(ext, quality))
         }
         if (ext in animationTargets) {
             if (!info.hasVideo) throw AppError("Sound can't become an animation.")
@@ -110,6 +113,10 @@ object Media {
             else -> throw AppError("Video can't become .$ext.")
         }
     }
+
+    /** What the sound in these files is made of, by FFmpeg's names. */
+    private val inside = mapOf("m4a" to "aac", "m4b" to "aac", "aac" to "aac", "mp3" to "mp3", "ogg" to "opus", "opus" to "opus", "weba" to "opus", "flac" to "flac", "oga" to "flac", "mka" to "flac", "alac" to "alac", "ac3" to "ac3", "eac3" to "eac3", "mp2" to "mp2")
+    private fun wrapper(ext: String): List<String> = when (ext) { "m4a" -> listOf("-movflags", "+faststart"); "m4b", "alac" -> listOf("-f", "ipod"); "weba" -> listOf("-f", "webm"); else -> emptyList() }
 
     private fun audioCodec(ext: String, quality: Quality): List<String> {
         val small = quality == Quality.small

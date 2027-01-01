@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 /** What begins with the app. */
 object Start {
     fun everything() {
+        com.transformer.anyformat.pc.ShellFeed.readAhead()
         com.transformer.anyformat.music.Learned.readAhead()
         com.transformer.anyformat.ui.LastFront.readAhead()
         com.transformer.anyformat.music.Offline.start()

@@ -30,6 +30,23 @@ final class TasteTests: XCTestCase {
         XCTAssertFalse(key("तुम ही हो", "Arijit Singh").hasPrefix("|"))
     }
 
+    func testWhatIsBlocked() {
+        var taste = Taste()
+        let one = song("Daft Punk", 1), other = song("Justice", 1)
+        XCTAssertFalse(taste.isBlocked(one))
+        taste.blockedSongs[Taste.song(one)] = one.title
+        var again = one
+        (again.key, again.title) = ("another", one.title + " (Official Video)")
+        XCTAssertTrue(taste.isBlocked(one))
+        XCTAssertTrue(taste.isBlocked(again), "the same song from somewhere else")
+        XCTAssertFalse(taste.isBlocked(song("Daft Punk", 2)))
+        XCTAssertFalse(taste.isBlocked(other))
+        taste.blockedSongs = [:]
+        taste.blockedArtists[Taste.artists(other)[0]] = "Justice"
+        XCTAssertTrue(taste.isBlocked(other))
+        XCTAssertFalse(taste.isBlocked(one))
+    }
+
     /// A song without a cover shows the still picture YouTube has of it.
     func testStillPictures() {
         let bare = Tune(kind: "song", source: "youtube", key: "abc", title: "T")

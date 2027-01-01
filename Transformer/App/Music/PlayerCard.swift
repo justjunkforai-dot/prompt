@@ -147,16 +147,16 @@ struct PlayerCard: View {
         .task(id: player.tune?.id) { await prepare() }
         // The next cover is there before it's needed.
         // The covers of what comes next are there before anybody opens the queue.
-        .task(id: player.comingUp.prefix(9).map(\.tune.id)) {
+        .task(id: player.nextUp(9).map(\.tune.id)) {
             try? await Task.sleep(nanoseconds: 1_200_000_000)
-            for entry in player.comingUp.prefix(9) where !Task.isCancelled { _ = await Covers.load(entry.tune, 46) }
+            for entry in player.nextUp(9) where !Task.isCancelled { _ = await Covers.load(entry.tune, 46) }
         }
         .task(id: quiet) {
             // The robot's touches arrive seconds late, so for it they fade longer.
             if quiet { try? await Task.sleep(nanoseconds: UInt64(max(0.45, UserDefaults.standard.double(forKey: "fade-seconds")) * 1_000_000_000)) }
             if !Task.isCancelled { gone = quiet }
         }
-        .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
+        .task(id: player.nextUp(1).first?.tune.id) { if card.isHere, let next = player.nextUp(1).first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
     }
 
     // MARK: Drawing

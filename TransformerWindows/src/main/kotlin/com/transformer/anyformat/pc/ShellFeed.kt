@@ -45,7 +45,7 @@ internal object ShellFeed {
         following.forEach { it.cancel() }; following.clear()
         // First of all: nobody should see two title bars, not even for a moment.
         val shell = ShellWindow.of(window).apply { bar.tell() }
-        if (window.iconImages.isEmpty()) picture?.let { all -> window.iconImages = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map { ShellIcons.fit(all, it) } }
+        if (window.iconImages.isEmpty() && icons.isNotEmpty()) window.iconImages = icons
         shell.dress()
         Edge.window = window; Edge.close = ::close; Edge.grab = shell::grab
         follow({ shell.isMaximized }) { Edge.isBig = it }
@@ -68,6 +68,9 @@ internal object ShellFeed {
     /** The app's own icon. It lies next to the app, and in the project while the app is being made. */
     val icon: File? by lazy { listOfNotNull(System.getProperty("compose.application.resources.dir")?.let { File(it, "icon.png") }, File("packaging/icon.png")).firstOrNull { it.isFile }?.absoluteFile }
     private val picture: BufferedImage? by lazy { icon?.let { runCatching { ImageIO.read(it) }.getOrNull() } }
+    private val icons: List<BufferedImage> by lazy { picture?.let { all -> listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map { ShellIcons.fit(all, it) } }.orEmpty() }
+    /** Reading and shrinking it takes a tenth of a second, and the first picture of the window would have to wait for it. */
+    fun readAhead() = Thread({ runCatching { icons } }, "icon").apply { isDaemon = true }.start()
 
     // MARK: Coming and going
 
@@ -88,7 +91,7 @@ internal object ShellFeed {
         Prefs.set("told-clock", true)
         Desk.note("Transformer is still here", if (Library.jobs.isEmpty()) "Your music plays on. You'll find the app next to the clock." else "It finishes what it's doing. You'll find the app next to the clock.", "")
     }
-    fun quit() { Comings.gone(); ShellTaskbar.trayAway(); ShellMedia.gone(); leave() }
+    fun quit() { com.transformer.anyformat.music.ForYou.saveNow(); Comings.gone(); ShellTaskbar.trayAway(); ShellMedia.gone(); leave() }
 
     private var isWaiting = false
     /** An icon next to the clock, only while there's no window. */

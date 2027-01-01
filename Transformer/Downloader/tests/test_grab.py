@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 
 import fakehost
@@ -26,6 +27,8 @@ PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
 
 class Site(http.server.BaseHTTPRequestHandler):
     drops = 2
+    busy = most = 0  # how many slow pictures are on their way, and how many there were at once
+    lock = threading.Lock()
 
     def log_message(self, *a):
         pass
@@ -76,6 +79,16 @@ class Site(http.server.BaseHTTPRequestHandler):
             page('<video controls><source src="/clip.mp4" type="video/mp4"></video>')
         elif path == '/scripted':
             page(r'<script>window.config = {"file":"http:\/\/%s\/hls\/master.m3u8"}</script>' % self.headers['Host'])
+        elif path == '/album':
+            page(''.join('<img src="/slow/%d.png">' % i for i in range(12)) + '<a href="/gone.pdf">Gone</a>')
+        elif path.startswith('/slow/'):
+            with Site.lock:
+                Site.busy += 1
+                Site.most = max(Site.most, Site.busy)
+            time.sleep(0.05)
+            with Site.lock:
+                Site.busy -= 1
+            self.send(PNG, 'image/png')
         elif path == '/empty':
             page('<p>Nothing here</p>')
         elif path.endswith('.png'):
@@ -182,6 +195,49 @@ class Grab(unittest.TestCase):
         got = self.fetch(found, *[c['id'] for c in found['choices']])
         self.assertEqual(sorted(os.path.basename(f['video']) for f in got['files']), ['Manual v2.pdf', 'large.png', 'lazy.png'])
 
+    def test_albums_arrive_side_by_side(self):
+        found = self.look('/album')
+        Site.most = 0
+        ids = [c['id'] for c in found['choices']]
+        self.assertEqual(len(ids), 13)
+        got = self.fetch(found, *ids)
+        self.assertEqual((len(got['files']), got['failed']), (12, 1))
+        self.assertIn('Nothing is there any more', got['reason'])
+        names = {c['id']: c['label'] for c in found['choices']}
+        self.assertEqual([os.path.basename(f['video']) for f in got['files']], [names[i] for i in ids if names[i] != 'Gone'], 'in the order they were asked for')
+        self.assertTrue(1 < Site.most <= grab.AT_ONCE, Site.most)
+        self.assertEqual(fakehost.slots, {0, 1})
+        told = [f for f, text in fakehost.log if ' of 13 ' in text]
+        self.assertTrue(told and told == sorted(told) and told[-1] <= 1, told)
+
+    def test_cancelling_an_album(self):
+        found = self.look('/album')
+        fakehost.state['cancel_after'] = ' of 13 '
+        began = time.monotonic()
+        self.assertTrue(self.fetch(found, *[c['id'] for c in found['choices']]).get('cancelled'))
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_a_full_disk_ends_it(self):
+        """Trying again makes no room."""
+        class Answer:
+            status_code, headers = 200, {'Content-Length': '10', 'Content-Type': 'image/png'}
+            __enter__, __exit__, raise_for_status = lambda self: self, lambda self, *a: None, lambda self: None
+
+            def iter_content(self, size):
+                raise OSError(28, 'No space left on device')
+
+        class Session:
+            asked = 0
+
+            def get(self, *a, **k):
+                Session.asked += 1
+                return Answer()
+
+        with self.assertRaises(grab.Full):
+            grab.get_file(Session(), HOST, {}, 'a.png', tempfile.mkdtemp(dir=WORK), grab.Meter(0, 1))
+        self.assertEqual(Session.asked, 1)
+        self.assertEqual(grab.explain(OSError(28, 'No space left on device')), {'error': str(grab.Full()), 'browser': False})
+
     def test_streams_seen_by_the_browser(self):
         found = self.look('/empty', media=[HOST + '/hls/master.m3u8', HOST + '/clip.mp4'], title='My clip')
         self.assertEqual((found['title'], found['choices'][0]['label']), ('My clip', '360p'))
@@ -221,7 +277,15 @@ class Grab(unittest.TestCase):
             self.assertEqual((found['mode'], found['title']), ('profile', who))
             self.assertLessEqual(some, {c['id'] for c in found['choices']}, link)
         self.assertIsNone(grab.profile({'url': 'https://www.instagram.com/p/Cabc123/'}, {}))
-        self.assertIsNone(grab.profile({'url': 'https://www.youtube.com/watch?v=abc'}, {}))
+        # Nobody has to wait until hundreds of other sites are loaded, only to hear that none of them is YouTube.
+        find, grab.gallery = grab.gallery, None
+        try:
+            for link in ('https://www.youtube.com/watch?v=abc', 'https://youtu.be/abc', 'https://music.youtube.com/playlist?list=abc', 'https://youtube.com/shorts/abc'):
+                self.assertIsNone(grab.profile({'url': link}, {}), link)
+        finally:
+            grab.gallery = find
+        for link in ('https://www.youtube.com/watch?v=abc', 'https://youtu.be/abc', 'https://www.youtube.com/playlist?list=abc'):
+            self.assertIsNone(grab.gallery({}).find(link), link)
 
     def test_saving_a_whole_section(self):
         """A made-up site with five posts, through gallery-dl's real machinery."""
@@ -252,6 +316,46 @@ class Grab(unittest.TestCase):
         self.assertEqual(self.fetch({'token': token}, 'posts', folder=folder, count=0, onlyNew=False)['saved'], 1)
         shutil.rmtree(folder)
         self.assertEqual(self.fetch({'token': token}, 'posts', folder=folder, count=0)['saved'], 4, 'the whole folder was deleted: everything again')
+
+    def test_a_long_section_arrives_side_by_side(self):
+        from gallery_dl import extractor
+        from gallery_dl.extractor.message import Message
+
+        grab.gallery({})
+
+        class Long(extractor.common.Extractor):
+            category, subcategory, archive_fmt, pattern = 'long', 'posts', '{id}', r'long:(.*)'
+
+            def items(self):
+                for i in range(40):
+                    yield Message.Url, HOST + ('/gone' if i % 10 == 3 else '/slow/%d.png' % i), {'id': i, 'filename': 'pic%02d' % i, 'extension': 'png'}
+
+        extractor.add(Long)
+        folder = os.path.join(WORK, 'long')
+        grab._found['long'] = ({'url': 'long:x'}, {'posts': ('gallery-all', 'long:x')})
+        Site.most = 0
+        first = self.fetch({'token': 'long'}, 'posts', folder=folder, count=10)
+        self.assertEqual((first['saved'], first['skipped'], first['failed']), (10, 0, 1))
+        self.assertEqual(sorted(os.listdir(folder)), ['pic%02d.png' % i for i in range(11) if i != 3], 'the newest, and not one more')
+        self.assertTrue(1 < Site.most <= grab.AT_ONCE, Site.most)
+        rest = self.fetch({'token': 'long'}, 'posts', folder=folder, count=0)
+        self.assertEqual((rest['saved'], rest['skipped'], rest['failed']), (26, 10, 4))
+        self.assertNotIn('full', rest)
+        shutil.rmtree(folder)
+
+        def stop():
+            while not os.path.isdir(folder) or len(os.listdir(folder)) < 6:
+                time.sleep(0.005)
+            fakehost.state['cancelled'].add(1)
+
+        threading.Thread(target=stop, daemon=True).start()
+        try:
+            stopped = self.fetch({'token': 'long'}, 'posts', folder=folder, count=0)
+        finally:
+            fakehost.state['cancelled'].clear()
+        self.assertTrue(stopped.get('cancelled'), stopped)
+        self.assertEqual(len(os.listdir(folder)), stopped['saved'], 'what was there is kept, and nothing else')
+        self.assertGreaterEqual(stopped['saved'], 5)
 
     @unittest.skipUnless(os.environ.get('ONLINE'), 'needs PyPI')
     def test_updating(self):

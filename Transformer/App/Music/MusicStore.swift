@@ -5,6 +5,23 @@ import SwiftUI
 /// Puts back what was just taken away.
 struct Undo { let act: () -> Void }
 
+/// Writes down what has to last. Turning a big library into a file takes a moment, and that mustn't be felt right when a song starts.
+enum Scribe {
+    /// One thing after the other, so that nothing older is ever written over something newer.
+    private static let line = DispatchQueue(label: "scribe", qos: .utility)
+
+    static func write<T: Encodable>(_ what: T, to file: URL) { line.async { put(what, file) } }
+    /// Waits until it's there. Says whether it worked.
+    @discardableResult static func writeNow<T: Encodable>(_ what: T, to file: URL) -> Bool { line.sync { put(what, file) } }
+
+    @discardableResult private static func put<T: Encodable>(_ what: T, _ file: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(what) else { return false }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Playing goes on while the phone is locked, so the file has to stay reachable.
+        return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+    }
+}
+
 /// What the user keeps: likes, playlists, history, downloads. One small file in Application Support.
 @MainActor
 final class MusicStore: ObservableObject {
@@ -95,17 +112,12 @@ final class MusicStore: ObservableObject {
         saving?.cancel()
         saving = Task {
             try? await Task.sleep(nanoseconds: 400_000_000)
-            if !Task.isCancelled { save() }
+            if !Task.isCancelled { Scribe.write(all, to: Self.file) }
         }
     }
 
-    /// Says whether it worked.
-    @discardableResult func save() -> Bool {
-        guard let data = try? JSONEncoder().encode(all) else { return false }
-        try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Playing goes on while the phone is locked, so the file has to stay reachable.
-        return (try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
-    }
+    /// Right away. Says whether it worked.
+    @discardableResult func save() -> Bool { Scribe.writeNow(all, to: Self.file) }
 
     // MARK: Likes and saved things
 
@@ -358,7 +370,7 @@ final class MusicStore: ObservableObject {
         for i in next.playlists.indices { next.playlists[i].tunes.removeAll(where: isIt) }
         all = next
         ForYou.shared.forget(where: isIt)
-        let player = Player.shared, ahead = player.comingUp.indices.filter { isIt(player.comingUp[$0].tune) }
+        let player = Player.shared, rest = player.comingUp, ahead = rest.indices.filter { isIt(rest[$0].tune) }
         if !ahead.isEmpty { player.remove(IndexSet(ahead)) }
         if player.queue.contains(where: { isIt($0.tune) }) { player.close() }
     }

@@ -802,8 +802,10 @@ struct SearchView: View {
             if Offline.shared.isOn {
                 // What's here can still be found.
                 await Offline.shared.lookNow()
+                // Goes through every folder, which takes a while with many files.
+                let files = await Task.detached { LocalMusic.find() }.value
                 guard !Task.isCancelled else { return }
-                let words = asked.lowercased().split(separator: " "), all = Offline.shared.songs + LocalMusic.find().map { LocalMusic.known[$0.id] ?? $0 }
+                let words = asked.lowercased().split(separator: " "), all = Offline.shared.songs + files.map { LocalMusic.known[$0.id] ?? $0 }
                 page = MusicPage(shelves: [Shelf(title: "On this iPhone", items: all.filter { tune in words.allSatisfy { (tune.title + " " + tune.line).lowercased().contains($0) } })])
                 (answered, isFromHere, arrived) = (question, true, Date())
                 return
@@ -897,7 +899,8 @@ struct SearchView: View {
         text = clean
         asked = clean
         typing = false
-        if isFromHere { attempt += 1 }
+        // What didn't work the last time is worth another try.
+        if isFromHere || problem != nil { attempt += 1 }
         store.searched(clean)
     }
 }

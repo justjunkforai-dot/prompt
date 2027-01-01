@@ -173,7 +173,7 @@ final class WidgetFeed: ObservableObject {
             }
             return now
         }
-        new.next = player.comingUp.prefix(3).map { song($0.tune, 48, id: $0.id.uuidString) }
+        new.next = player.nextUp(3).map { song($0.tune, 48, id: $0.id.uuidString) }
         new.haptics = MusicHaptics.shared.isOn
         new.inSteps = UserDefaults.standard.bool(forKey: Self.stepsKey) ? true : nil
         // Until they've been looked through, what was there the last time stays.

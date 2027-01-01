@@ -60,6 +60,8 @@ object MusicStore {
         get() = contents
         private set(value) { contents = value; ids = null; saveSoon() }
     private var saving: Job? = null
+    /** What the file holds. Writing a big library takes a while, so nobody who leaves the app waits for the same once more. */
+    @Volatile private var written: Contents? = contents
     private val place get() = File(Paths.support, "music.json")
     /** For quick answers about what's liked. */
     private var ids: Set<String>? = null
@@ -77,9 +79,11 @@ object MusicStore {
         if (!App.hasPhone) return
         saving?.cancel()
         // On a full phone this doesn't work. That's no reason to end the app: the next change tries again.
-        saving = App.scope.launch { delay(400); val now = contents; withContext(Dispatchers.IO) { runCatching { place.writeJson(now) } } }
+        saving = App.scope.launch { delay(400); val now = contents; withContext(Dispatchers.IO) { write(now) } }
     }
-    fun save() { runCatching { place.writeJson(contents) } }
+    /** When something newer has come, that is written in its own time, and nothing older may be written over it. */
+    @Synchronized private fun write(now: Contents) { if (now !== written && now === contents) runCatching { place.writeJson(now); written = now } }
+    fun save() = write(contents)
 
     // MARK: Likes and saved things
 

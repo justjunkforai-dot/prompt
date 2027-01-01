@@ -30,7 +30,9 @@ object Engine {
     /** [cancel] is called when the coroutine is cancelled, [tick] five times a second. */
     suspend fun run(cancel: () -> Unit, tick: () -> Unit = {}, start: () -> Int): Int = withContext(Dispatchers.IO) {
         val job = coroutineContext.job
-        val status = lock.withLock { if (job.isActive) now(cancel, tick, { !job.isActive }, start) else -1 }
+        // Whoever is cancelled in the meantime doesn't wait until the one before is done, which can take minutes.
+        while (!lock.tryLock(500, TimeUnit.MILLISECONDS)) ensureActive()
+        val status = try { if (job.isActive) now(cancel, tick, { !job.isActive }, start) else -1 } finally { lock.unlock() }
         ensureActive()
         status
     }

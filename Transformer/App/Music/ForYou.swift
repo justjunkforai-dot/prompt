@@ -36,13 +36,14 @@ final class ForYou: ObservableObject {
         }
     }
 
-    @Published private(set) var taste = Taste() { didSet { known = nil; saveSoon() } }
+    @Published private(set) var taste = Taste() { didSet { known = nil; loved = nil; saveSoon() } }
     @Published private(set) var page = Page()
     @Published private(set) var isWorking = false
     @Published private(set) var problem: String?
     private let store = MusicStore.shared
     private var saving: Task<Void, Never>?
     private var known: (profile: Taste.Profile, date: Date)?
+    private var loved: (now: [Tune], once: [Tune], date: Date)?
     private var watching: AnyCancellable?
     private static let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     private static let file = home.appendingPathComponent("taste.json"), pageFile = home.appendingPathComponent("for-you.json")
@@ -57,7 +58,7 @@ final class ForYou: ObservableObject {
         saving?.cancel()
         saving = Task { try? await Task.sleep(nanoseconds: 700_000_000); if !Task.isCancelled { save() } }
     }
-    func save() { try? JSONEncoder().encode(taste).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    func save() { Scribe.write(taste, to: Self.file) }
 
     var profile: Taste.Profile {
         if let known, Date().timeIntervalSince(known.date) < 600 { return known.profile }
@@ -105,14 +106,18 @@ final class ForYou: ObservableObject {
 
     // MARK: Mixes that need no internet
 
-    var onRepeat: [Tune] {
-        let month = Date().addingTimeInterval(-86400 * 30)
-        return top(taste.listens.filter { $0.date > month && $0.share > 0.4 }, atLeast: 3)
-    }
+    var onRepeat: [Tune] { lookBack().now }
     /// Loved once, not heard for a month.
-    var rediscover: [Tune] {
+    var rediscover: [Tune] { lookBack().once }
+    /// Goes through thousands of songs, and the page asks with every little change. So what was found is kept for a while.
+    private func lookBack() -> (now: [Tune], once: [Tune], date: Date) {
+        if let loved, Date().timeIntervalSince(loved.date) < 600 { return loved }
         let month = Date().addingTimeInterval(-86400 * 30), recent = Set(taste.listens.filter { $0.date > month }.map { Taste.song($0.tune) })
-        return top(taste.listens.filter { $0.date <= month && $0.share > 0.6 && !recent.contains(Taste.song($0.tune)) }, atLeast: 2)
+        let now = top(taste.listens.filter { $0.date > month && $0.share > 0.4 }, atLeast: 3)
+        let once = top(taste.listens.filter { $0.date <= month && $0.share > 0.6 && !recent.contains(Taste.song($0.tune)) }, atLeast: 2)
+        let made = (now: now, once: once, date: Date())
+        loved = made
+        return made
     }
     private func top(_ listens: [Taste.Listen], atLeast: Int) -> [Tune] {
         var count: [String: (Int, Tune)] = [:]

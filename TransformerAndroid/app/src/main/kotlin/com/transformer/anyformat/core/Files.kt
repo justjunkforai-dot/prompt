@@ -166,10 +166,15 @@ object Paths {
     fun clean(name: String): String {
         val plain = name.map { if (it in "\"*/:<>?\\|" || it.code < 32) '_' else it }.joinToString("").trimEnd(' ')
         if (plain.encodeToByteArray().size <= 240) return plain
-        val ext = plain.substringAfterLast('.', "").take(20)
-        var base = plain
-        while (base.encodeToByteArray().size > 200) base = base.dropLast(1)
-        if (base.last().isHighSurrogate()) base = base.dropLast(1)
+        /** The beginning that fits into so many bytes, without half an emoji at its end. */
+        fun start(text: String, bytes: Int): String {
+            var out = text.take(bytes)
+            while (out.encodeToByteArray().size > bytes) out = out.dropLast(1)
+            return if (out.lastOrNull()?.isHighSurrogate() == true) out.dropLast(1) else out
+        }
+        // Behind the last dot there can be anything, like half a title.
+        val ext = start(plain.substringAfterLast('.', ""), 20)
+        val base = start(plain, 200)
         return if (ext.isEmpty()) base else "$base.$ext"
     }
 
@@ -205,7 +210,11 @@ object Paths {
             for (child in from.listFiles().orEmpty()) move(child, File(to, clean(child.name)))
             from.delete()
         } else {
-            Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            // In large pieces: Java's own way takes 8 KB at a time, and each one is a trip through the shared storage. Half a file is worth nothing.
+            try { copy(from, to) {} } catch (e: Throwable) {
+                if (from.exists()) to.delete()
+                throw if (e is IOException && ("ENOSPC" in e.toString() || "No space" in e.toString())) OutOfSpace() else e
+            }
             from.delete()
         }
     }

@@ -256,11 +256,15 @@ private fun Modifier.edges(): Modifier = graphicsLayer { compositingStrategy = C
     /** Where the upper edge of the song in the hand is, in the list. */
     private var top by mutableFloatStateOf(0f)
     private var pushes: Job? = null
+    /** What's still to be said about the song that was put down and is on its way to its place. It's said sooner when the next one is taken, or when the queue is left. */
+    private var landing: (() -> Unit)? = null
+    private fun land() { val it = landing; landing = null; it?.invoke() }
     private fun row(id: String): LazyListItemInfo? { val shown = list.layoutInfo.visibleItemsInfo; for (n in shown.indices) if (shown[n].key == id) return shown[n]; return null }
     fun shift(id: String): Float = top - (row(id)?.offset?.toFloat() ?: top)
 
     fun take(id: String) {
         val row = row(id) ?: return
+        if (landing != null) { land(); told = Player.comingUp }
         pushes?.cancel()
         Feel.hold()
         rows = told; held = id; top = row.offset.toFloat()
@@ -303,15 +307,20 @@ private fun Modifier.edges(): Modifier = graphicsLayer { compositingStrategy = C
     }
     fun drop() {
         val id = held ?: return
-        val now = rows ?: return
+        // A song that began in the meantime isn't among those that come any more.
+        val left = told.mapTo(HashSet()) { it.id }
+        val now = rows?.filter { it.id in left } ?: return
         pushes?.cancel()
         val from = told.indexOfFirst { it.id == id }
         val to = now.indexOfFirst { it.id == id }
+        val moves = from >= 0 && (to != from || told[from].automatic && !now[to].automatic)
+        val mine = { if (moves) { Feel.land(); Player.move(from, to) }; held = null; rows = null }
+        landing = mine
         pushes = scope.launch {
-            val far = shift(id)
-            if (abs(far) > 1 && !Frames.still) animate(far, 0f, 0f, Springs.of(0.3f, 0.84f, 0.5f)) { value, _ -> row(id)?.let { top = it.offset + value } }
-            if (from >= 0 && (to != from || told[from].automatic && !now[to].automatic)) { Feel.land(); Player.move(from, to) }
-            held = null; rows = null
+            try {
+                val far = shift(id)
+                if (abs(far) > 1 && !Frames.still) animate(far, 0f, 0f, Springs.of(0.3f, 0.84f, 0.5f)) { value, _ -> row(id)?.let { top = it.offset + value } }
+            } finally { if (landing === mine) land() }
         }
     }
 }

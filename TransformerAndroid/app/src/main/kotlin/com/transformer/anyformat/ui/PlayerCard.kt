@@ -80,6 +80,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -98,6 +99,7 @@ internal class CardMoves(private val scope: CoroutineScope) {
     var goal = open.value; private set
     /** The cover was thrown out by hand: then the next one is just there. */
     var cuts by mutableStateOf(false)
+    private var cutting: Job? = null
     /** The height of the screen, and how far the card's upper edge has to go, in pixels. */
     var high = 1f
     val travel: Float get() = max(CardState.spot?.top ?: 0f, high * 0.4f)
@@ -121,11 +123,13 @@ internal class CardMoves(private val scope: CoroutineScope) {
     fun throwAway(way: Int, far: Float) {
         Feel.tap()
         cuts = true
+        // Counted from the last throw, and also when the finger stops this one on its way.
+        cutting?.cancel()
+        cutting = scope.launch { delay(770); cuts = false }
         aside.go(way * far, tween(170, easing = FastOutLinearInEasing)) {
             if (way < 0) Player.next() else Player.stepBack()
             aside.set(-way * far)
             aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f))
-            scope.launch { delay(600); cuts = false }
         }
     }
     /** The same in the small player, for the names. */
@@ -429,6 +433,10 @@ private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float,
     val side = face.plans.cover.cover.width * u
     val isUp by remember { derivedStateOf { face.moves.open.value > 0.02f } }
     val isBig = isUp && Player.isOpen && CardState.side == CardState.Side.cover && !Player.showsVideo
+    // The next cover is here before its song is, as sharp as it's shown. What plays now comes first.
+    val sharp = side.toInt().coerceAtMost(1080)
+    val next by remember { derivedStateOf { Player.queue.getOrNull(Player.index + 1)?.tune } }
+    LaunchedEffect(next, sharp) { val coming = next ?: return@LaunchedEffect; delay(1500); Faces.load(coming, sharp)?.let { Levels.of(it) } }
     // When another cover lands in the small player, this one gives way and springs back.
     val scope = rememberCoroutineScope()
     val bump = remember { Moving(1f, scope) }
@@ -438,6 +446,6 @@ private fun Modifier.onCover(face: Shown, plays: () -> Float, bump: () -> Float,
         CoverStage(tune, Player.index, isBig, vinyl.value && Player.isOpen, face.moves.cuts, { face.coverWide(1 - plays()) / u }, { at, colors ->
             if (!MusicStore.likes(tune)) MusicStore.toggleLike(tune)
             Hearts.burst(at, Hearts.goal(), colors) { CardState.hearts++; Feel.land() }
-        }, { vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value) }, Modifier.fillMaxSize(), side.toInt().coerceAtMost(1080), stage)
+        }, { vinyl.value = !vinyl.value; Prefs.set("vinyl", vinyl.value) }, Modifier.fillMaxSize(), sharp, stage)
     }
 }

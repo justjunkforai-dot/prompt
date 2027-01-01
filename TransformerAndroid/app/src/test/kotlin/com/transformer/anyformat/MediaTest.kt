@@ -36,6 +36,36 @@ class MediaTest : EngineTest() {
         }
     }
 
+    /** Sound that has the right form already is taken out as it is: in a better quality it would only be larger. */
+    @Test fun theSoundOfAFilmStaysAsItIs() = test {
+        val film = File(Paths.temporary(), "film.mp4")
+        Media.ffmpeg(listOf("-filter_complex", "testsrc2=s=320x240:d=3:r=30[v];anoisesrc=d=3:r=44100[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", film.path))
+        for (ext in listOf("m4a", "m4b", "aac")) {
+            val made = convert(film, ext, "Audio", ConvertOptions(Quality.best))[0]
+            val info = Native.probe(made.path)!!
+            assertEquals("aac", info.audioCodec)
+            assertFalse(info.hasVideo)
+            if (ext != "aac") assertEquals(ext, 3.0, info.duration, 0.3)
+            assertTrue("$ext was made anew: ${made.length()} bytes", made.length() < 45_000)
+        }
+        assertEquals("mp3", Native.probe(convert(film, "mp3", "Audio")[0].path)!!.audioCodec)
+    }
+
+    /** What's cancelled while something else is still working is gone at once. */
+    @Test fun cancellingWhileWaiting() = test {
+        val folder = Paths.temporary()
+        val long = async { Media.ffmpeg(listOf("-filter_complex", "testsrc=s=1280x720:d=3600", "-c:v", "mpeg4", File(folder, "long.mp4").path)) }
+        delay(500)
+        val next = async { Media.ffmpeg(listOf("-filter_complex", "testsrc=s=320x240:d=1", "-c:v", "mpeg4", File(folder, "next.mp4").path)) }
+        delay(300)
+        next.cancel()
+        val before = System.nanoTime()
+        next.join()
+        assertTrue("it waited for the other one", System.nanoTime() - before < 2_000_000_000 && long.isActive)
+        long.cancel()
+        long.join()
+    }
+
     /** Progress goes up, and gets there. */
     @Test fun progressIsToldAlongTheWay() = test {
         val film = File(Paths.temporary(), "film.mp4")

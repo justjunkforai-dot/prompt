@@ -32,8 +32,8 @@ object Music {
     @Serializable private data class Words(val words: List<String>)
     suspend fun words(text: String): List<String> = ask<Words>("suggest", 6) { put("text", text) }.words
     /** Filters: see music.py: all, songs, videos, albums, artists, playlists, stations, soundcloud. */
-    suspend fun search(text: String, filter: String): MusicPage = ask("search", 2) { put("text", text); put("filter", filter) }
-    suspend fun home(): MusicPage = ask("home", 2) {}
+    suspend fun search(text: String, filter: String): MusicPage = ask("search", 13) { put("text", text); put("filter", filter) }
+    suspend fun home(): MusicPage = ask("home", 14) {}
     /** Pages that were open before are shown again when the site can't be reached. */
     suspend fun open(tune: Tune): MusicPage {
         val name = tune.id + (tune.params ?: "")
