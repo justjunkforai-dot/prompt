@@ -125,6 +125,6 @@ enum Quick: String, CaseIterable, Codable, Identifiable, AppEnum {
 
 /// Which widget is which. Never changed: iOS remembers the widgets on the Home Screen by these.
 enum WidgetKind {
-    static let now = "now", mixes = "mixes", fresh = "fresh", quick = "quick", quickLock = "quick-lock"
+    static let now = "now", vinyl = "vinyl", mixes = "mixes", fresh = "fresh", quick = "quick", quickLock = "quick-lock"
     static let playControl = "control-play", feelControl = "control-haptics"
 }

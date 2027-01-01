@@ -133,6 +133,7 @@ final class WidgetFeed: ObservableObject {
         let center = WidgetCenter.shared, buttons = new.ready != old.ready
         if isFirst { center.reloadAllTimelines() } else {
             if new.now != old.now || new.next != old.next || buttons { center.reloadTimelines(ofKind: WidgetKind.now) }
+            if new.now != old.now || buttons { center.reloadTimelines(ofKind: WidgetKind.vinyl) }
             if new.mixes != old.mixes { center.reloadTimelines(ofKind: WidgetKind.mixes) }
             if new.fresh != old.fresh || new.unseen != old.unseen { center.reloadTimelines(ofKind: WidgetKind.fresh) }
             if buttons { center.reloadTimelines(ofKind: WidgetKind.quick); center.reloadTimelines(ofKind: WidgetKind.quickLock) }
@@ -147,7 +148,7 @@ final class WidgetFeed: ObservableObject {
         board = board.asleep()
         board.now?.time = Player.shared.clock.time
         if let data = board.packed() { Mailbox.write(data) }
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.now)
+        for kind in [WidgetKind.now, WidgetKind.vinyl] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
         ControlCenter.shared.reloadControls(ofKind: WidgetKind.playControl)
     }
 

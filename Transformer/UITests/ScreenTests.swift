@@ -1189,6 +1189,78 @@ extension ScreenTests {
         snap("96-paused-by-the-control")
     }
 
+    /// A part of the screen, small and grey, to compare it with what's there a moment later.
+    private func look(at place: CGRect) -> [UInt8] {
+        let side = 48, screen = XCUIScreen.main.screenshot().image, scale = screen.scale
+        guard let whole = screen.cgImage, let part = whole.cropping(to: CGRect(x: place.minX * scale, y: place.minY * scale, width: place.width * scale, height: place.height * scale)),
+              let paper = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return [] }
+        paper.interpolationQuality = .medium
+        paper.draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let dots = paper.data else { return [] }
+        return Array(UnsafeRawBufferPointer(start: dots, count: side * side))
+    }
+    /// How much moved between two looks, on average and per dot, from 0 to 255.
+    private func change(_ one: [UInt8], _ two: [UInt8]) -> Double {
+        guard one.count == two.count, !one.isEmpty else { return -1 }
+        return Double(zip(one, two).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(one.count)
+    }
+
+    /// The record on the Home Screen really turns while the music plays, and lies still when it's paused.
+    func testVinylWidget() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        continueAfterFailure = false
+        playHarbour()
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let board = home
+        addWidget(1, "91-vinyl-gallery")
+        addWidget(2)
+        sleep(3)
+        snap("92-vinyl")
+        tell("vinyl")
+        let pause = any("Pause", in: board), play = any("Play", in: board)
+        XCTAssert(pause.waitForExistence(timeout: 20), "the record player should play")
+        let area = board.frame
+        let boxes = board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { $0.width > 250 && area.contains($0) }.sorted { $0.minY < $1.minY }
+        print("CHECKED vinyl: the widgets are at \(boxes)")
+        let medium = try XCTUnwrap(boxes.first { $0.height < 250 }), large = try XCTUnwrap(boxes.first { $0.height > 250 })
+        // Only the labels: nothing else there moves. In the medium one the record is on the left, in the large one it's at the top.
+        func label(_ box: CGRect) -> CGRect {
+            let side = box.height < 250 ? box.height * 0.86 : min(box.width * 0.72, box.height - 128)
+            let middle = box.height < 250 ? CGPoint(x: box.minX + box.height * 0.07 + side / 2, y: box.midY) : CGPoint(x: box.midX, y: box.minY + 14 + side / 2)
+            return CGRect(x: middle.x - side * 0.19, y: middle.y - side * 0.19, width: side * 0.38, height: side * 0.38)
+        }
+        func moves(_ what: String) -> [Double] {
+            [medium, large].map { box in
+                var looks: [[UInt8]] = []
+                for _ in 0..<6 { looks.append(look(at: label(box))); usleep(230_000) }
+                let changes = zip(looks, looks.dropFirst()).map { change($0, $1) }
+                print("CHECKED vinyl \(what): \(changes.map { String(format: "%.1f", $0) }.joined(separator: " "))")
+                return changes.sorted()[changes.count / 2]
+            }
+        }
+        film("vinyl")
+        let playing = moves("playing")
+        pause.tap()
+        XCTAssert(play.waitForExistence(timeout: 15), "the button should pause")
+        sleep(4)
+        snap("93-vinyl-paused")
+        let paused = moves("paused")
+        play.tap()
+        XCTAssert(pause.waitForExistence(timeout: 15), "and play on")
+        sleep(4)
+        let again = moves("playing on")
+        any("Next song", in: board).tap()
+        sleep(5)
+        snap("94-vinyl-next")
+        film(nil)
+        for (n, name) in ["medium", "large"].enumerated() {
+            XCTAssertLessThan(paused[n], 0.5, "the \(name) record should lie still when the music is paused")
+            XCTAssertGreaterThan(playing[n], 2, "the \(name) record should turn while the music plays")
+            XCTAssertGreaterThan(again[n], 2, "and turn again")
+        }
+    }
+
     func testWidgets() throws {
         guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
         continueAfterFailure = false
@@ -1217,7 +1289,7 @@ extension ScreenTests {
         XCUIDevice.shared.press(.home)
         sleep(2)
         let board = home
-        addWidget(1, "84-gallery")
+        addWidget(4, "84-gallery")
         snap("85-now-playing")
         tell("now playing")
         let song = board.staticTexts.matching(NSPredicate(format: "label == 'Harbour'")).firstMatch
@@ -1245,9 +1317,9 @@ extension ScreenTests {
         XCTAssertNotEqual(app.state, .notRunning, "but it runs")
         XCTAssert(pause.exists, "and plays")
 
-        // The other kinds. Four pages each: small, medium, large.
-        addWidget(4)
-        addWidget(9)
+        // The other kinds. Three pages each: small, medium, large.
+        addWidget(7)
+        addWidget(12)
         snap("88-home")
         tell("home")
         let mix = any("Daily Mix 1", in: board)

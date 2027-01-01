@@ -133,6 +133,21 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(kept?.now?.isPlaying, false)
     }
 
+    /// The record on the Home Screen turns with a part of iOS that isn't explained anywhere. Here it shows at once whether a new iOS still has it.
+    func testRecordCanTurn() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        let hand = try Spin.hand(every: 1.8)
+        print("CHECKED spin: \(String(describing: hand).prefix(300))")
+        XCTAssertNotNil(Spin.record)
+        // Widgets with pictures that are too large stay empty.
+        let disc = try XCTUnwrap(Pressing.disc(nil, pixels: 540))
+        XCTAssertEqual(disc.width, 540)
+        for (size, box) in [(FaceSize.small, CGSize(width: 170, height: 170)), (.medium, CGSize(width: 364, height: 170)), (.large, CGSize(width: 364, height: 382))] {
+            let drawer = ImageRenderer(content: VinylFace(board: .sample, size: size).frame(width: box.width, height: box.height))
+            XCTAssertNotNil(drawer.cgImage)
+        }
+    }
+
     func testColoursAreReadable() throws {
         for color in [UIColor.white, .black, .red, .yellow, UIColor(red: 0.1, green: 0.2, blue: 0.9, alpha: 1)] {
             let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { color.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }

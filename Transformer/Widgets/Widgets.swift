@@ -5,6 +5,7 @@ import WidgetKit
 @main
 struct AllWidgets: WidgetBundle {
     var body: some Widget {
+        VinylWidget()
         NowWidget()
         MixesWidget()
         FreshWidget()
@@ -34,6 +35,9 @@ struct Moment: TimelineEntry {
 }
 
 struct Teller: TimelineProvider {
+    /// Into how many steps a song is divided, for what has to be somewhere else as it goes on.
+    var steps = 1
+
     func placeholder(in context: Context) -> Moment { Moment(date: Date(), board: .sample) }
 
     func getSnapshot(in context: Context, completion: @escaping (Moment) -> Void) {
@@ -43,7 +47,7 @@ struct Teller: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) {
         let isShop = context.isPreview
-        Task { completion(Self.line(await Self.look(isShop))) }
+        Task { completion(Self.line(await Self.look(isShop), steps: steps)) }
     }
 
     /// Where widgets are chosen, an empty one says nothing about what it's for.
@@ -53,10 +57,12 @@ struct Teller: TimelineProvider {
     }
 
     /// The app says when something changes. If it doesn't any more, the music is over when the song is.
-    static func line(_ board: Board?) -> Timeline<Moment> {
+    static func line(_ board: Board?, steps: Int = 1) -> Timeline<Moment> {
         let start = Date()
         var moments = [Moment(date: start, board: board)]
         if var later = board, let now = later.now, now.isPlaying, let ends = now.ends {
+            let left = ends.timeIntervalSince(start), each = max(12, now.length / Double(steps))
+            if steps > 1, left > each { for n in 1...Int(left / each) { moments.append(Moment(date: start.addingTimeInterval(Double(n) * each), board: board)) } }
             later.now?.isPlaying = false
             later.now?.isMoving = false
             later.now?.time = 0
@@ -71,6 +77,27 @@ extension WidgetFamily {
 }
 
 // MARK: Home Screen
+
+struct VinylWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.vinyl, provider: Teller(steps: 12)) { VinylRoom(moment: $0) }
+            .configurationDisplayName("Record player")
+            .description("Your song as a record that turns while it plays, with the cover in the middle.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+            .contentMarginsDisabled()
+    }
+}
+
+private struct VinylRoom: View {
+    let moment: Moment
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        VinylFace(board: moment.board, size: family.face, date: moment.date)
+            .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song) }
+            .widgetURL(Face.door("player"))
+    }
+}
 
 struct NowWidget: Widget {
     var body: some WidgetConfiguration {

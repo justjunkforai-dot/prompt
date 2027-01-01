@@ -43,6 +43,11 @@ private struct WidgetGallery: View {
                     .font(.subheadline).padding(16).frame(maxWidth: .infinity, alignment: .leading).pane(18).accessibilityIdentifier("no-widgets")
             }
             steps
+            shelf("Record player", "Your song as a record. It turns while the music plays, and the needle follows the song.") {
+                card(170, 170, board.now?.song) { VinylFace(board: board, size: .small, isInApp: true) }
+                card(364, 170, board.now?.song) { VinylFace(board: board, size: .medium, isInApp: true) }
+                card(364, 382, board.now?.song) { VinylFace(board: board, size: .large, isInApp: true) }
+            }
             shelf("Now playing", "Play, skip and like without opening the app. The bar moves with the song.") {
                 card(170, 170, board.now?.song) { NowFace(board: board, size: .small) }
                 card(364, 170, board.now?.song) { NowFace(board: board, size: .medium) }
