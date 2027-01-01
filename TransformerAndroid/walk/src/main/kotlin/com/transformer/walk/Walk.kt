@@ -55,15 +55,21 @@ abstract class Walk {
         for (permission in listOf("POST_NOTIFICATIONS", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_AUDIO")) shell("pm grant $APP android.permission.$permission")
         shell("setprop debug.transformer.start ${wishes.replace(' ', ',')}")
         open()
-        // The system was late with it: then half of the samples are gone. The app makes them again whenever it starts. Emptying it again would only bring the system back.
+        // Or it only forgets whose they are, and then the app can't see them any more. The app makes them again whenever it starts. Emptying it again would only bring the system back.
         if ("samples" in wishes) for (n in 1..6) {
-            sleep(1500)
-            val there = shell("ls -R /sdcard/Android/data/$APP/files")
-            if (listOf("Budget.csv", "Holiday.zip", "Notes.txt", "Photo.jpg", "Report.docx", "Harbour.wav", "Morning Light.wav", "Night Train.wav").all { it in there }) break
+            sleep(1500); if (samplesAreThere()) { sleep(1500); if (samplesAreThere()) break }
             say("the system took the samples away, once more")
-            shell("am force-stop $APP"); sleep(1500); open()
+            shell("am force-stop $APP"); shell("rm -rf /sdcard/Download/Transformer"); sleep(1500); open()
         }
         tab?.let { tap(By.desc(it)) }
+    }
+    private fun samplesAreThere(): Boolean {
+        val names = listOf("Budget.csv", "Holiday.zip", "Notes.txt", "Photo.jpg", "Report.docx", "Harbour.wav", "Morning Light.wav", "Night Train.wav")
+        val files = shell("ls -R /sdcard/Download/Transformer")
+        if (!names.all { it in files }) return false
+        if (android.os.Build.VERSION.SDK_INT < 30) return true
+        val rows = shell("content query --uri content://media/external/file --projection _data:owner_package_name").lines().filter { "Download/Transformer/" in it }
+        return names.all { name -> rows.any { "/$name," in it && APP in it.substringAfter("owner_package_name=") } }.also { if (!it) say("whose the samples are: " + rows.joinToString(" | ") { row -> row.substringAfter("Transformer/") }.take(900)) }
     }
     protected fun open() {
         val context = InstrumentationRegistry.getInstrumentation().context
