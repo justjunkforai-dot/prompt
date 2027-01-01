@@ -151,6 +151,8 @@ internal object Walk {
         part("covers") {
             // Songs the app picks by itself, and whether their covers come.
             if (!Player.isOpen) press(KeyEvent.VK_F); press(KeyEvent.VK_Q)
+            // The app picks when the first song plays, and that one may not play here.
+            if (Player.comingUp.isEmpty()) Player.plan(asked = true)
             for (n in 0 until 200) { if (Player.comingUp.size > 3) break; delay(100) }
             delay(5000); shot("real queue")
             val some = Player.comingUp.take(8).map { it.tune }
@@ -291,6 +293,18 @@ internal object Walk {
             val big = { window.extendedState and java.awt.Frame.MAXIMIZED_BOTH == java.awt.Frame.MAXIMIZED_BOTH }; val old = window.bounds
             click("Maximize"); check("the button makes the window big") { big() }; delay(900); shot("whole screen")
             click("Restore"); check("and small again") { !big() && window.size == old.size }
+            // Somebody in a hurry, somebody who thinks it over while Windows shows its layouts, and everything in between. Java looks every 200 ms where the mouse is, and once that swallowed clicks here.
+            var lost = 0; val waits = listOf(20, 60, 100, 140, 180, 220, 300, 450, 900, 1400)
+            for ((n, wait) in waits.withIndex()) for (held in listOf(40, 130)) {
+                val was = big(); rest(); point(find(if (was) "Restore" else "Maximize")); delay(wait.toLong())
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(held.toLong()); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                for (i in 1..25) { if (big() != was) break; delay(100) }; if (big() == was) { lost++; if (lost == 1) shot("lost click $n") }; delay(250)
+            }
+            notes += "the button that makes it big: $lost of ${waits.size * 2} clicks lost"; check("every click on it counts") { lost == 0 }
+            if (big()) { click("Restore"); check("small once more") { !big() } }
+            // Pressed, but let go somewhere else: nothing happens.
+            point(find("Maximize")); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(80); point(Rect(0f, 200f, window.width.toFloat(), 210f)); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700); check("let go elsewhere, and nothing happens") { !big() }
+            rest(); window.bounds = old; delay(400)
             suspend fun pull(x: Int, y: Int) {
                 // In the middle of the bar: its upper edge makes the window higher.
                 scale.toFloat().let { point(Rect(0f, 14 * it, window.width * it, 20 * it), 0.55f) }; delay(400); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); val from = java.awt.MouseInfo.getPointerInfo().location

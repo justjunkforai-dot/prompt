@@ -38,7 +38,7 @@ enum Event {
     MEDIA_BUTTON = 20, MEDIA_SEEK, MEDIA_SHUFFLE, MEDIA_REPEAT, MEDIA_SPEED,
     THUMB = 30, TRAY, TRAY_MENU, TOAST, TOAST_GONE,
     VOLUME = 40, DEVICES,
-    WINDOW_MOVED = 50,
+    WINDOW_MOVED = 50, BAR_BUTTON,
 };
 /// Tells Kotlin. From any thread; it arrives there on the thread for windows.
 void tell(Event what, const string &text = {}, long long a = 0, long long b = 0);

@@ -110,6 +110,7 @@ class ShellWindow private constructor(private val window: Window) {
             ShellNative.listen { e ->
                 when (e.kind) {
                     ShellNative.WINDOW_MOVED -> all.values.firstOrNull { it.known == e.a }?.look()
+                    ShellNative.BAR_BUTTON -> all.values.firstOrNull { it.known == e.a }?.bar?.touched(e.b.toInt())
                     ShellNative.THUMB -> all.values.firstOrNull { it.known == e.b }?.thumbs?.getOrNull(e.a.toInt())?.click?.invoke()
                 }
             }

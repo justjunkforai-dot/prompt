@@ -18,7 +18,7 @@ internal object ShellNative {
     const val ARGUMENTS = 1; const val QUIT = 2; const val SETTINGS = 3; const val SCREENS = 4; const val POWER = 5; const val DRIVES = 6; const val CLIPBOARD = 7; const val SESSION_END = 8
     const val MEDIA_BUTTON = 20; const val MEDIA_SEEK = 21; const val MEDIA_SHUFFLE = 22; const val MEDIA_REPEAT = 23; const val MEDIA_SPEED = 24
     const val THUMB = 30; const val TRAY = 31; const val TRAY_MENU = 32; const val TOAST = 33
-    const val VOLUME = 40; const val DEVICES = 41; const val WINDOW_MOVED = 50
+    const val VOLUME = 40; const val DEVICES = 41; const val WINDOW_MOVED = 50; const val BAR_BUTTON = 51
 
     class Event(val kind: Int, val text: String, val a: Long, val b: Long)
     private val ears = CopyOnWriteArrayList<(Event) -> Unit>()

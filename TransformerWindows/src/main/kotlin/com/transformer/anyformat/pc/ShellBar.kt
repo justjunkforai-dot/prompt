@@ -4,22 +4,21 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -33,6 +32,8 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,17 @@ class ShellBar internal constructor(val window: ShellWindow) {
     enum class Button { Minimize, Maximize, Close }
     internal enum class Kind { Bar, Minimize, Maximize, Close, Hole }
     internal var resizable = true
+    /** The button under the mouse, and the one it holds. Windows says so itself, see window.cpp. */
+    internal var over by mutableStateOf<Button?>(null); private set
+    internal var down by mutableStateOf<Button?>(null); private set
+    /** What the buttons do. The last ones that came are on top. */
+    internal val clicks = ArrayList<(Button) -> Unit>()
+    internal fun touched(what: Int) {
+        fun one(shift: Int) = Button.entries.getOrNull((what shr shift and 15) - 1)
+        over = one(0); down = one(4)
+        if (what shr 12 and 1 != 0) presses++
+        one(8)?.let { clicks.lastOrNull()?.invoke(it) }
+    }
     private val areas = LinkedHashMap<Any, Pair<Kind, Rect>>()
     internal fun put(who: Any, kind: Kind, where: Rect) { areas[who] = kind to where; tell() }
     internal fun drop(who: Any) { if (areas.remove(who) != null) tell() }
@@ -58,6 +70,10 @@ class ShellBar internal constructor(val window: ShellWindow) {
         // At least one dot: with none Windows would draw its own again.
         val height = areas.values.filter { it.first == Kind.Bar }.maxOfOrNull { it.second.bottom.roundToInt() }?.coerceAtLeast(1) ?: 1
         window.bar(height, listOf(one(Kind.Minimize), one(Kind.Maximize), one(Kind.Close)), areas.values.filter { it.first == Kind.Hole && !it.second.isEmpty }.map { real(it.second) }, resizable)
+    }
+    companion object {
+        /** Counts what's pressed in title bars. The app doesn't hear of it otherwise, and an open menu has to go. */
+        var presses by mutableIntStateOf(0); private set
     }
 }
 /** One for each window: when a page over another one goes away with its buttons, those below are still known. */
@@ -83,18 +99,21 @@ private class AreaNode(var bar: ShellBar, var kind: ShellBar.Kind) : Modifier.No
 /** The three buttons as Windows 11 draws them. [colour] is that of the lines; [close] ends the app or hides it, whatever the app wants. */
 @Composable fun WindowButtons(bar: ShellBar, close: () -> Unit, modifier: Modifier = Modifier, colour: Color = Color.White, width: Dp = 46.dp) {
     val window = bar.window
+    val leave by rememberUpdatedState(close)
+    val act = remember(window) { { which: ShellBar.Button -> when (which) { ShellBar.Button.Minimize -> window.minimize(); ShellBar.Button.Maximize -> window.maximize(); ShellBar.Button.Close -> leave() } } }
+    DisposableEffect(bar, act) { bar.clicks += act; onDispose { bar.clicks -= act } }
     Row(modifier) {
         for (which in ShellBar.Button.entries) {
-            val touch = remember { MutableInteractionSource() }
-            val over by touch.collectIsHoveredAsState(); val down by touch.collectIsPressedAsState()
+            val over = bar.over == which && (bar.down == null || bar.down == which); val down = over && bar.down == which
             val isClose = which == ShellBar.Button.Close
             val lit = if (isClose) Color(0xFFC42B1C) else colour
             val ground by animateColorAsState(lit.copy(alpha = if (isClose) (if (down) 0.9f else if (over) 1f else 0f) else if (down) 0.06f else if (over) 0.1f else 0f), tween(if (over) 0 else 120))
             val line = (if (isClose && (over || down)) Color.White else colour).let { if (window.isActive || over) it else it.copy(alpha = 0.45f) }
             val name = when (which) { ShellBar.Button.Minimize -> "Minimize"; ShellBar.Button.Maximize -> if (window.isMaximized) "Restore" else "Maximize"; ShellBar.Button.Close -> "Close" }
             Box(
-                Modifier.barButton(bar, which).width(width).fillMaxHeight().background(ground).hoverable(touch).focusProperties { canFocus = false }.semantics { contentDescription = name }
-                    .clickable(touch, indication = null, role = Role.Button) { when (which) { ShellBar.Button.Minimize -> window.minimize(); ShellBar.Button.Maximize -> window.maximize(); ShellBar.Button.Close -> close() } },
+                Modifier.barButton(bar, which).width(width).fillMaxHeight().background(ground)
+                    // For those who use the app without a mouse: the clicks come from Windows.
+                    .semantics { contentDescription = name; role = Role.Button; onClick { act(which); true } },
                 Alignment.Center,
             ) { val big = window.isMaximized; Canvas(Modifier.size(10.dp)) { glyph(which, big, line) } }
         }

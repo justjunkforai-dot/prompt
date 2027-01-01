@@ -12,6 +12,7 @@ struct Bar {
     RECT buttons[3]{};                   // minimize, maximize, close
     bool resizable = true, full = false;
     bool tracking = false;
+    int over = 0, down = 0;              // the button under the mouse and the one it holds: 1 minimize, 2 maximize, 3 close
     WINDOWPLACEMENT place{sizeof(WINDOWPLACEMENT)}; LONG_PTR style = 0;
     HMONITOR monitor = nullptr;
 };
@@ -57,6 +58,16 @@ static LRESULT pass(const Bar &bar, UINT message, WPARAM w, LPARAM l, bool scree
     return 0;
 }
 static void enter(HWND window, Bar &bar);
+
+static int number(LRESULT at) { return at == HTMINBUTTON ? 1 : at == HTMAXBUTTON ? 2 : at == HTCLOSE ? 3 : 0; }
+/// Java asks itself every 200 ms which window the mouse is on. Over the three buttons it gets another answer than elsewhere, believes that the mouse is gone, and a click that was just going on is lost.
+/// So Windows itself says what happens to them. -1: nothing new.
+static long long touch(Bar &bar, int over, int down, int click = 0, bool title = false) {
+    const bool news = over != bar.over || down != bar.down || click || title;
+    bar.over = over; bar.down = down;
+    return news ? over | down << 4 | click << 8 | (title ? 1 << 12 : 0) : -1;
+}
+static void say(HWND window, long long news) { if (news >= 0) tell(BAR_BUTTON, {}, (long long)window, news); }
 
 static LRESULT CALLBACK inner(HWND child, UINT message, WPARAM w, LPARAM l) {
     WNDPROC before = nullptr; LRESULT at = HTCLIENT;
@@ -115,16 +126,28 @@ static LRESULT CALLBACK outer(HWND window, UINT message, WPARAM w, LPARAM l) {
     case WM_NCMOUSEMOVE:
         if (!own) break;
         if (!bar.tracking) { TRACKMOUSEEVENT t{sizeof t, TME_LEAVE | TME_NONCLIENT, window, 0}; bar.tracking = TrackMouseEvent(&t); }
-        { const Bar copy = bar; if (is_button(w)) { guard.unlock(); pass(copy, WM_MOUSEMOVE, 0, l); return 0; } LRESULT r = usual(); pass(copy, WM_MOUSEMOVE, 0, l); return r; }
+        {
+            const long long news = touch(bar, number(w), is_pressed() ? bar.down : 0); const Bar copy = bar; LRESULT r = 0;
+            if (is_button(w)) guard.unlock(); else r = usual();
+            say(window, news); pass(copy, WM_MOUSEMOVE, 0, l); return r;
+        }
     case WM_NCMOUSELEAVE:
         if (!own) break;
-        { bar.tracking = false; const Bar copy = bar; LRESULT r = usual(); POINT p; GetCursorPos(&p); if (place(window, copy, p) != HTCLIENT || WindowFromPoint(p) != window) pass(copy, WM_MOUSELEAVE, 0, 0, false); return r; }
+        {
+            POINT p; GetCursorPos(&p); const LRESULT at = place(window, bar, p);
+            // The layouts of Windows open right below, while the button may still be held.
+            const long long news = touch(bar, 0, bar.down && number(at) == bar.down && is_pressed() ? bar.down : 0);
+            bar.tracking = false; const Bar copy = bar; LRESULT r = usual();
+            say(window, news); if (at != HTCLIENT || WindowFromPoint(p) != window) pass(copy, WM_MOUSELEAVE, 0, 0, false); return r;
+        }
     // Windows would draw its old buttons here.
     case WM_NCLBUTTONDOWN: case WM_NCLBUTTONDBLCLK:
-        if (own && is_button(w)) { const Bar copy = bar; guard.unlock(); pass(copy, WM_LBUTTONDOWN, MK_LBUTTON, l); return 0; }
+        if (!own) break;
+        { const long long news = touch(bar, number(w), number(w), 0, true); if (is_button(w)) { guard.unlock(); say(window, news); return 0; } say(window, news); }
         break;
     case WM_NCLBUTTONUP:
-        if (own && is_button(w)) { const Bar copy = bar; guard.unlock(); pass(copy, WM_LBUTTONUP, 0, l); return 0; }
+        if (!own) break;
+        { const long long news = touch(bar, number(w), 0, bar.down == number(w) ? bar.down : 0); if (is_button(w)) { guard.unlock(); say(window, news); return 0; } say(window, news); }
         break;
     case WM_NCRBUTTONDOWN: case WM_NCRBUTTONUP:
         if (own && is_button(w)) return 0;

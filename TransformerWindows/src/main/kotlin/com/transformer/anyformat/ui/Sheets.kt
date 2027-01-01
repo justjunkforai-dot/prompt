@@ -46,6 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.transformer.anyformat.pc.ShellBar
 import kotlinx.coroutines.launch
 
 /** How many panels and menus can be seen, and how many of them still want keys: what's on its way out doesn't. */
@@ -130,6 +131,9 @@ private class MenuPlace(private val offset: IntOffset, private val edge: Int, pr
     if (!isThere) return
     DisposableEffect(Unit) { Sheets.menus++; onDispose { Sheets.menus-- } }
     val keys = wantsKeys(open)
+    // A press on the title bar closes it, as everywhere in Windows.
+    val presses = ShellBar.presses; val before = remember(open) { presses }
+    LaunchedEffect(presses) { if (open && presses != before) { keys.isOver = true; close() } }
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(TransformOrigin(0f, 0f)) }
     val room = 28.dp
