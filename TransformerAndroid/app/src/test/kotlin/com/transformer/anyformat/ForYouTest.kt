@@ -10,6 +10,7 @@ import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.Fresh
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Offline
+import com.transformer.anyformat.music.Mixes
 import com.transformer.anyformat.music.Taste
 import com.transformer.anyformat.music.Tune
 import java.io.File
@@ -58,6 +59,24 @@ class ForYouTest {
         Offline.network(on = true, mobile = false)
     }
     @After fun end() { wait("nothing should be left over") { !Fresh.isChecking && !ForYou.isWorking }; Downloader.stub = null; ForYou.forget() }
+
+    /** Whoever likes two kinds of music gets a mix for each, on every day of the year: never one in which both are stirred together. */
+    @Test fun oneMixForEachSide() {
+        val now = 1_798_761_600_000L
+        val heard = List(90) { n -> Taste.Listen(song(n % 2, n % 5, n % 6), now - Taste.DAY * 5 + n * 300_000L, 1.0, skipped = false, automatic = false) }
+        val taste = Taste(heard); val profile = taste.profile(now = now)
+        val stirred = ArrayList<Int>()
+        for (day in 0 until 365) {
+            val luck = (20270101 + day).toULong()
+            val seeds = taste.seeds(profile, 14, luck)
+            val lists = seeds.map { around(it.tune) }
+            val mixes = Mixes.daily(taste, profile, seeds, lists, luck, now)
+            // Seeds of both kinds in one group.
+            if (Taste.groups(lists, 5).any { group -> group.map { kind(seeds[it].tune) }.distinct().size > 1 } || mixes.size < 2) stirred += day
+        }
+        println("CHECKED mixes: on ${stirred.size} of 365 days two sides were stirred together")
+        assertEquals("$stirred", 0, stirred.size)
+    }
 
     @Test fun theFrontPage() {
         assertFalse(ForYou.knowsSomething)

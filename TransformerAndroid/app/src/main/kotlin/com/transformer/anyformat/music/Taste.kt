@@ -286,18 +286,23 @@ import kotlinx.serialization.Serializable
             return picked
         }
 
-        /** Puts sources that share artists together: one group for each side of someone's taste. */
+        /** Puts sources that share artists together: one group for each side of someone's taste. A song that strayed in counts little next to an artist who's everywhere. */
         fun groups(lists: List<List<Tune>>, most: Int): List<List<Int>> {
-            val artists = lists.map { list -> list.take(40).mapNotNullTo(HashSet()) { artists(it).firstOrNull() } }
-            fun likeness(a: Int, b: Int): Double = artists[a].count { it in artists[b] } / max(1, min(artists[a].size, artists[b].size)).toDouble()
-            val groups = ArrayList<MutableList<Int>>()
-            for (i in lists.indices) {
-                if (lists[i].isEmpty()) continue
-                val fits = groups.map { group -> group.sumOf { likeness(i, it) } / group.size }
-                val best = fits.indices.maxByOrNull { fits[it] }
-                if (best != null && (fits[best] > 0.22 || groups.size >= most)) groups[best] += i else groups += mutableListOf(i)
+            val counts = lists.map { list -> list.take(40).mapNotNull { artists(it).firstOrNull() }.groupingBy { it }.eachCount() }
+            val sizes = counts.map { all -> sqrt(all.values.sumOf { it * it }.toDouble()) }
+            val like = Array(lists.size) { a -> DoubleArray(lists.size) { b -> counts[a].entries.sumOf { (artist, n) -> n * (counts[b][artist] ?: 0) } / max(1.0, sizes[a] * sizes[b]) } }
+            val groups = lists.indices.filter { lists[it].isNotEmpty() }.mapTo(ArrayList()) { mutableListOf(it) }
+            // The closest two become one, again and again, until what's left has little in common.
+            while (groups.size > 1) {
+                var best = -1.0; var to = 0; var from = 0
+                for (a in groups.indices) for (b in a + 1 until groups.size) {
+                    val fit = groups[a].sumOf { x -> groups[b].sumOf { y -> like[x][y] } } / (groups[a].size * groups[b].size)
+                    if (fit > best) { best = fit; to = a; from = b }
+                }
+                if (best <= 0.22 && groups.size <= most) break
+                groups[to] += groups.removeAt(from)
             }
-            return groups
+            return groups.map { it.sorted() }
         }
     }
 }

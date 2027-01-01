@@ -72,6 +72,30 @@ final class TasteTests: XCTestCase {
         XCTAssertEqual(empty.listens.count, 0)
     }
 
+    /// Whoever likes two kinds of music gets a mix for each, on every day of the year: never one in which both are stirred together.
+    func testOneMixForEachSide() {
+        func kind(_ tune: Tune) -> Int { Int(tune.artist?.prefix(1) ?? "") ?? -1 }
+        func around(_ tune: Tune) -> [Tune] {
+            var dice = Dice(UInt64(Taste.song(tune).utf8.reduce(7) { ($0 &* 31 &+ Int($1)) & 0xffffff })), all: [Tune] = []
+            for n in 0..<40 {
+                // Every fifth song strayed in from somewhere else.
+                let side = n % 5 == 4 ? Int(dice.next() * 6) : kind(tune), artist = Int(dice.next() * 10), which = Int(dice.next() * 12)
+                let one = song("\(side)\(artist)", which)
+                if !all.contains(where: { $0.key == one.key }) { all.append(one) }
+            }
+            return all
+        }
+        var taste = Taste()
+        for n in 0..<90 { taste.heard(listen(song("\(n % 2)\(n % 5)", n % 6))) }
+        let profile = taste.profile(at: now)
+        var stirred: [Int] = []
+        for day in 0..<365 {
+            let seeds = taste.seeds(profile, count: 14, luck: UInt64(20270101 + day)), lists = seeds.map { around($0.tune) }
+            if Taste.groups(lists, most: 5).contains(where: { group in Set(group.map { kind(seeds[$0].tune) }).count > 1 }) { stirred.append(day) }
+        }
+        XCTAssertEqual(stirred, [])
+    }
+
     func testWhatComesNext() {
         var taste = Taste()
         for n in 0..<4 { taste.heard(listen(song("Mine", n), days: 9)) }

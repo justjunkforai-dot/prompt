@@ -108,6 +108,7 @@ import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Tune
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -134,7 +135,8 @@ private sealed interface LinkStage {
         status = ""
         stage = LinkStage.Looking
         search?.cancel()
-        search = scope.launch {
+        // What it finds changes lists on the screen: only where the screen is drawn.
+        search = scope.launch(Dispatchers.Main.immediate) {
             Downloader.progress.set(0) { _, text -> status = text }
             try {
                 val found = Downloader.look(link, media, title)

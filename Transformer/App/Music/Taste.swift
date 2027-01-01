@@ -219,16 +219,32 @@ struct Taste: Codable {
         return picked
     }
 
-    /// Puts sources that share artists together: one group for each side of someone's taste.
+    /// Puts sources that share artists together: one group for each side of someone's taste. A song that strayed in counts little next to an artist who's everywhere.
     static func groups(_ lists: [[Tune]], most: Int) -> [[Int]] {
-        let artists = lists.map { Set($0.prefix(40).compactMap { Self.artists($0).first }) }
-        func likeness(_ a: Int, _ b: Int) -> Double { Double(artists[a].intersection(artists[b]).count) / Double(max(1, min(artists[a].count, artists[b].count))) }
-        var groups: [[Int]] = []
-        for i in lists.indices where !lists[i].isEmpty {
-            let fits = groups.enumerated().map { n, group in (n, group.map { likeness(i, $0) }.reduce(0, +) / Double(group.count)) }.max { $0.1 < $1.1 }
-            if let fits, fits.1 > 0.22 || groups.count >= most { groups[fits.0].append(i) } else { groups.append([i]) }
+        let counts = lists.map { list in Dictionary(list.prefix(40).compactMap { Self.artists($0).first }.map { ($0, 1) }, uniquingKeysWith: +) }
+        let sizes = counts.map { all in Double(all.values.reduce(0) { $0 + $1 * $1 }).squareRoot() }
+        let like: [[Double]] = lists.indices.map { a in
+            lists.indices.map { b in
+                let shared = counts[a].reduce(0) { sum, one in sum + one.value * (counts[b][one.key] ?? 0) }
+                return Double(shared) / max(1, sizes[a] * sizes[b])
+            }
         }
-        return groups
+        var groups: [[Int]] = lists.indices.filter { !lists[$0].isEmpty }.map { [$0] }
+        // The closest two become one, again and again, until what's left has little in common.
+        while groups.count > 1 {
+            var best = -1.0, to = 0, from = 0
+            for a in groups.indices {
+                for b in groups.indices where b > a {
+                    var sum = 0.0
+                    for x in groups[a] { for y in groups[b] { sum += like[x][y] } }
+                    let fit = sum / Double(groups[a].count * groups[b].count)
+                    if fit > best { (best, to, from) = (fit, a, b) }
+                }
+            }
+            if best <= 0.22, groups.count <= most { break }
+            groups[to] += groups.remove(at: from)
+        }
+        return groups.map { $0.sorted() }
     }
 }
 
