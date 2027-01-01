@@ -190,6 +190,9 @@ class Finding(unittest.TestCase):
              'duration': '3:05', 'thumbnails': [{'url': 'small', 'width': 60}, {'url': 'big', 'width': 120}]}
         self.assertEqual(music.thing(t), {'kind': 'song', 'source': 'youtube', 'id': 'abc', 'title': 'T', 'artist': 'A, B', 'artistId': 'UC1', 'album': 'L', 'albumId': 'MPRE1', 'art': 'big', 'duration': 185})
         self.assertEqual(music.thing({'videoId': 'abc', 'title': 'T', 'thumbnail': None})['art'], 'https://i.ytimg.com/vi/abc/mqdefault.jpg')
+        fancy = '\U0001D459\U0001D462\u031B\U0001D45C\u031B\U0001D45B\U0001D454 \u2122'
+        self.assertEqual(music.tidy({'title': fancy})['title'], 'l\u01B0\u01A1ng \u2122')
+        self.assertEqual(music.tidy({'title': '\U0001D459\U0001D462'})['title'], '\U0001D459\U0001D462', 'without accents they stay as they are')
         self.assertEqual(music.thing({'title': 'Al', 'browseId': 'MPRE2', 'year': '2020', 'type': 'Single'})['detail'], 'Single · 2020')
         self.assertEqual(music.thing({'title': 'Who', 'browseId': 'UCx', 'subscribers': '3M'})['kind'], 'artist')
         self.assertEqual(music.thing({'title': 'P', 'playlistId': 'VLPL1'})['id'], 'PL1')

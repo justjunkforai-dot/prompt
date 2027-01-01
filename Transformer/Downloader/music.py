@@ -18,6 +18,7 @@ import struct
 import threading
 import time
 import types
+import unicodedata
 import urllib.parse
 
 import grab
@@ -69,8 +70,15 @@ def art_of(t):
 STILL = 'https://i.ytimg.com/vi/%s/mqdefault.jpg'
 
 
+def readable(text):
+    """Names in letters from mathematics: no font has accents for them, so those become normal letters."""
+    if not isinstance(text, str) or not re.search('[\U0001D400-\U0001D7FF][\u0300-\u036F]', text):
+        return text
+    return unicodedata.normalize('NFC', re.sub('[\U0001D400-\U0001D7FF]', lambda m: unicodedata.normalize('NFKC', m[0]), text))
+
+
 def tidy(item):
-    return {k: v for k, v in item.items() if v not in (None, '', [], 0, False)}
+    return {k: readable(v) if k in ('title', 'artist', 'album') else v for k, v in item.items() if v not in (None, '', [], 0, False)}
 
 
 def song(t):
