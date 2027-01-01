@@ -54,27 +54,30 @@ internal suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.is
     while (true) { val now = awaitPointerEvent().changes.first(); if (!now.pressed) return false; if ((now.position - first.position).getDistance() > 3 * density) return true }
 }
 
-/** Empty places up there move the window, and two quick clicks make it as big as the screen. The wheel still turns what lies underneath. */
-fun Modifier.movesWindow(): Modifier = this then Mover
-private data object Mover : ModifierNodeElement<Mover.Node>() {
-    class Node : DelegatingNode(), PointerInputModifierNode {
-        private val inner = delegate(SuspendingPointerInputModifierNode { moves() })
+/**
+ * Empty places up there move the window, and two quick clicks make it as big as the screen. The wheel still turns what lies underneath.
+ * A strip that lies [over] something keeps every click: nobody can see what has scrolled away under it. Something with buttons in it gets only what they leave.
+ */
+fun Modifier.movesWindow(over: Boolean = false): Modifier = this then Mover(over)
+private data class Mover(val over: Boolean) : ModifierNodeElement<Mover.Node>() {
+    class Node(var over: Boolean) : DelegatingNode(), PointerInputModifierNode {
+        private val inner = delegate(SuspendingPointerInputModifierNode { moves { over } })
         override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = inner.onPointerEvent(pointerEvent, pass, bounds)
         override fun onCancelPointerInput() = inner.onCancelPointerInput()
         override fun sharePointerInputWithSiblings() = true
     }
-    override fun create() = Node()
-    override fun update(node: Node) {}
+    override fun create() = Node(over)
+    override fun update(node: Node) { node.over = over }
     override fun InspectorInfo.inspectableProperties() { name = "movesWindow" }
 }
-private suspend fun PointerInputScope.moves() {
+private suspend fun PointerInputScope.moves(over: () -> Boolean) {
     var last = 0L
     awaitEachGesture {
-        val first = awaitFirstDown()
+        // What shares a click with its neighbours is asked like a parent: on the way down first, on the way up last.
+        val first = awaitFirstDown(pass = if (over()) PointerEventPass.Initial else PointerEventPass.Main)
+        if (over()) first.consume()
         if (!currentEvent.buttons.isPrimaryPressed || Desk.isFull) return@awaitEachGesture
         val window = Frame.window ?: return@awaitEachGesture
-        // Nobody can see what has scrolled away under the header, so nobody wants to click it.
-        first.consume()
         if (first.uptimeMillis - last < 400) { last = 0; Frame.toggle(); return@awaitEachGesture }
         last = first.uptimeMillis
         if (!isPulled(first)) return@awaitEachGesture

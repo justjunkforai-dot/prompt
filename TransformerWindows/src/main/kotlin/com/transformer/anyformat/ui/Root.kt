@@ -88,7 +88,8 @@ object Settings { var isOpen by mutableStateOf(false) }
             // What scrolls away under the bar gets darker, so that nothing in there fights with it.
             if (bars > 0) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(under + 34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Theme.ink.copy(0.78f)))))
         }
-        Spacer(Modifier.fillMaxWidth().height(14.dp).movesWindow())
+        // Above the buttons of the pages, which have their own strip behind them.
+        Spacer(Modifier.fillMaxWidth().height(10.dp).movesWindow(over = true))
         CompositionLocalProvider(LocalGlass provides source) {
             Sidebar(Modifier.padding(start = edge, top = edge, bottom = edge))
             // It comes in from the side, and still shows what it showed while it leaves.

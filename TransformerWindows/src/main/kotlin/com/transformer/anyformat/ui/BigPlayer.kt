@@ -121,7 +121,7 @@ internal class BigPlan(val wide: Float, val high: Float) {
     Box(Modifier.fillMaxSize().onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { moved++ }.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { moved++ }
         .pointerHoverIcon(if (isQuiet) nobody else PointerIcon.Default)) {
         LivingCover(tune, Modifier.fillMaxSize(), 1f, true, true, Offset((mix(plan.alone, plan.beside, aside.value)) / plan.wide, (plan.top + plan.cover / 2) / plan.high), shade = true)
-        Spacer(Modifier.fillMaxWidth().height(70.dp).movesWindow())
+        Spacer(Modifier.fillMaxWidth().height(70.dp).movesWindow(over = true))
         val middle = { mix(plan.alone, plan.beside, aside.value) }
         // A narrow window has one place for both.
         val coverLight = { if (plan.isNarrow) 1 - aside.value.coerceIn(0f, 1f) else 1f }

@@ -123,12 +123,13 @@ internal object Walk {
         part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found")
             val row = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minBy { it.top }
             point(row, 0.3f); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); check("a click on a song leaves the field") { Player.tune != null && Keys.typing == 0 }; shot("a song from the search") }
-        part("many") { click("side-liked-songs"); delay(1500); shot("many songs"); repeat(8) { robot.mouseWheel(3); delay(60) }; delay(700); shot("many songs below")
+        part("many") { click("side-liked-songs"); delay(1500); shot("many songs"); point(find("tune-Morning Light")); roll(8); shot("many songs below")
             // What lies under the bar at the top can't be read, so a click up there isn't meant for it. The wheel still is.
             val u = scale.toFloat(); val before = Player.tune?.id
             fun first() = nodes().firstOrNull { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true && node.boundsInWindow.let { it.height > 1 && it.top > 100 * u } }?.let { "${it.config[SemanticsProperties.TestTag]} ${it.boundsInWindow.top.toInt()}" }
-            for (y in listOf(8, 22, 38)) { point(Rect(560 * u, y * u, 620 * u, (y + 2) * u)); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700); check("a click on the bar at the top, $y down, doesn't play what's underneath") { Player.tune?.id == before } }
-            val was = first(); roll(2); check("the wheel turns the page up there, too") { first() != was } }
+            fun under(y: Int) = nodes().any { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true && node.boundsInWindow.let { it.top < y * u && it.bottom > y * u } }
+            for (y in listOf(8, 22, 38)) { for (n in 0 until 12) if (!under(y)) { robot.mouseWheel(1); delay(400) }; check("a song lies under the bar") { under(y) }; point(Rect(560 * u, y * u, 620 * u, (y + 2) * u)); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(700); check("a click on the bar at the top, $y down, doesn't play what's underneath") { Player.tune?.id == before } }
+            val was = first(); repeat(3) { robot.mouseWheel(-3); delay(60) }; delay(900); check("the wheel turns the page up there, too") { first() != was } }
         part("mix") { Library.music = listOf(MusicRoute.MixOf("daily1")); delay(1800); shot("mix") }
     }
 
