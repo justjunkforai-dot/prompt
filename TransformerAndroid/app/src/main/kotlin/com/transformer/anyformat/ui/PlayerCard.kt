@@ -119,24 +119,35 @@ internal class CardMoves(private val scope: CoroutineScope) {
         settle(if (goal == 1f) if (coming < 0.8f) 0f else 1f else if (coming > 0.14f) 1f else 0f, fast)
     }
 
+    /** The song that changes as soon as the one that was thrown is out of sight. */
+    private var due: (() -> Unit)? = null
+    private fun change(way: Int) { due = { if (way < 0) Player.next() else Player.stepBack() } }
+    private fun changed() { due?.let { due = null; it() } }
+    /** Fast fingers are back before it's out of sight. Then it changes now, and they get hold of the next one. */
+    fun hurry() { if (due != null) { aside.set(0f); nudge.set(0f); changed() } }
+
     /** The cover flies off to one side, and the next one comes in from the other. */
     fun throwAway(way: Int, far: Float) {
+        hurry()
         Feel.tap()
         cuts = true
         // Counted from the last throw, and also when the finger stops this one on its way.
         cutting?.cancel()
         cutting = scope.launch { delay(770); cuts = false }
+        change(way)
         aside.go(way * far, tween(170, easing = FastOutLinearInEasing)) {
-            if (way < 0) Player.next() else Player.stepBack()
+            changed()
             aside.set(-way * far)
             aside.go(0f, Springs.of(0.46f, 0.84f, 0.5f))
         }
     }
     /** The same in the small player, for the names. */
     fun skip(way: Int, u: Float) {
+        hurry()
         Feel.tap()
+        change(way)
         nudge.go(way * 170 * u, tween(130, easing = FastOutLinearInEasing)) {
-            if (way < 0) Player.next() else Player.stepBack()
+            changed()
             nudge.set(-way * 120 * u)
             nudge.go(0f, Springs.of(0.46f, 0.84f, 0.5f))
         }
@@ -324,6 +335,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pulls(mo
                 else if (isCover && !Player.showsVideo && moves.open.value > 0.98f && plan.cover.inflate(20f).contains(at)) CardPull.cover else CardPull.ignored
                 // What goes beyond the threshold counts: when the phone is busy, a whole swipe can come in one piece.
                 way *= 1 - slop / way.getDistance()
+                if (pull == CardPull.cover || pull == CardPull.names) moves.hurry()
                 from = when (pull) { CardPull.card -> moves.open.value; CardPull.cover -> moves.aside.value; CardPull.names -> moves.nudge.value; else -> 0f }
             }
             when (pull) {

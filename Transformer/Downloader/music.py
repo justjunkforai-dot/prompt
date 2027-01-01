@@ -9,6 +9,7 @@ Sound is never re-encoded unless somebody asks for another format: the best vers
 passed on as it is.
 """
 import base64
+import collections
 import concurrent.futures
 import html
 import json
@@ -438,7 +439,20 @@ def home(arg):
     return {'shelves': shelves}
 
 
+def front(arg):
+    """It's the first thing the app asks for. What the first song needs is loaded right after it."""
+    page = home(arg)
+    head_start.want([])
+    return page
+
+
 # MARK: Opening
+
+def opened(arg):
+    """Whoever opens an album or a list will most likely play it from the beginning."""
+    page = open_item(arg)
+    return first_song(page) if arg['item']['kind'] in ('album', 'playlist') else page
+
 
 def open_item(arg):
     """arg: item. Gives a page: title, detail, art, about, shelves."""
@@ -992,8 +1006,97 @@ def address(item):
     return item.get('url') or item['id']
 
 
-def extract(arg, item):
-    """Everything yt-dlp knows about one song. An account is only used where there's no way without."""
+class HeadStart:
+    """Reading a song's page takes longer than everything else between a touch and the first sound. So the song that will most likely
+    be touched is read while somebody still looks at the list. In the background, one at a time, and nobody hears about it when it fails."""
+    SLOT = 15
+    MOST = 40  # an hour, so that it doesn't look like a machine
+    KEPT = 1200  # seconds. The addresses in it last for hours
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.wanted = self.reading = self.done = self.worker = None  # wanted: an item. reading: its address, and done tells when that's over
+        self.known = collections.OrderedDict()  # address: (when, info, who)
+        self.begun = collections.deque(maxlen=self.MOST)
+        self.failed = 0
+        self.pause = 0.4  # whoever is still typing or going from page to page doesn't look at this one
+
+    def want(self, items):
+        """The first song of a page. Without one, everything that's needed for reading is at least loaded."""
+        item = next((i for i in items if i.get('kind') in ('song', 'video') and i.get('source') == 'youtube'), {})
+        with self.lock:
+            self.wanted = item
+            if self.worker is None:
+                self.worker = threading.Thread(target=self.work, name='head start', daemon=True)
+                self.worker.start()
+
+    def work(self):
+        grab._here.slot = self.SLOT
+        while True:
+            with self.lock:
+                item = self.wanted
+                if item is None:
+                    self.worker = None
+                    return
+            time.sleep(self.pause)
+            with self.lock:
+                if item is not self.wanted:
+                    continue
+                self.wanted = None
+                key = item and address(item)
+                now = time.time()
+                if key and (key in self.known and 0 <= now - self.known[key][0] < self.KEPT or self.failed > 1 and self.begun and 0 <= now - self.begun[-1] < 3600
+                            or len(self.begun) == self.MOST and 0 <= now - self.begun[0] < 3600):
+                    continue
+                if key:
+                    self.begun.append(now)
+                    self.reading, self.done = key, threading.Event()
+            found = None
+            try:
+                if key:
+                    found = read({}, item)
+                else:
+                    with ytdl({}) as y:
+                        y.get_info_extractor('Youtube')
+            except BaseException:  # also when the app stops everything
+                pass
+            if key:
+                with self.lock:
+                    self.failed = 0 if found else self.failed + 1
+                    if found:
+                        self.known[key] = (time.time(), *found)
+                        while len(self.known) > 5:
+                            self.known.popitem(last=False)
+                    self.reading = None
+                    self.done.set()
+
+    def take(self, key):
+        """What's known already, or nothing. Only once: when it doesn't play, it's read anew."""
+        with self.lock:
+            done = self.done if self.reading == key else None
+        while done and not done.wait(0.05):
+            check()
+        with self.lock:
+            when, *found = self.known.pop(key, (0,))
+        return tuple(found) if found and 0 <= time.time() - when < self.KEPT else None
+
+
+head_start = HeadStart()
+
+
+def first_song(page):
+    """Gives the page back, and has its first song read."""
+    head_start.want([i for s in page.get('shelves') or [] for i in s['items']])
+    return page
+
+
+def extract(arg, item, anew=False):
+    """Everything yt-dlp knows about one song."""
+    return not anew and head_start.take(address(item)) or read(arg, item)
+
+
+def read(arg, item):
+    """An account is only used where there's no way without."""
     signed = {k: arg[k] for k in ('cookies', 'agent') if arg.get(k)}
     for attempt, who in enumerate([{}, signed] if signed else [{}, {}]):
         try:
@@ -1071,7 +1174,7 @@ def prepare(arg):
         return {'url': item['url'], 'headers': {}, 'live': True, 'item': item, 'format': (item.get('detail') or '').rsplit(' · ', 1)[-1]}
     if item['source'] == 'match':
         item = {**find_match(arg, item)}
-    info, who = extract(arg, item)
+    info, who = extract(arg, item, arg.get('whole'))
     f = choose(info, arg.get('quality') or 'original')
     result = {'item': facts(item, info), 'format': label(f), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
     whole = arg.get('whole') or arg.get('tap') and str(f.get('protocol')).startswith('m3u8')
@@ -1336,8 +1439,8 @@ def trouble(e):
 
 # name -> (slot, function). Calls in one slot wait for each other; a new one can cancel the last.
 CALLS = {
-    'music-search': (13, search), 'music-home': (14, home),  # whoever searches doesn't wait for the front page
-    'music-open': (2, open_item), 'music-link': (2, link),
+    'music-search': (13, lambda arg: first_song(search(arg))), 'music-home': (14, front),  # whoever searches doesn't wait for the front page
+    'music-open': (2, opened), 'music-link': (2, link),
     'music-prepare': (3, prepare), 'music-watch': (3, watch), 'music-local': (3, local),
     'music-keep': (4, keep),
     'music-next': (5, following), 'music-lyrics': (5, lyrics),

@@ -117,6 +117,7 @@ struct PlayerCard: View {
     @GestureState private var isTouched = false
     /// The cover was thrown out by hand.
     @State private var isThrown = false
+    @State private var thrown = 0
     @AppStorage("vinyl") private var vinyl = false
     @AppStorage("always-120") private var always = true
 
@@ -329,10 +330,13 @@ struct PlayerCard: View {
         pull = .none
         Feel.tap()
         let far = plan.size.width
+        thrown += 1
+        let mine = thrown
         withAnimation(.easeIn(duration: 0.17)) { aside = way * far }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
             isThrown = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { isThrown = false }
+            // Counted from the last one: fast fingers throw several in a row.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if mine == thrown { isThrown = false } }
             if way < 0 { player.next() } else { player.stepBack() }
             aside = -way * far
             withAnimation(Motion.swap) { aside = 0 }

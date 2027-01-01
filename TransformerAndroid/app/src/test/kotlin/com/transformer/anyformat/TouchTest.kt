@@ -139,6 +139,19 @@ class TouchTest : PlayerFilms() {
         film("back", 6)
     }
 
+    /** Fast fingers are back before the song is out of sight. Each swipe counts, and nothing stays where it doesn't belong. */
+    @Test fun manyThrowsInARow() {
+        starts()
+        val first = Player.index
+        fun swipe(name: String?, y: Float) { (if (name != null) tag(name) else rule.onRoot()).performTouchInput { down(if (name != null) center else Offset(width * 0.7f, height * y)); repeat(4) { moveBy(Offset(-width * 0.09f, 0f), 16) }; up() }; go(40) }
+        swipe("mini-player", 0f); swipe("mini-player", 0f); go(900)
+        assertEquals("in the small player", first + 2, Player.index)
+        set { Player.isOpen = true }; go(1600)
+        set { player("index", 0) }; go(900)
+        swipe(null, 0.3f); swipe(null, 0.3f); swipe(null, 0.3f); go(1500)
+        assertEquals("the cover", 3, Player.index)
+    }
+
     /** Thrown to the side, the next one comes in from the other. */
     @Test fun thrownAside() {
         starts(true); look()

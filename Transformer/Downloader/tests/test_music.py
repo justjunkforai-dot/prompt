@@ -21,6 +21,9 @@ fakehost.install(os.environ['PACKAGES'])
 import grab  # noqa: E402
 import music  # noqa: E402
 
+asked_early = []
+music.head_start.want = asked_early.append  # nothing here goes to YouTube by itself
+
 SITE = WORK + '/site/'
 
 
@@ -179,6 +182,96 @@ class Visiting(unittest.TestCase):
     def test_without_an_answer_it_asks_again(self):
         self.assertEqual(music.visitor(lambda: None), '')
         self.assertEqual(music.visitor(self.ask), 'visitor 1')
+
+
+class Early(unittest.TestCase):
+    """The song that will most likely be touched is read before it is."""
+
+    def setUp(self):
+        self.start, self.reads, self.hold, self.works = music.HeadStart(), [], threading.Event(), True
+        self.start.pause = 0.05
+        self.hold.set()
+
+        def read(arg, item):
+            self.reads.append(item['id'])
+            self.hold.wait(5)
+            if not self.works:
+                raise grab.Problem('no')
+            return {'id': item['id']}, {}
+
+        for what in (mock.patch.object(music, 'read', read), mock.patch.object(music, 'head_start', self.start)):
+            what.start()
+            self.addCleanup(what.stop)
+
+    def song(self, key):
+        return {'kind': 'song', 'source': 'youtube', 'id': key}
+
+    def settle(self):
+        until = time.time() + 5
+        while self.start.worker and time.time() < until:
+            time.sleep(0.01)
+        self.assertIsNone(self.start.worker)
+
+    def test_it_is_there_at_once_and_only_one_time(self):
+        self.start.want([{'kind': 'artist', 'source': 'youtube', 'id': 'UC1'}, {'kind': 'song', 'source': 'link', 'id': 'https://x'}, self.song('a'), self.song('b')])
+        self.settle()
+        self.assertEqual(self.reads, ['a'])
+        self.assertEqual(music.extract({}, self.song('a')), ({'id': 'a'}, {}))
+        self.assertEqual(self.reads, ['a'])
+        music.extract({}, self.song('a'))
+        self.assertEqual(self.reads, ['a', 'a'], 'when it did not play, it is read anew')
+
+    def test_whoever_wants_it_sooner_waits_for_the_same_one(self):
+        self.hold.clear()
+        self.start.want([self.song('a')])
+        while not self.reads:
+            time.sleep(0.01)
+        got = []
+        other = threading.Thread(target=lambda: got.append(music.extract({}, self.song('a'))))
+        other.start()
+        time.sleep(0.1)
+        self.assertEqual(got, [])
+        self.hold.set()
+        other.join(5)
+        self.assertEqual((got, self.reads), ([({'id': 'a'}, {})], ['a']))
+
+    def test_only_the_last_of_many_pages(self):
+        for key in 'abcd':
+            self.start.want([self.song(key)])
+        self.settle()
+        self.assertEqual(self.reads, ['d'])
+        self.start.want([self.song('d')])
+        self.settle()
+        self.assertEqual(self.reads, ['d'], 'that one is known')
+        self.start.known[music.address(self.song('d'))] = (time.time() - 5000, {'id': 'd'}, {})
+        music.extract({}, self.song('d'))
+        self.assertEqual(self.reads, ['d', 'd'], 'its addresses may have run out')
+
+    def test_what_does_not_work_is_left_alone(self):
+        self.works = False
+        for key in 'abc':
+            self.start.want([self.song(key)])
+            self.settle()
+        self.assertEqual(self.reads, ['a', 'b'], 'the site does not want this now')
+        with self.assertRaises(grab.Problem):
+            music.extract({}, self.song('a'))
+
+    def test_never_too_many(self):
+        self.start.pause = 0
+        for n in range(music.HeadStart.MOST + 5):
+            self.start.want([self.song(str(n))])
+            self.settle()
+        self.assertEqual((len(self.reads), len(self.start.known)), (music.HeadStart.MOST, 5))
+
+    def test_which_pages_ask_for_it(self):
+        asked_early.clear()
+        page = {'shelves': [{'title': '', 'items': [self.song('a')]}]}
+        with mock.patch.object(self.start, 'want', asked_early.append), mock.patch.object(music, 'search', lambda arg: page), mock.patch.object(music, 'open_item', lambda arg: page), mock.patch.object(music, 'home', lambda arg: page):
+            call('search', text='x')
+            call('open', item={'kind': 'album', 'source': 'youtube', 'id': 'x'})
+            call('open', item={'kind': 'artist', 'source': 'youtube', 'id': 'x'})
+            call('home')
+        self.assertEqual(asked_early, [[self.song('a')], [self.song('a')], []])
 
 
 class Keeping(unittest.TestCase):
