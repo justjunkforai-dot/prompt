@@ -26,7 +26,7 @@ for _ in $(seq 120); do [ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev
 "${adb[@]}" shell rm -rf /data/local/tmp/walk
 only=()
 if [ -n "${ONLY:-}" ]; then only=(-e class "$(tr ',' '\n' <<< "$ONLY" | sed 's/^ */com.transformer.walk./' | paste -sd,)"); fi
-timeout 1500 "${adb[@]}" shell am instrument -w -r "${only[@]}" com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || true
+timeout 1800 "${adb[@]}" shell am instrument -w -r "${only[@]}" com.transformer.walk/androidx.test.runner.AndroidJUnitRunner > "$OUT/walk.txt" 2>&1 || { [ $? -ne 124 ] || echo "OUT OF TIME" >> "$OUT/walk.txt"; }
 "${adb[@]}" logcat -d > "$OUT/logcat.txt" || true
 "${adb[@]}" pull /data/local/tmp/walk "$OUT/screens" > /dev/null || true
 # In plain words
@@ -44,8 +44,16 @@ for block in re.split(r'(?=INSTRUMENTATION_STATUS: class=)', text):
     bad += result == 'FAILED'
     why = re.search(r'stack=([\s\S]*?)INSTRUMENTATION_STATUS', block)
     print(f'WALK Android {api}: {name[1] if name else "?"} {result}' + (('\n    ' + '\n    '.join(why[1].strip().splitlines()[:9])) if why else ''))
-if 'OK (' not in text and not bad: print(f'WALK Android {api}: it broke off\n' + text[-1500:]); bad = 1
 log = (out / 'logcat.txt').read_text(errors='replace').splitlines()
+# How long each one took
+began = {}
+for line in log:
+    step = re.search(r'^\S+ (\d+):(\d+):(\d+)\S* .*TestRunner\s*: (started|finished): (\w+)', line)
+    if not step: continue
+    now = int(step[1]) * 3600 + int(step[2]) * 60 + int(step[3])
+    if step[4] == 'started': began[step[5]] = now
+    else: print(f'WALK Android {api}: {step[5]} took {(now - began.pop(step[5], now)) % 86400} s')
+if 'OK (' not in text and not bad: print(f'WALK Android {api}: ' + ('the time was up' if 'OUT OF TIME' in text else 'it broke off') + (f' during {", ".join(began)}' if began else '') + '\n' + text[-1500:]); bad = 1
 for line in log:
     if ' WALK ' in line or 'WALK    :' in line: print('CHECKED ' + re.sub(r'^.*?WALK\s*:\s*', '', line)[:3200])
     if re.search(r' Transformer\s*: ', line): print('CHECKED the app says: ' + re.sub(r'^.*? Transformer\s*:\s*', '', line)[:600])
