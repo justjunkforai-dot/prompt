@@ -101,7 +101,10 @@ internal object Walk {
         val at = window.locationOnScreen
         ImageIO.write(robot.createMultiResolutionScreenCapture(Rectangle(at.x, at.y, window.width, window.height)).let { all -> all.resolutionVariants.maxBy { it.getWidth(null) } as java.awt.image.BufferedImage }, "png", File(folder, "%02d %s.png".format(++count, name)))
         println("SHOT $count $name")
+        if (reaches) for (lost in runCatching { Reach.lost(nodes(), scale.toFloat()) }.getOrElse { listOf("didn't work: $it") }) if (said.add(lost.substringBefore(" at "))) println("REACH $name: $lost")
     }
+    private val reaches = System.getProperty("transformer.reach") != null
+    private val said = HashSet<String>()
     private suspend fun check(what: String, holds: () -> Boolean) { repeat(40) { if (holds()) return; delay(100) }; problems += what; println("WRONG $what"); shot("wrong") }
     /** -Dtransformer.walk=home,files: only these. */
     private val only = System.getProperty("transformer.walk").orEmpty().split(',').filter { it.isNotEmpty() }
