@@ -752,6 +752,42 @@ extension ScreenTests {
         sleep(1)
     }
 
+    /// The small player opens wherever it's touched, on its cover and its edges too, and when the thumb slips a little.
+    func testSmallPlayer() throws {
+        start(["-samples"])
+        XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        app.buttons["tune-Harbour"].tap()
+        let mini = app.buttons["mini-player"]
+        XCTAssert(mini.waitForExistence(timeout: 20))
+        sleep(2)
+        let place = mini.frame
+        var lost: [String] = [], all = 0
+        // Where, and how far the thumb slips.
+        let middle = place.height / 2
+        let touches: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (30, middle, 0, 0), (16, middle, 0, 0), (30, 9, 0, 0), (30, place.height - 9, 0, 0), (90, 7, 0, 0), (90, place.height - 7, 0, 0), (place.width * 0.55, middle, 0, 0),
+            (30, middle, 8, 3), (90, middle, 13, 4), (90, middle, -14, 2), (120, middle, 3, -14), (120, middle, 2, 13), (60, middle, 11, 11),
+        ]
+        for (x, y, right, down) in touches {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX + x, dy: place.minY + y))
+            if right == 0, down == 0 { from.tap() } else { from.press(forDuration: 0.04, thenDragTo: from.withOffset(CGVector(dx: right, dy: down)), withVelocity: .fast, thenHoldForDuration: 0) }
+            all += 1
+            let opened = app.buttons["now-toggle"].waitForExistence(timeout: 4)
+            print("CHECKED small player at \(Int(x)),\(Int(y)), slipped by \(Int(right)),\(Int(down)): \(opened ? "opened" : "LOST")")
+            if !opened { lost.append("\(Int(x)),\(Int(y)) + \(Int(right)),\(Int(down))"); continue }
+            sleep(1)
+            app.buttons["now-close"].tap()
+            XCTAssert(mini.waitForExistence(timeout: 10), "the player closes")
+            sleep(1)
+        }
+        print("CHECKED small player: \(lost.count) of \(all) lost: \(lost)")
+        XCTAssert(lost.isEmpty, "the small player didn't answer: \(lost)")
+    }
+
     /// Everything that moves, one after the other.
     func testMotion() throws {
         continueAfterFailure = false

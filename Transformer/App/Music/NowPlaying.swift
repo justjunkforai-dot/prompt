@@ -63,7 +63,8 @@ struct MiniFace: View {
                 .onChanged { drag in if abs(drag.translation.width) > abs(drag.translation.height) { aside = drag.translation.width * 0.8 } }
                 .onEnded { drag in
                     let way = drag.translation
-                    if way.height < -24, abs(way.height) > abs(way.width) { player.isOpen = true }
+                    // A thumb that only slipped a little meant to tap.
+                    if way.height < -24 && abs(way.height) > abs(way.width) || hypot(way.width, way.height) < 20 { player.isOpen = true; return withAnimation(Motion.touch) { aside = 0 } }
                     guard abs(aside) > 70 || abs(drag.predictedEndTranslation.width) > 240, abs(way.width) > abs(way.height) else { return withAnimation(Motion.touch) { aside = 0 } }
                     let left = way.width < 0
                     Feel.tap()
