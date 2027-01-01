@@ -21,7 +21,7 @@ struct VinylFace: View {
         } else { NothingVinyl(board: board, size: size) }
     }
 
-    private func player(_ now: Board.Now, _ side: CGFloat) -> some View { Turntable(now: now, side: side, pixels: size == .large ? 780 : 540, date: date, isInApp: isInApp) }
+    private func player(_ now: Board.Now, _ side: CGFloat) -> some View { Turntable(now: now, side: side, pixels: size == .large ? 720 : 480, date: date, isInApp: isInApp) }
 
     private func names(_ song: Board.Song, _ title: CGFloat, _ artist: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -137,7 +137,7 @@ struct Turntable: View {
     private func picture(_ image: CGImage) -> some View { Image(decorative: image, scale: 1).resizable().widgetAccentedRenderingMode(.fullColor).frame(width: side, height: side) }
 
     @ViewBuilder private var disc: some View {
-        if let image = Pressing.disc(now.song.cover.flatMap { UIImage(data: $0)?.cgImage }, pixels: pixels) {
+        if let image = Pressing.disc(from: now.song.cover, named: now.song.id, pixels: pixels) {
             let isTurning = now.isMoving && !isCalm
             if isInApp {
                 TimelineView(.animation(paused: !isTurning)) { frame in
@@ -171,7 +171,7 @@ private struct NothingVinyl: View {
         ZStack(alignment: .topTrailing) {
             GeometryReader { box in
                 let side = box.size.height * (size == .large ? 0.8 : 1.05)
-                if let disc = Pressing.disc(nil, pixels: 400) {
+                if let disc = Pressing.disc(from: nil, named: "", pixels: 400) {
                     Image(decorative: disc, scale: 1).resizable().widgetAccentedRenderingMode(.fullColor).frame(width: side, height: side).opacity(0.5)
                         .position(x: box.size.width - side * 0.12, y: side * 0.28)
                 }

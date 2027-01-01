@@ -91,6 +91,9 @@ final class WidgetFeed: ObservableObject {
         guard isFirst || !new.says(theSameAs: old) else { return }
         board = new
         hasSpoken = true
+        #if DEBUG
+        Diary.note("the app says: \(new.now?.song.title ?? "nothing"), playing \(new.now?.isPlaying ?? false), moving \(new.now?.isMoving ?? false), cover \(new.now?.song.cover?.count ?? 0), folder \(Mailbox.folder != nil)")
+        #endif
         turn += 1
         let mine = turn, file = Self.file
         // Writing takes a few thousandths of a second. At 120 pictures a second that's too long to do it here.
@@ -199,6 +202,9 @@ final class WidgetFeed: ObservableObject {
         guard fetching.insert(key).inserted else { return }
         Task {
             let image = await Covers.load(tune, side)
+            #if DEBUG
+            if side > 100 { Diary.note("the cover of \(tune.title): \(image.map { "\($0.size)" } ?? "none") from \(tune.art ?? "nowhere")") }
+            #endif
             let picture = await Task.detached(priority: .utility) { image.flatMap { Self.small($0, side * 3) } }.value
             guard let picture else {
                 // No picture, or no internet. Not asked for again right away.

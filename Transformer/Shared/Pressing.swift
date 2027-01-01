@@ -18,6 +18,7 @@ enum Pressing {
         c.clip()
         c.setFillColor(gray: 0.2, alpha: 1)
         c.fill(circle)
+        if cover == nil { paper(c, circle) }
         if let cover {
             let w = CGFloat(cover.width), h = CGFloat(cover.height), scale = radius * 2 / max(1, min(w, h))
             c.interpolationQuality = .high
@@ -37,6 +38,42 @@ enum Pressing {
             c.fillEllipse(in: CGRect(x: middle.x - size, y: middle.y - size, width: size * 2, height: size * 2))
         }
         return c.makeImage()
+    }
+
+    /// The label of a record without a cover. It has a top and a bottom, so that one can see it turn.
+    private static func paper(_ c: CGContext, _ circle: CGRect) {
+        let side = circle.width, tints: [(CGFloat, CGFloat, CGFloat)] = [(0.21, 0.52, 0.95), (0.47, 0.30, 0.90), (0.86, 0.33, 0.56)]
+        let colours = tints.map { CGColor(red: $0.0 * 0.72, green: $0.1 * 0.72, blue: $0.2 * 0.72, alpha: 1) }
+        if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours as CFArray, locations: nil) {
+            c.drawLinearGradient(fade, start: CGPoint(x: circle.minX, y: circle.maxY), end: CGPoint(x: circle.maxX, y: circle.minY), options: [])
+        }
+        c.saveGState()
+        // Letters and signs are drawn from the top.
+        c.translateBy(x: circle.minX, y: circle.maxY)
+        c.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(c)
+        let white = UIColor(white: 1, alpha: 0.88)
+        if let note = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: side * 0.20, weight: .semibold))?.withTintColor(white, renderingMode: .alwaysOriginal) {
+            let high = side * 0.24, wide = high * note.size.width / max(1, note.size.height)
+            note.draw(in: CGRect(x: (side - wide) / 2, y: side * 0.13, width: wide, height: high))
+        }
+        let words = NSAttributedString(string: "TRANSFORMER", attributes: [.font: UIFont.systemFont(ofSize: side * 0.072, weight: .bold), .foregroundColor: white, .kern: side * 0.008])
+        let size = words.size()
+        words.draw(at: CGPoint(x: (side - size.width) / 2, y: side * 0.66))
+        UIColor(white: 1, alpha: 0.4).setFill()
+        c.fill(CGRect(x: side * 0.32, y: side * 0.78, width: side * 0.36, height: max(1, side * 0.006)))
+        UIGraphicsPopContext()
+        c.restoreGState()
+    }
+
+    /// The last few, for widgets: a song shows its record again for each step of the needle, and iOS doesn't give them much memory.
+    private static let kept: NSCache<NSString, CGImage> = { let kept = NSCache<NSString, CGImage>(); kept.countLimit = 2; return kept }()
+    static func disc(from data: Data?, named name: String, pixels: Int) -> CGImage? {
+        let key = "\(name) \(data?.count ?? 0) \(data?.suffix(64).hashValue ?? 0) \(pixels)" as NSString
+        if let known = kept.object(forKey: key) { return known }
+        guard let new = autoreleasepool(invoking: { disc(data.flatMap { UIImage(data: $0)?.cgImage }, pixels: pixels) }) else { return nil }
+        kept.setObject(new, forKey: key)
+        return new
     }
 
     /// The grooves, with the gaps between the songs.

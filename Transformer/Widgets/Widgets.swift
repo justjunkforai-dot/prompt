@@ -47,7 +47,14 @@ struct Teller: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) {
         let isShop = context.isPreview
-        Task { completion(Self.line(await Self.look(isShop), steps: steps)) }
+        Task {
+            let line = Self.line(await Self.look(isShop), steps: steps)
+            #if DEBUG
+            let now = line.entries.first?.board?.now
+            Diary.note("\(context.family) asks: \(now?.song.title ?? "nothing"), playing \(now?.isPlaying ?? false), moving \(now?.isMoving ?? false), cover \(now?.song.cover?.count ?? 0), \(line.entries.count) entries")
+            #endif
+            completion(line)
+        }
     }
 
     /// Where widgets are chosen, an empty one says nothing about what it's for.
@@ -93,9 +100,17 @@ private struct VinylRoom: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        VinylFace(board: moment.board, size: family.face, date: moment.date)
+        face
             .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song) }
             .widgetURL(Face.door("player"))
+    }
+
+    @ViewBuilder private var face: some View {
+        #if DEBUG
+        if SpinLab.isOpen, family == .systemLarge { SpinLab(now: moment.board?.now) } else { VinylFace(board: moment.board, size: family.face, date: moment.date) }
+        #else
+        VinylFace(board: moment.board, size: family.face, date: moment.date)
+        #endif
     }
 }
 

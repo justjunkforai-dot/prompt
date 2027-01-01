@@ -1206,8 +1206,8 @@ extension ScreenTests {
         sleep(2)
     }
 
-    private func playHarbour() {
-        app.launchArguments = ["-samples", "-mixes"]
+    private func playHarbour(_ more: [String] = []) {
+        app.launchArguments = ["-samples", "-mixes"] + more
         app.launch()
         XCTAssert(app.buttons["Library"].firstMatch.waitForExistence(timeout: 30))
         app.buttons["Library"].firstMatch.tap()
@@ -1285,11 +1285,40 @@ extension ScreenTests {
         return Double(zip(one, two).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(one.count)
     }
 
+    /// Which ways to turn something in a widget work on this iOS. It only tells, and never fails for that.
+    func testSpinLab() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        continueAfterFailure = false
+        playHarbour(["-spin-lab"])
+        sleep(4)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let board = home
+        addWidget(2)
+        sleep(6)
+        snap("95-spin-lab")
+        let boxes = board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { $0.width > 250 && $0.height > 250 && board.frame.contains($0) }
+        let box = try XCTUnwrap(boxes.first), side: CGFloat = 96, gap: CGFloat = 12
+        let middle = CGPoint(x: box.midX, y: box.minY + min(box.width, box.height) / 2)
+        func cell(_ n: Int) -> CGRect { CGRect(x: middle.x + CGFloat(n % 3 - 1) * (side + gap) - side / 2, y: middle.y + CGFloat(n / 3 - 1) * (side + gap) - side / 2, width: side, height: side) }
+        film("lab")
+        let names = ["hand 1.8", "hand 60", "ideal 1.8", "ideal 60", "shape 1.8", "table", "local 1.8", "timer", "hand 10"]
+        var looks: [[[UInt8]]] = []
+        for _ in 0..<7 { looks.append(names.indices.map { look(at: cell($0)) }); usleep(150_000) }
+        for (n, name) in names.enumerated() {
+            let changes = zip(looks, looks.dropFirst()).map { change($0[n], $1[n]) }
+            print("CHECKED lab \(name): \(changes.map { String(format: "%.1f", $0) }.joined(separator: " "))")
+        }
+        sleep(3)
+        film(nil)
+    }
+
     /// The record on the Home Screen really turns while the music plays, and lies still when it's paused.
     func testVinylWidget() throws {
         guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
         continueAfterFailure = false
         playHarbour()
+        sleep(4)
         XCUIDevice.shared.press(.home)
         sleep(2)
         let board = home

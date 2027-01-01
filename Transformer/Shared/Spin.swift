@@ -25,10 +25,14 @@ enum Spin {
     enum Trouble: Error { case noPart, notReadable, notForViews }
 
     /// Turns once in so many seconds.
-    static func hand(every seconds: Double) throws -> any ViewModifier {
+    static func hand(every seconds: Double, zone: TimeZone? = nil, ideal: Bool = false) throws -> any ViewModifier {
         guard let part = _typeByName("9WidgetKit24_ClockHandRotationEffectV") else { throw Trouble.noPart }
         guard let readable = part as? any Decodable.Type else { throw Trouble.notReadable }
-        let made = try JSONDecoder().decode(readable, from: try JSONEncoder().encode(Clock(period: seconds)))
+        let made = try JSONDecoder().decode(readable, from: try {
+            var clock = Clock(period: seconds, honorIdealizedDate: ideal)
+            if let zone { clock.timeZone = zone }
+            return try JSONEncoder().encode(clock)
+        }())
         guard let hand = made as? any ViewModifier else { throw Trouble.notForViews }
         return hand
     }

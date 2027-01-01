@@ -17,8 +17,8 @@ final class MotionTests: XCTestCase {
 
     /// One flies through the T, so it has to be open where the streams are, and nowhere else.
     func testTheSignIsOpen() {
-        for place in [CGPoint(x: 512, y: 292), CGPoint(x: 290, y: 292), CGPoint(x: 734, y: 292), CGPoint(x: 512, y: 470), CGPoint(x: 512, y: 760)] { XCTAssert(Streams.whole.contains(place), "\(place)") }
-        for place in [CGPoint(x: 300, y: 500), CGPoint(x: 724, y: 500), CGPoint(x: 512, y: 150), CGPoint(x: 512, y: 860)] { XCTAssertFalse(Streams.whole.contains(place), "\(place)") }
+        for place in [CGPoint(x: 512, y: 292), CGPoint(x: 290, y: 292), CGPoint(x: 734, y: 292), CGPoint(x: 512, y: 470), CGPoint(x: 512, y: 760)] { XCTAssert(Sign.whole.contains(place), "\(place)") }
+        for place in [CGPoint(x: 300, y: 500), CGPoint(x: 724, y: 500), CGPoint(x: 512, y: 150), CGPoint(x: 512, y: 860)] { XCTAssertFalse(Sign.whole.contains(place), "\(place)") }
     }
 
     /// A page opens with the cover that was touched, however large it's needed there.

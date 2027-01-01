@@ -52,7 +52,7 @@ xcrun simctl boot "$DEVICE" 2>/dev/null
 scripts/get-downloader.sh || exit 1
 xcodegen generate --quiet || exit 1
 # A test that wants to be filmed writes a name into this file, waits for "filming", and removes the name when it's done.
-rm -f /tmp/results/film /tmp/results/filming /tmp/results/frames.txt /tmp/results/step
+rm -f /tmp/results/film /tmp/results/filming /tmp/results/frames.txt /tmp/results/step /tmp/results/feed.txt
 ( while sleep 0.3; do
     [ -s /tmp/results/film ] || continue
     name=$(cat /tmp/results/film)
@@ -97,6 +97,8 @@ xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination 
   | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
 status=${PIPESTATUS[0]}
 rm -f /tmp/results/film; sleep 3  # lets the camera finish
+# What the app told its widgets, and what they asked.
+[ ! -f /tmp/results/feed.txt ] || tail -n 120 /tmp/results/feed.txt | cut -c1-300 | sed 's/^/FEED /'
 sed -n '/SCREEN-TREE/,/^Path to element/p' /tmp/results/xcodebuild.log | cut -c1-200 | head -n 160
 if grep -q "Unable to find a destination" /tmp/results/xcodebuild.log; then grep -A 40 "Unable to find a destination" /tmp/results/xcodebuild.log; fi
 if [ $status -ne 0 ]; then

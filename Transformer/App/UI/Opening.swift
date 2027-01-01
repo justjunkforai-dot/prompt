@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The sign of the app: two streams that become one T. It's the same shape as on the icon (see TransformerWindows/scripts/icon.js),
 /// on a field of 1024 by 1024, out of straight lines and quarter circles.
-enum Streams {
+enum Sign {
     private static let wide: CGFloat = 146, top: CGFloat = 292, round: CGFloat = 190, left: CGFloat = 269, low: CGFloat = 739
     private static func colour(_ hex: Int) -> Color { Color(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
     static let cool = [0x35DBFF, 0x4F7BFF, 0x8B4DFF, 0xA24BFF].map(colour), warm = [0xFFA257, 0xFF4F8B, 0xC445DE, 0x8B4DFF].map(colour)
@@ -115,9 +115,9 @@ struct OpeningLayer: View {
             // One after the other, fast at first.
             func come(_ from: Double) -> Double { 1 - pow(1 - min(1, max(0, (part - from) / (1 - from))), 2.6) }
             let left = come(0), light = min(1, part * 5), reach = side * CGFloat(0.4 + 0.5 * left)
-            let glow = Gradient(colors: [Streams.cool[2].opacity(0.30 * light), Streams.cool[2].opacity(0)])
+            let glow = Gradient(colors: [Sign.cool[2].opacity(0.30 * light), Sign.cool[2].opacity(0)])
             pen.fill(Path(ellipseIn: CGRect(x: middle.x - reach, y: middle.y - reach, width: reach * 2, height: reach * 2)), with: .radialGradient(glow, center: middle, startRadius: 0, endRadius: reach))
-            return Streams.draw(pen, side: side, at: CGPoint(x: middle.x - side / 2, y: middle.y - side / 2), left: CGFloat(part > 0 ? max(0.001, left) : 0), right: CGFloat(come(0.16)), light: light)
+            return Sign.draw(pen, side: side, at: CGPoint(x: middle.x - side / 2, y: middle.y - side / 2), left: CGFloat(part > 0 ? max(0.001, left) : 0), right: CGFloat(come(0.16)), light: light)
         }
         // A little back before the jump, and then faster and faster.
         let unit = side / 1024, far = Double(max(size.width, size.height) / 2 / unit / 42)
@@ -125,16 +125,16 @@ struct OpeningLayer: View {
         let run: Double = min(1, max(0, (flight - 0.16) / 0.84))
         let grown = CGFloat(exp(log(far) * pow(run, 1.9)) * back), scale = unit * grown
         let move = CGAffineTransform(translationX: middle.x, y: middle.y + (470 - 512) * unit).scaledBy(x: scale, y: scale).translatedBy(x: -512, y: -470)
-        let hole = Streams.whole.applying(move), open = min(1, max(0, (flight - 0.10) / 0.30))
+        let hole = Sign.whole.applying(move), open = min(1, max(0, (flight - 0.10) / 0.30))
         // Everything but the T stays dark.
         var wall = hole
         wall.addPath(all)
         pen.fill(wall, with: .color(ink), style: FillStyle(eoFill: true))
         // The T itself turns from paint into glass.
-        if open < 1 { Streams.draw(pen, side: side * grown, at: CGPoint(x: middle.x - 512 * scale, y: middle.y + (470 - 512) * unit - 470 * scale), light: 1 - soft(open)) }
+        if open < 1 { Sign.draw(pen, side: side * grown, at: CGPoint(x: middle.x - 512 * scale, y: middle.y + (470 - 512) * unit - 470 * scale), light: 1 - soft(open)) }
         // And its edge glows in all its colours as it flies by.
         let rim = open * pow(1 - flight, 0.6), reach = 320 * min(scale, size.width / 300)
-        let colours = Gradient(colors: Array(Streams.cool.prefix(3)) + Streams.warm.prefix(3).reversed())
+        let colours = Gradient(colors: Array(Sign.cool.prefix(3)) + Sign.warm.prefix(3).reversed())
         var edge = pen
         let rims: [(CGFloat, Double)] = [(30, 0.06), (16, 0.12), (7, 0.28), (2.2, 0.95)]
         for (wide, light) in rims {
