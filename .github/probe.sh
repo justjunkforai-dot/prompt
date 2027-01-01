@@ -19,15 +19,18 @@ timeout 120 "${adb[@]}" install -r -g "$APP"
 "${adb[@]}" shell setprop debug.transformer.start "$WISHES"
 "${adb[@]}" logcat -c; "${adb[@]}" logcat > logcat.txt 2>&1 &
 sleep 5; echo "before: $(grep -c . emulator.log) lines from the emulator"
-"${adb[@]}" shell monkey -p $NAME -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-died=
-for n in $(seq 1 60); do
-  sleep 1
-  kill -0 $PHONE 2>/dev/null || { died=$n; break; }
+died=; starts=0
+for round in $(seq 1 ${ROUNDS:-10}); do
+  kill -0 $PHONE 2>/dev/null || break
+  timeout 9 "${adb[@]}" shell am force-stop $NAME; starts=$round
+  timeout 20 "${adb[@]}" shell am start -n $NAME/.ui.MainActivity > start.txt 2>&1 || true; [ $round = 1 ] && cat start.txt
+  for n in $(seq 1 14); do sleep 1; kill -0 $PHONE 2>/dev/null || { died=$n; break 2; }; done
+  timeout 15 "${adb[@]}" shell true || { echo "it doesn't answer"; sleep 30; kill -0 $PHONE 2>/dev/null || { died=later; break; }; }
 done
-if [ -n "$died" ]; then wait $PHONE; echo "PROBE $API $WISHES $STILL $GPU: the phone died after $died seconds, answer $?"; elif ! timeout 9 "${adb[@]}" shell true; then echo "PROBE $API $WISHES $STILL $GPU: still dying after a minute"; sleep 40; else echo "PROBE $API $WISHES $STILL $GPU: alive after a minute"; timeout 20 "${adb[@]}" exec-out screencap -p > screen.png; timeout 9 "${adb[@]}" shell dumpsys gfxinfo $NAME | head -30; fi
+if [ -n "$died" ]; then wait $PHONE; echo "PROBE $API $WISHES $STILL $GPU: the phone died in start $starts after $died seconds, answer $?"; else echo "PROBE $API $WISHES $STILL $GPU: alive after $starts starts"; timeout 20 "${adb[@]}" exec-out screencap -p > screen.png; fi
 core=$(ls -S /tmp/core.* 2>/dev/null | head -1)
-if [ -n "$core" ]; then echo "--- where it died: $core"; sudo apt-get install -y -q gdb > /dev/null 2>&1; timeout 200 gdb -batch -ex bt -ex 'info registers rip' "$(ls "$SDK"/emulator/qemu/linux-x86_64/qemu-system-x86_64*headless* | head -1)" "$core" 2>/dev/null | grep -E "^#|^rip" | head -40; fi
+if [ -n "$core" ]; then ls -la "$core"; df -h /tmp | tail -1; file "$core" | cut -c1-300; sudo apt-get install -y -q gdb > /dev/null 2>&1; E=$SDK/emulator; exe=$(file "$core" | grep -oE "execfn: '[^']+'" | cut -d"'" -f2); echo "exe $exe"
+  timeout 240 gdb -batch -ex "set solib-search-path $E/lib64:$E/lib64/qt/lib:$E/lib64/gles_swiftshader:$E/lib64/gles_angle:$E/lib64/vulkan" -ex "core-file $core" -ex bt -ex 'x/6i $rip' -ex 'info threads' "$exe" > gdb.txt 2>&1; grep -vE "^\[New LWP|warning: |^Reading" gdb.txt | cut -c1-260 | head -60; fi
 echo "--- emulator"; tail -n 12 emulator.log | cut -c1-400
 echo "--- phone"; grep -v "chatty" logcat.txt | tail -n 5 | cut -c1-200
 echo "--- what it says about graphics"; grep -iE "skia|shader|gralloc|egl|vulkan|RenderThread|OpenGL|hwui" logcat.txt | tail -n 8 | cut -c1-200

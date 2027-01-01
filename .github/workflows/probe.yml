@@ -13,11 +13,14 @@ jobs:
         include:
           - { api: 36, run: 53117497458, wishes: 'samples', still: moving, gpu: swiftshader_indirect }
           - { api: 33, run: 53117497458, wishes: 'samples', still: moving, gpu: swiftshader_indirect }
-          - { api: 36, run: 53117497458, wishes: 'samples,no-wall', still: moving, gpu: swiftshader_indirect }
-          - { api: 36, run: 53117497458, wishes: 'samples,no-sign', still: moving, gpu: swiftshader_indirect }
-          - { api: 36, run: 53117497458, wishes: 'samples,no-rim', still: moving, gpu: swiftshader_indirect }
-          - { api: 36, run: 53117497458, wishes: 'samples,no-wall,no-sign,no-rim', still: moving, gpu: swiftshader_indirect }
           - { api: 36, run: 53117497458, wishes: 'samples,no-sign,no-rim', still: moving, gpu: swiftshader_indirect }
+          - { api: 33, run: 53117497458, wishes: 'samples,no-sign,no-rim', still: moving, gpu: swiftshader_indirect }
+          - { api: 36, run: 53117497458, wishes: 'samples,no-wall,no-sign,no-rim', still: moving, gpu: swiftshader_indirect }
+          - { api: 33, run: 53117497458, wishes: 'samples,no-wall,no-sign,no-rim', still: moving, gpu: swiftshader_indirect }
+          - { api: 33, run: 53117497458, wishes: 'samples', still: still, gpu: swiftshader_indirect }
+          - { api: 33, run: 53093179915, wishes: 'samples', still: moving, gpu: swiftshader_indirect }
+          - { api: 33, run: 53117497458, wishes: 'samples,no-wall,no-rim', still: moving, gpu: swiftshader_indirect }
+          - { api: 33, run: 53117497458, wishes: 'samples,no-wall,no-sign', still: moving, gpu: swiftshader_indirect }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
