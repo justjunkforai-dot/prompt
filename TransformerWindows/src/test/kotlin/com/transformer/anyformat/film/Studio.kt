@@ -165,9 +165,17 @@ class Studio(private val window: ComposeWindow, private val out: File, private v
     // MARK: Hands
 
     private fun tell(kind: Int, button: Int = 0, clicks: Int = 0) {
-        val px = x.toInt(); val py = y.toInt(); val mask = held
-        EventQueue.invokeLater { canvas.dispatchEvent(MouseEvent(canvas, kind, System.currentTimeMillis(), mask, px, py, window.x + px, window.y + py, clicks, false, button)) }
+        val px = window.x + x.toInt(); val py = window.y + y.toInt(); val mask = held
+        EventQueue.invokeLater {
+            // A small window in front gets the mouse, and the one it leaves is told.
+            val small = java.awt.Window.getWindows().lastOrNull { it !== window && it.isShowing && it.bounds.contains(px, py) }?.let { all(it).filterIsInstance<SkiaLayer>().firstOrNull()?.canvas }
+            val now: java.awt.Component = small ?: canvas; val before = under
+            fun send(to: java.awt.Component, what: Int) { if (to.isShowing) { val from = to.locationOnScreen; to.dispatchEvent(MouseEvent(to, what, System.currentTimeMillis(), mask, px - from.x, py - from.y, px, py, clicks, false, if (what == kind) button else 0)) } }
+            if (before !== now && held == 0) { before?.let { send(it, MouseEvent.MOUSE_EXITED) }; send(now, MouseEvent.MOUSE_ENTERED); under = now }
+            send(if (held != 0 && before != null) before else now, kind)
+        }
     }
+    private var under: java.awt.Component? = null
     private fun moved() = tell(if (held != 0) MouseEvent.MOUSE_DRAGGED else MouseEvent.MOUSE_MOVED)
 
     fun wait(seconds: Double) { repeat((seconds * pace).toInt()) { frame() } }

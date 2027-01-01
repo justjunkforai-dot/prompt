@@ -4,9 +4,11 @@ import com.transformer.anyformat.MusicSamples
 import com.transformer.anyformat.core.Paths
 import com.transformer.anyformat.music.ForYou
 import com.transformer.anyformat.music.Lyrics
+import com.transformer.anyformat.music.Mix
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Replay
 import com.transformer.anyformat.music.Taste
+import com.transformer.anyformat.music.Tune
 import com.transformer.anyformat.pc.Walk
 import com.transformer.anyformat.ui.Keys
 import com.transformer.anyformat.ui.Words
@@ -25,11 +27,12 @@ object Film {
             val (wide, high) = System.getProperty("film.size").split('x').map { it.toInt() }
             window.setBounds(0, 0, wide, high)
             listened()
-            Walk.pretend(MusicSamples.mixes.take(2))
-            val songs = MusicSamples.songs(41) + MusicSamples.songs(38)
+            Walk.pretend(MusicSamples.mixes.take(2).map(::named))
+            MusicStore.replace(MusicStore.all.let { all -> all.copy(liked = all.liked.map(::named), recent = all.recent.map(::named), playlists = all.playlists.map { it.copy(tunes = it.tunes.map(::named)) }) })
+            val songs = MusicSamples.songs(60)
             val to = File(Paths.documents, "Songs").apply { mkdirs() }
             for (name in listOf("film-a.wav", "film-b.wav")) File(music, name).copyTo(File(to, name), true)
-            songs.forEachIndexed { n, tune -> Words.keep(tune, words) }
+            songs.take(12).forEachIndexed { n, tune -> Words.keep(tune, if (n % 2 == 0) words else others) }
             MusicStore.replace(MusicStore.all.copy(downloads = songs.associate { it.id to MusicStore.Download(it, "Songs/film-${if (it.key.removePrefix("song").toInt() % 2 == 0) "a" else "b"}.wav", "wav", "original") }))
             Keys.zoomBy(4)
             delay(6000)
@@ -41,6 +44,10 @@ object Film {
         com.transformer.anyformat.main(arrayOf("--walk", out.path))
     }
 
+    /** Every song of the samples is from "First Songs", which looks odd in a row. */
+    private fun named(tune: Tune) = if (tune.kind != "song" || tune.source != "youtube") tune else tune.copy(album = MusicSamples.album(tune.key.removePrefix("song").toIntOrNull() ?: 0).title)
+    private fun named(mix: Mix) = mix.copy(tunes = mix.tunes.map(::named))
+
     /** Two months of listening that nobody did, for the look back. */
     private fun listened() {
         val songs = MusicSamples.songs(24); val days = Replay.Days(); val today = days.day(System.currentTimeMillis())
@@ -50,9 +57,11 @@ object Film {
     }
 
     private const val BAR = 4 * 60 / 94.0
-    private val words = Lyrics(listOf("City lights are folding into morning", "Every street is humming out of tune", "You and I, we never needed warning", "Chasing down the shadow of the moon", "",
+    private val words = Lyrics(listOf("City lights are folding into morning", "Every street is humming out of tune", "You and I, we never needed warning", "Chasing down the shadow of the moon",
         "So turn it up, let the night come closer", "Turn it up until the windows glow", "We could be the last ones under neon", "Nowhere we should be, nowhere to go", "", "Hold on to the sound", "Hold on to the sound", "All the quiet roads are running homeward", "All the radios are singing low",
         "I can hear the summer in the static", "I can hear you everywhere I go", "", "So turn it up, let the night come closer", "Turn it up until the windows glow").mapIndexed { n, line -> Lyrics.Line(BAR * (n + 1.5), line) }, true, "the film")
+
+    private val others = Lyrics(listOf("Meet me where the harbour lights are burning", "Salt upon the air and on your sleeve", "All the little boats are slowly turning", "No one in the world would have to leave", "Stay until the tide", "Stay until the tide", "", "Every wave is carrying a story", "Every story ends beside the sea").mapIndexed { n, line -> Lyrics.Line(0.9 + n * 4, line) }, true, "the film")
 
     private fun Studio.scene() {
         wait(0.5); note("home")
@@ -62,18 +71,19 @@ object Film {
         note("queue"); click("now-queue"); wait(1.5)
         note("lyrics beside"); click("now-lyrics"); wait(1.8); click("now-lyrics"); wait(0.5)
         note("player"); click("mini-player"); wait(2.2)
-        note("lyrics"); click("now-lyrics"); wait(5.2)
-        note("next"); click("now-next"); wait(2.6)
+        note("lyrics"); click("now-lyrics"); wait(0.25); move(1010.0, 1035.0); wait(5.6)
+        note("next"); click("now-next"); wait(0.5); move(1010.0, 1035.0); wait(3.0)
         click("now-lyrics"); wait(1.2)
-        note("record"); move(1920 * 0.5, 1080 * 0.36); down(); wait(0.75); up(); wait(3.0)
+        note("record"); move(1920 * 0.5, 1080 * 0.36); down(); wait(0.75); up(); wait(3.2)
         note("back"); press(KeyEvent.VK_ESCAPE); wait(0.9)
-        note("palette"); press(KeyEvent.VK_K, ctrl = true); wait(0.5); type("mila"); wait(1.0)
-        println("FILM names " + names().joinToString(" "))
-        press(KeyEvent.VK_ENTER); wait(1.8)
-        println("FILM names " + names().joinToString(" "))
-        note("files"); click("side-files"); wait(1.5)
-        note("replay"); click("side-replay"); wait(2.2); roll(6); wait(1.2)
-        note("mini"); press(KeyEvent.VK_M, ctrl = true); wait(2.0)
+        note("palette"); press(KeyEvent.VK_K, ctrl = true); wait(0.5); type("mila"); wait(0.9)
+        note("artist"); click("offer-Mila Storm"); wait(1.6)
+        move(1100.0, 640.0); roll(6); wait(0.9)
+        note("album"); click("card-The Distance Between Two Cities at Night"); wait(1.8)
+        note("files"); click("side-files"); wait(1.2)
+        click("Holiday.zip"); wait(1.8)
+        note("replay"); click("side-replay"); wait(1.0); click("All time"); wait(1.8); move(1100.0, 640.0); roll(6); wait(1.2)
+        note("mini"); press(KeyEvent.VK_M, ctrl = true); wait(0.9); move(1740.0, 930.0); wait(1.3)
         note("home again"); click("side-home"); wait(1.5); note("end")
     }
 }
