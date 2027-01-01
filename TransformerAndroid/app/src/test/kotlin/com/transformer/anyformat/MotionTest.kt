@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -43,6 +44,33 @@ class MotionTest : PlayerFilms() {
     private fun show(content: @Composable BoxScope.() -> Unit) {
         rule.mainClock.autoAdvance = false
         rule.setContent { TransformerTheme { Box(Modifier.fillMaxSize().background(Theme.ink)) { content() } } }
+    }
+
+    /** What a pen covers is filled on phones, see [along]. That has to look like the pen itself. */
+    @Test fun theSignLooksAsIfItWasDrawnWithAPen() {
+        fun paint(draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit): IntArray {
+            val picture = androidx.compose.ui.graphics.ImageBitmap(400, 400)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(picture), androidx.compose.ui.geometry.Size(400f, 400f), draw)
+            return IntArray(400 * 400).also { picture.asAndroidBitmap().getPixels(it, 0, 400, 0, 0, 400, 400) }
+        }
+        fun far(a: IntArray, b: IntArray) = a.indices.sumOf { n -> listOf(0, 8, 16, 24).sumOf { kotlin.math.abs((a[n] shr it and 255) - (b[n] shr it and 255)) } } / (4.0 * a.size)
+        val blue = androidx.compose.ui.graphics.SolidColor(Color(0xFF35DBFF))
+        val round = androidx.compose.ui.graphics.StrokeCap.Round
+        // The thinnest one in the app is four pixels wide on a small screen: ten here.
+        for (wide in listOf(10f, 30f, 146f)) {
+            fun penned(filled: Boolean) = paint { scale(0.39f, 0.39f, Offset.Zero) { if (filled) along(Streams.line, blue, 0.8f, wide, round) else drawPath(Streams.line, blue, 0.8f, androidx.compose.ui.graphics.drawscope.Stroke(wide, cap = round)) } }
+            val old = penned(false); val new = penned(true)
+            val difference = far(old, new)
+            println("CHECKED a line $wide wide: ${"%.3f".format(difference)} different, and an empty picture ${"%.1f".format(far(old, IntArray(old.size)))}")
+            assertTrue("$wide wide: $difference", difference < 0.15 && far(old, IntArray(old.size)) > 20 * difference)
+        }
+        // And the whole sign is there: blue on the left, orange on the right, and violet below.
+        val sign = paint { streams(400f) }
+        fun at(x: Int, y: Int) = sign[y * 400 / 1024 * 400 + x * 400 / 1024].let { Triple(it shr 16 and 255, it shr 8 and 255, it and 255) }
+        println("CHECKED the sign: ${at(290, 292)} ${at(740, 292)} ${at(512, 720)}")
+        assertTrue(at(290, 292).let { it.third > 200 && it.first < 110 })
+        assertTrue(at(740, 292).let { it.first > 200 && it.third < 150 })
+        assertTrue(at(512, 720).let { it.third > 180 && it.second < 110 })
     }
 
     @Test fun coverStage() {

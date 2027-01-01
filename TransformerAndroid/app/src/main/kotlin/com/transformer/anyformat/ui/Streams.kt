@@ -6,9 +6,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -22,6 +22,7 @@ internal object Streams {
     val cool = listOf(Color(0xFF35DBFF), Color(0xFF4F7BFF), Color(0xFF8B4DFF), Color(0xFFA24BFF))
     val warm = listOf(Color(0xFFFFA257), Color(0xFFFF4F8B), Color(0xFFC445DE), Color(0xFF8B4DFF))
     private fun brush(colors: List<Color>) = Brush.linearGradient(0f to colors[0], 0.41f to colors[1], 0.8f to colors[2], 1f to colors[3], start = Offset(196f, 260f), end = Offset(512f, 812f))
+    private val dark = SolidColor(Color.Black)
     private val coolBrush = brush(cool); private val warmBrush = brush(warm)
 
     /** The way of the left stream: in from the side, around the corner and down. */
@@ -40,13 +41,12 @@ internal object Streams {
 
     /** [left] and [right] are how far each stream has come, [tail] what has already flown on. */
     fun DrawScope.draw(left: Float, right: Float, tail: Float, wide: Float, light: Float) {
-        val round = Stroke(WIDE * wide, cap = StrokeCap.Round)
-        if (left > tail) drawPath(if (left >= 1f && tail <= 0f) line else piece(first, tail, left), coolBrush, light, round)
+        if (left > tail) along(if (left >= 1f && tail <= 0f) line else piece(first, tail, left), coolBrush, light, WIDE * wide, StrokeCap.Round)
         if (right <= tail) return
         val way = if (right >= 1f && tail <= 0f) line else piece(second, tail, right)
         // The shadow of the right one on the left one.
-        if (left > 0.3f && wide == 1f) clipPath(edge) { scale(-1f, 1f, Offset(512f, 0f)) { for (more in shadows) drawPath(way, Color.Black, 0.10f * light, Stroke(WIDE + more, cap = StrokeCap.Round)) } }
-        scale(-1f, 1f, Offset(512f, 0f)) { drawPath(way, warmBrush, light, round) }
+        if (left > 0.3f && wide == 1f) clipPath(edge) { scale(-1f, 1f, Offset(512f, 0f)) { for (more in shadows) along(way, dark, 0.10f * light, WIDE + more, StrokeCap.Round) } }
+        scale(-1f, 1f, Offset(512f, 0f)) { along(way, warmBrush, light, WIDE * wide, StrokeCap.Round) }
     }
     private val shadows = floatArrayOf(84f, 60f, 38f, 18f)
 }

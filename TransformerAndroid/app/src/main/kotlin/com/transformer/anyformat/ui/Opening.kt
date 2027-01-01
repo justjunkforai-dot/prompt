@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.core.App
@@ -112,7 +111,7 @@ internal fun Modifier.opensUp(): Modifier = if (Opening.isOver) this else graphi
         val rim = open * (1 - flight).pow(0.6f)
         val colors = Streams.cool.take(3) + Streams.warm.take(3).reversed()
         val brush = Brush.horizontalGradient(colors, center.x - 320 * scale.coerceAtMost(size.width / 300), center.x + 320 * scale.coerceAtMost(size.width / 300))
-        for ((wide, light) in RIMS) drawPath(hole, brush, rim * light, Stroke(wide.dp.toPx()))
+        for ((wide, light) in RIMS) along(hole, brush, rim * light, wide.dp.toPx())
     })
 }
 private val RIMS = listOf(30f to 0.06f, 16f to 0.12f, 7f to 0.28f, 2.2f to 0.95f)

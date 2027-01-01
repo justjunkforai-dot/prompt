@@ -46,6 +46,7 @@ ui/Keep.kt
 ui/Screen.kt
 ui/Plain.kt
 ui/Reel.kt
+ui/Outline.kt
 core/StillEncoder.kt
 core/SelfCheck.kt
 music/Board.kt
