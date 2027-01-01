@@ -2,6 +2,7 @@ package com.transformer.anyformat.ui
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,13 +46,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.transformer.anyformat.R
 import com.transformer.anyformat.core.App
 import com.transformer.anyformat.music.Tiles
+import com.transformer.anyformat.music.Widgets.Kind as Kinds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** One of the app's widgets, as Android knows it. */
 private class Kind(val info: AppWidgetProviderInfo, val name: String, val about: String, val picture: ImageBitmap?)
+
+/** Android reads it out itself since version 12. */
+private fun about(info: AppWidgetProviderInfo): String {
+    if (Build.VERSION.SDK_INT >= 31) return info.loadDescription(App.context)?.toString() ?: ""
+    return App.context.getString(when (Kinds.entries.firstOrNull { it.provider.java.name == info.provider.className } ?: return "") {
+        Kinds.now -> R.string.widget_now_about; Kinds.vinyl -> R.string.widget_vinyl_about; Kinds.play -> R.string.widget_play_about; Kinds.mixes -> R.string.widget_mixes_about
+        Kinds.fresh -> R.string.widget_fresh_about; Kinds.quick -> R.string.widget_quick_about; Kinds.one -> R.string.widget_one_about
+    })
+}
 
 /** How the widgets get onto the home screen. */
 @Composable internal fun WidgetsPage() {
@@ -61,7 +73,7 @@ private class Kind(val info: AppWidgetProviderInfo, val name: String, val about:
     LaunchedEffect(Unit) {
         val (found, count) = withContext(Dispatchers.IO) {
             val all = runCatching { manager.getInstalledProvidersForPackage(App.context.packageName, null) }.getOrNull().orEmpty()
-            all.map { Kind(it, it.loadLabel(App.context.packageManager), it.loadDescription(App.context)?.toString() ?: "", runCatching { it.loadPreviewImage(App.context, 0)?.toBitmap()?.asImageBitmap() }.getOrNull()) } to
+            all.map { Kind(it, it.loadLabel(App.context.packageManager), about(it), runCatching { it.loadPreviewImage(App.context, 0)?.toBitmap()?.asImageBitmap() }.getOrNull()) } to
                 all.sumOf { one -> runCatching { manager.getAppWidgetIds(one.provider).size }.getOrDefault(0) }
         }
         kinds = found

@@ -13,6 +13,7 @@ import com.transformer.anyformat.engine.Bench.until
 import com.transformer.anyformat.engine.Bench.wave
 import com.transformer.anyformat.music.Deck
 import com.transformer.anyformat.music.PcDeck
+import com.transformer.anyformat.music.Speaker
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -59,6 +60,26 @@ class DeckTest {
         assertEquals(listOf("ready join0.wav", "ended join0.wav", "ready join1.wav", "arrived join1.wav", "ended join1.wav", "ready join2.wav", "arrived join2.wav", "ended join2.wav"), diary.lines)
         assertEquals(Deck.Status.paused, main { deck.status })
         assertEquals(lengths[2] / RATE.toDouble(), main { deck.time }, 0.001)
+    }
+
+    /** What follows can't be played. The song before it doesn't suffer from that, and it's told when it's over. */
+    @Test fun aBrokenOneNextDoesNotStopThisOne() {
+        val good = wave("good.wav", 40_000, value = noise(3)); val bad = File(Bench.folder, "bad.mp3").apply { writeBytes(ByteArray(5000) { (it * 7).toByte() }) }
+        val diary = Diary()
+        val first = disc(good); val second = disc(bad)
+        val deck = made(diary) { advances = true; put(first); line(second); play() }
+        until("ready") { deck.status == Deck.Status.playing }
+        val all = hear(24_000)
+        assertTrue(all.any { abs(it) > 0.1f })
+        // From here on it can't know whether there's more, so this takes what there is.
+        var rest = 0
+        fun on() { val part = FloatArray(960); Speaker.mix(part, 480); if (part.any { it != 0f }) rest += 480 }
+        until("the news") { on(); diary.lines.any { "broke ${second.tune.title}" in it } }
+        assertTrue(rest in 15_360..16_320) { "$rest of 16000 frames were still heard" }
+        assertTrue(main { deck.disc } === first && diary.changes.last() == Deck.Status.playing) { "${diary.lines} ${diary.changes}" }
+        main { deck.drop(second) }
+        until("its end: ${diary.lines}") { on(); "ended ${first.tune.title}" in diary.lines }
+        assertEquals(1, diary.lines.count { it == "ended ${first.tune.title}" })
     }
 
     @Test fun joinsWhatWasPacked() {

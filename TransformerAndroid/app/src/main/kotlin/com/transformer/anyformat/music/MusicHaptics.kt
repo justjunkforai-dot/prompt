@@ -175,7 +175,7 @@ object MusicHaptics {
             var at = -ahead
             val left = mine.filter { it.at >= at - 8 }
             if (left.isEmpty()) return null
-            if (!skill.isRich) return VibrationEffect.createWaveform(LongArray(left.size * 2).also { all -> for ((n, tap) in left.withIndex()) { all[n * 2] = max(0.0, tap.at - at).toLong(); all[n * 2 + 1] = tap.length.toLong(); at = (tap.at + tap.length).toDouble() } }, -1)
+            if (!skill.isRich || Build.VERSION.SDK_INT < 30) return VibrationEffect.createWaveform(LongArray(left.size * 2).also { all -> for ((n, tap) in left.withIndex()) { all[n * 2] = max(0.0, tap.at - at).toLong(); all[n * 2 + 1] = tap.length.toLong(); at = (tap.at + tap.length).toDouble() } }, -1)
             val composition = VibrationEffect.startComposition()
             for (tap in left) { val pause = max(0, (tap.at - at).roundToInt()); composition.addPrimitive(tap.primitive, tap.scale, pause); at += pause + tap.length }
             return composition.compose()

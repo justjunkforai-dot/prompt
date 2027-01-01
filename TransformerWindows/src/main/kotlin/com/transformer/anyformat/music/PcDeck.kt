@@ -196,7 +196,8 @@ class PcDeck : Deck {
             Voice.BROKE -> {
                 val side = sides.firstOrNull { it.number == item } ?: return
                 time
-                isBroken = true; isReady = false
+                // When only the next one can't be played, this one still plays to its end, and somebody decides what comes instead.
+                if (side === now) { isBroken = true; isReady = false }
                 val cause = side.supply.problem
                 listener?.broke(this, side.disc, IOException(problem(value.toInt(), cause), cause))
                 listener?.changed(this)

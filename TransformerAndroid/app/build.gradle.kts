@@ -84,7 +84,8 @@ android {
             it.setForkEvery(6)
         }
     }
-    lint { checkReleaseBuilds = false }
+    // Only what older Androids don't have: that doesn't show before somebody with an older phone comes along.
+    lint { checkReleaseBuilds = false; checkOnly += "NewApi" }
 }
 
 chaquopy {

@@ -21,6 +21,23 @@ final class MotionTests: XCTestCase {
         for place in [CGPoint(x: 300, y: 500), CGPoint(x: 724, y: 500), CGPoint(x: 512, y: 150), CGPoint(x: 512, y: 860)] { XCTAssertFalse(Sign.whole.contains(place), "\(place)") }
     }
 
+    /// Nobody sees the app before the T opens, and nothing of the opening is left at the end.
+    @MainActor func testTheOpeningCoversTheApp() throws {
+        func look(_ time: Double) throws -> [UInt8] {
+            let page = ImageRenderer(content: Canvas { pen, size in OpeningLayer.draw(pen, size, time) }.frame(width: 200, height: 400))
+            page.scale = 1
+            let image = try XCTUnwrap(page.cgImage)
+            var dots = [UInt8](repeating: 0, count: 200 * 400 * 4)
+            let paper = try XCTUnwrap(CGContext(data: &dots, width: 200, height: 400, bitsPerComponent: 8, bytesPerRow: 800, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            paper.draw(image, in: CGRect(x: 0, y: 0, width: 200, height: 400))
+            return stride(from: 3, to: dots.count, by: 4).map { dots[$0] }
+        }
+        for time in [0, 0.1, 0.3, OpeningLayer.comes] { XCTAssertEqual(try look(time).min(), 255, "the app shows through after \(time) seconds") }
+        let end = try look(OpeningLayer.comes + OpeningLayer.flies * 0.999), rest = end.reduce(0) { $0 + Int($1) } / end.count
+        XCTAssertLessThan(rest, 12, "something is left of it")
+        print("CHECKED the colour while the app starts: \(UIColor(named: "LaunchBackground").map { "\($0)" } ?? "isn't there")")
+    }
+
     /// A page opens with the cover that was touched, however large it's needed there.
     func testCoversAreKnownInEverySize() async throws {
         func tune(_ art: String) -> Tune { var tune = Tune(kind: "album", source: "youtube", key: art, title: "A"); tune.art = art; return tune }

@@ -76,7 +76,7 @@ struct OpeningLayer: View {
             let passed = now.timeIntervalSince(last)
             // The first pictures of an app take their time.
             if time == 0, passed > 0.045, waits < 8 { waits += 1; return 0 }
-            time += min(0.034, max(0, passed))
+            time += min(0.05, max(0, passed))
             return time
         }
     }
@@ -100,12 +100,16 @@ struct OpeningLayer: View {
             .task { try? await Task.sleep(nanoseconds: 3_500_000_000); end() }
         }
     }
-    private func end() { (Self.isOver, isOver) = (true, true) }
+    private func end() {
+        // If it took too long for the flight, what's behind it still has to find its place.
+        clock.fly()
+        (Self.isOver, isOver) = (true, true)
+    }
 
     private static func soft(_ x: Double) -> Double { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
 
     static func draw(_ pen: GraphicsContext, _ size: CGSize, _ time: Double, isStill: Bool = false) {
-        let flight = min(1, max(0, (time - comes) / flies)), all = Path(CGRect(origin: .zero, size: size).insetBy(dx: -2, dy: -2)), ink = Color("LaunchBackground")
+        let flight = min(1, max(0, (time - comes) / flies)), all = Path(CGRect(origin: .zero, size: size).insetBy(dx: -2, dy: -2)), ink = Theme.charcoal
         if isStill { return pen.fill(all, with: .color(ink.opacity(1 - flight))) }
         // Everything is shown a little larger at first, and this with it.
         let side = max(209, min(min(size.width, size.height) * 0.5, 340)) / CGFloat(Nearer.much), middle = CGPoint(x: size.width / 2, y: size.height / 2)
