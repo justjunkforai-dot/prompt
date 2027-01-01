@@ -177,6 +177,36 @@ class FingerWalk : Walk() {
         done("too early")
     }
 
+    /** Songs are swiped away faster than they fly off. Each swipe is one song. */
+    @Test fun manySwipes() {
+        start("samples loop")
+        songs()
+        tap(tag("tune-Harbour"))
+        find(tag("mini-player")); sleep(2000)
+        fun song() = phone.findObject(tag("mini-player"))?.contentDescription
+        fun flick(place: Rect) {
+            val down = SystemClock.uptimeMillis(); val y = place.exactCenterY(); val far = width * 0.4f; val from = width * 0.68f
+            send(MotionEvent.ACTION_DOWN, down, down, from, y, 0.5f, 0.1f)
+            for (n in 1..5) { sleep(16); send(MotionEvent.ACTION_MOVE, down, SystemClock.uptimeMillis(), from - far * n / 5, y, 0.5f, 0.1f) }
+            send(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), from - far, y, 0.5f, 0.1f)
+        }
+        val small = find(tag("mini-player")).visibleBounds
+        val order = arrayListOf(song())
+        repeat(2) { flick(small); sleep(2500); order += song() }
+        say("finger: one after the other: ${order.joinToString()}")
+        assertTrue("each swipe should bring another song: $order", order.toSet().size == 3)
+        tap(tag("tune-Harbour")); sleep(2500)
+        flick(small); sleep(70); flick(small); taps++; sleep(2500)
+        if (song() != order[2]) lost += "one of two quick swipes on the small player: ${song()}"
+        tap(tag("tune-Harbour")); sleep(2000)
+        tap(tag("mini-player")); find(tag("now-close")); sleep(1500)
+        val cover = Rect(0, (height * 0.25f).toInt(), width, (height * 0.35f).toInt())
+        flick(cover); sleep(70); flick(cover); taps++; sleep(2500)
+        tap(tag("now-close")); find(tag("mini-player")); sleep(800)
+        if (song() != order[2]) lost += "one of two quick swipes on the cover: ${song()}"
+        done("quick swipes")
+    }
+
     /** The app was taken away by the system and comes back while its music goes on. */
     @Test fun afterRestart() {
         start()
