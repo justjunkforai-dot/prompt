@@ -136,3 +136,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
+
+// The packages in build/python only change when prepare-python.sh is run. The downloader itself changes all the time, and the app once had an old one in it.
+val newestDownloader = tasks.register<Copy>("newestDownloader") {
+    from(rootDir.resolve("../Transformer/Downloader")) { include("*.py") }
+    into(rootDir.resolve("build/python"))
+}
+tasks.matching { it.name.endsWith("PythonSources") }.configureEach { dependsOn(newestDownloader) }

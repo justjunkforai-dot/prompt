@@ -7,6 +7,8 @@ from an imported playlist; it is looked up when it's played).
 
 Sound is never re-encoded unless somebody asks for another format: the best version a site has is
 passed on as it is.
+
+The first song of what was found or opened is read ahead, so that it begins at once: see HeadStart.
 """
 import base64
 import collections
