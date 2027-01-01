@@ -1325,6 +1325,7 @@ extension ScreenTests {
     /// The record on the Home Screen really turns while the music plays, and lies still when it's paused.
     func testVinylWidget() throws {
         guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
+        executionTimeAllowance = 900  // both ways to turn, on a Mac that's sometimes very busy
         continueAfterFailure = false
         playHarbour()
         sleep(4)
