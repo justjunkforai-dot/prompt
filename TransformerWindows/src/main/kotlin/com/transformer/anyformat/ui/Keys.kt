@@ -82,7 +82,7 @@ object Keys {
         if (isBusy) return false
         if (alt) return when (key) { Key.DirectionLeft -> { Trail.back(); true }; Key.DirectionRight -> { Trail.forward(); true }; else -> false }
         // What's being looked at turns its own pages.
-        if (isForFile(key, ctrl)) return false
+        if (isForFile(key, ctrl)) return again && documents == 0 && (key == Key.Spacebar || key == Key.K || key == Key.F)
         if (again && ctrl && (key in onceWithCtrl || typing == 0 && key in onceOutside)) return true
         if (ctrl) return when (key) {
             Key.Equals, Key.Plus, Key.NumPadAdd -> { zoomBy(1); true }
