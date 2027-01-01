@@ -134,7 +134,10 @@ class FilesTest {
         assertThrows(FileNotFoundException::class.java) { door.moveDocument("Projects", ".", "Projects") }
         assertEquals(1, door.querySearchDocuments("transformer", "plan", null as Array<String>?).count)
         File(System.getProperty("fixtures"), "sample.pdf").copyTo(File(home, "a.pdf"))
-        val small = door.openDocumentThumbnail("a.pdf", Point(200, 200), CancellationSignal()).createInputStream().use { BitmapFactory.decodeStream(it) }
+        // Here a pipe is only a file: who reads too early finds nothing in it, or half a picture. A phone waits.
+        val small = door.openDocumentThumbnail("a.pdf", Point(200, 200), CancellationSignal()).let { door ->
+            generateSequence { Thread.sleep(50); door.parcelFileDescriptor.dup().use { java.io.FileInputStream(it.fileDescriptor).run { channel.position(0); readBytes() } } }.take(100).firstNotNullOfOrNull { if (it.size > 12 && String(it.takeLast(8).take(4).toByteArray(), Charsets.ISO_8859_1) == "IEND") BitmapFactory.decodeByteArray(it, 0, it.size) else null }
+        }!!
         assertTrue(small.width in 50..400)
     }
 }
