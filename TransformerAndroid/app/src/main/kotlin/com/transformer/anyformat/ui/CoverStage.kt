@@ -243,8 +243,16 @@ internal class Stage {
         wake()
         if (isRecord) press(true)
     }
-    /** A record with this cover. */
-    private suspend fun press(fades: Boolean) { val label = face; val disc = Pressing.disc(label); if (label === face) { record.show(disc, fades); recorded = label; wake() } }
+    /** A record with this cover. When a sharper one comes while it's being pressed, that one is pressed as well: otherwise there'd be none at all. */
+    private suspend fun press(fades: Boolean) {
+        while (true) {
+            val label = face
+            val disc = Pressing.disc(label)
+            if (label === face) { record.show(disc, fades); recorded = label; return wake() }
+        }
+    }
+    /** Whether there's a disc under the arm, with the cover that's shown. */
+    internal val isPressed get() = !record.isEmpty && recorded === face
     private var recorded: Levels? = null
 
     suspend fun look(big: Boolean, playing: Boolean, asRecord: Boolean) {

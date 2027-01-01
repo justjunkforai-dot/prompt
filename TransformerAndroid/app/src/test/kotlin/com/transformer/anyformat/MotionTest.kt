@@ -31,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.ui.*
+import com.transformer.anyformat.music.Tune
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The small parts that move, one by one. */
@@ -70,6 +73,25 @@ class MotionTest : PlayerFilms() {
         rule.onNodeWithTag("cover").performTouchInput { up() }
         repeat(10) { go(112); look(upper) }
         film("motion-record")
+    }
+
+    /** The sharp cover may come at any moment while the record is being made. There's always one in the end, and with that cover. */
+    @Test fun recordWithALateCover() {
+        Faces.painted = null; Covers.forget()
+        var late = 0L
+        Covers.stub = { url -> Thread.sleep(late); MusicSamples.cover(url) }
+        val without = ArrayList<Long>()
+        try {
+            for (wait in 0L..240L step 12) kotlinx.coroutines.runBlocking {
+                val tune = Tune("song", "youtube", "late$wait", "Late", "Nobody", art = "https://lh3.googleusercontent.com/$wait=w60-h60")
+                late = 0; Covers.load(tune, 48); late = wait
+                val stage = Stage()
+                kotlinx.coroutines.coroutineScope { launch { stage.show(tune, 0, false, 1080) }; launch { stage.look(true, true, true) } }
+                if (!stage.isPressed) without += wait
+            }
+        } finally { Covers.stub = null; Covers.forget() }
+        println("CHECKED records with a late cover: without a disc after $without ms")
+        assertTrue("$without", without.isEmpty())
     }
 
     @Test fun glow() {
