@@ -78,7 +78,7 @@ object Covers {
     /** Any size that's in memory, to begin with. */
     fun rough(tune: Tune): ImageBitmap? = largest[name(tune)]
     /** Whether there's any hope for a picture. */
-    fun mayExist(tune: Tune) = tune.art != null || tune.source == "file" || tune.id in MusicStore.all.downloads
+    fun mayExist(tune: Tune) = tune.art != null || tune.stills(0).isNotEmpty() || tune.source == "file" || tune.id in MusicStore.all.downloads
 
     suspend fun load(tune: Tune, size: Int): ImageBitmap? {
         ready(tune, size)?.let { return it }
@@ -113,14 +113,15 @@ object Covers {
     }
 
     private suspend fun data(tune: Tune, step: Int): ByteArray? {
-        val art = tune.art ?: return (tune.file ?: MusicStore.file(tune)?.file)?.let(::inside)
+        suspend fun still() = tune.stills(step).firstNotNullOfOrNull { fetch(it)?.takeIf(::isPicture) }
+        val art = tune.art ?: return (tune.file ?: MusicStore.file(tune)?.file)?.let(::inside) ?: still()
         if (art.startsWith("file:")) return runCatching { File(URI(art)).readBytes() }.getOrNull()
         if (art.startsWith("own:")) return Beside.data("covers", art)
         // What was put next to a download is sharp enough for lists, and for everything when there's nothing better.
         if (step <= KEPT || Offline.isOn) Beside.data("covers", art)?.let { return it }
         val url = tune.cover(step) ?: return null
         // Not every picture exists in every size.
-        return fetch(url)?.takeIf(::isPicture) ?: (if (art != url) fetch(art)?.takeIf(::isPicture) else null) ?: Beside.data("covers", art)
+        return fetch(url)?.takeIf(::isPicture) ?: (if (art != url) fetch(art)?.takeIf(::isPicture) else null) ?: Beside.data("covers", art) ?: still()
     }
     /** The cover inside of a song file. */
     private fun inside(file: File): ByteArray? {

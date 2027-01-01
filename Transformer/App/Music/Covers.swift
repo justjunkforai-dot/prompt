@@ -36,8 +36,13 @@ enum Covers {
             let known = try? await AVURLAsset(url: file).load(.commonMetadata)
             data = try? await AVMetadataItem.metadataItems(from: known ?? [], filteredByIdentifier: .commonIdentifierArtwork).first?.load(.dataValue)
         }
-        guard let data, let image = UIImage(data: data) else { return nil }
-        return await keep(image, tune, size)
+        if let image = data.flatMap(UIImage.init) { return await keep(image, tune, size) }
+        for still in tune.stills(size) where !Task.isCancelled {
+            let request = await URLRequest(url: still, cachePolicy: Offline.shared.isOn ? .returnCacheDataDontLoad : .returnCacheDataElseLoad)
+            // What isn't there is answered with a grey picture, so the number counts too.
+            if let (found, answer) = try? await session.data(for: request), (answer as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: found) { return await keep(image, tune, size) }
+        }
+        return nil
     }
 
     private static func side(_ image: UIImage) -> Double { max(image.size.width, image.size.height) * image.scale }

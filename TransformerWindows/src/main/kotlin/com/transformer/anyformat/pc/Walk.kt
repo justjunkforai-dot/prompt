@@ -25,8 +25,10 @@ import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Walks through the app like somebody with a mouse and a keyboard, and takes pictures: "Transformer.exe --walk folder", with -Dtransformer.samples=samples.
@@ -141,6 +143,20 @@ internal object Walk {
         part("home") { find("front"); for (n in 0 until 300) { if (see("Trending") != null) break; delay(100) }; delay(4000); rest(); shot("real home"); point(find("front"), 0.5f, 0.6f); repeat(9) { robot.mouseWheel(3); delay(60) }; delay(3000); shot("real home below") }
         part("YouTube") { press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); find("palette"); type("daft punk get lucky"); delay(5000); shot("real palette"); press(KeyEvent.VK_ENTER); delay(4000); if (Player.tune == null) click("Play"); plays("YouTube") }
         part("player") { press(KeyEvent.VK_F); delay(3500); shot("real player"); press(KeyEvent.VK_Y); delay(6000); shot("real lyrics") }
+        part("covers") {
+            // Songs the app picks by itself, and whether their covers come.
+            if (!Player.isOpen) press(KeyEvent.VK_F); press(KeyEvent.VK_Q)
+            for (n in 0 until 200) { if (Player.comingUp.size > 3) break; delay(100) }
+            delay(5000); shot("real queue")
+            val some = Player.comingUp.take(8).map { it.tune }
+            val without = some.filter { com.transformer.anyformat.ui.Covers.ready(it, (44 * scale).toInt()) == null }
+            notes += "covers in the queue: ${some.size - without.size} of ${some.size}"
+            for (tune in without.take(4)) {
+                val answer = withContext(Dispatchers.IO) { runCatching { (java.net.URL(tune.cover(96) ?: tune.stills(96).first()).openConnection() as java.net.HttpURLConnection).let { "${it.responseCode} ${it.contentType}" } }.getOrElse { "$it" } }
+                notes += "no cover: “${tune.title}” ${tune.kind} ${tune.source} ${tune.art} -> $answer"
+            }
+            press(KeyEvent.VK_ESCAPE)
+        }
         part("SoundCloud") { look("SoundCloud", "lofi"); plays("SoundCloud") }
         part("radio") { look("Radio stations", "jazz"); plays("radio") }
     }

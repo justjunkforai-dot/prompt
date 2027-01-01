@@ -53,7 +53,13 @@ struct Tune: Codable, Hashable, Identifiable {
         let pixels = Int(points * 3)
         if let size = art.range(of: #"=w\d+-h\d+"#, options: .regularExpression) { art.replaceSubrange(size, with: "=w\(pixels)-h\(pixels)") }
         if art.contains("sndcdn.com"), points > 60 { art = art.replacingOccurrences(of: "-large.", with: "-t500x500.") }
+        if art.contains("i.ytimg.com/vi/"), points > 60 { art = art.replacingOccurrences(of: "/mqdefault.jpg", with: "/hq720.jpg") }
         return URL(string: art)
+    }
+    /// YouTube has a still picture of everything it plays. That's shown when the cover can't be had.
+    func stills(_ points: Double) -> [URL] {
+        guard source == "youtube", kind == "song" || kind == "video" else { return [] }
+        return (points > 60 ? ["hq720", "mqdefault"] : ["mqdefault"]).compactMap { URL(string: "https://i.ytimg.com/vi/\(key)/\($0).jpg") }
     }
 
     var artistPage: Tune? { artistId.map { Tune(kind: "artist", source: "youtube", key: $0, title: artist ?? "") } }

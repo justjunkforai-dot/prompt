@@ -65,6 +65,10 @@ def art_of(t):
     return max(pictures, key=lambda p: p.get('width') or 0)['url'] if pictures else None
 
 
+# YouTube has a still picture of everything it plays, for songs that come without a cover.
+STILL = 'https://i.ytimg.com/vi/%s/mqdefault.jpg'
+
+
 def tidy(item):
     return {k: v for k, v in item.items() if v not in (None, '', [], 0, False)}
 
@@ -81,7 +85,7 @@ def song(t):
     return tidy({
         'kind': 'video' if video else 'song', 'source': 'youtube', 'id': t['videoId'], 'title': t.get('title') or 'Untitled',
         'artist': names(t.get('artists') or t.get('artist') or t.get('author')), 'artistId': first_id(t.get('artists') or t.get('author')),
-        'album': album.get('name'), 'albumId': album.get('id'), 'art': art_of(t), 'explicit': t.get('isExplicit'),
+        'album': album.get('name'), 'albumId': album.get('id'), 'art': art_of(t) or STILL % t['videoId'], 'explicit': t.get('isExplicit'),
         'duration': t.get('duration_seconds') or seconds(t.get('duration') or t.get('length')),
         'detail': '%s views' % t['views'].replace(' views', '') if isinstance(t.get('views'), str) and video else None,
         'twin': twin.get('videoId')})

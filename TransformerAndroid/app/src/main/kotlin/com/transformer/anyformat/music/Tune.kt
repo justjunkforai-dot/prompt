@@ -43,8 +43,11 @@ import kotlinx.serialization.Serializable
         var art = art ?: return null
         art = art.replace(sizes, "=w$pixels-h$pixels")
         if ("sndcdn.com" in art && pixels > 180) art = art.replace("-large.", "-t500x500.")
+        if ("i.ytimg.com/vi/" in art && pixels > 180) art = art.replace("/mqdefault.jpg", "/hq720.jpg")
         return art
     }
+    /** YouTube has a still picture of everything it plays. That's shown when the cover can't be had. */
+    fun stills(pixels: Int): List<String> = if (source != "youtube" || kind != "song" && kind != "video") emptyList() else (if (pixels > 180) listOf("hq720", "mqdefault") else listOf("mqdefault")).map { "https://i.ytimg.com/vi/$key/$it.jpg" }
 
     val artistPage: Tune? get() = artistId?.let { Tune("artist", "youtube", it, artist ?: "") }
     val albumPage: Tune? get() = albumId?.let { Tune("album", "youtube", it, album ?: "", art = art) }

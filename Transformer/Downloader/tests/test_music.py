@@ -189,6 +189,7 @@ class Finding(unittest.TestCase):
         t = {'resultType': 'song', 'videoId': 'abc', 'title': 'T', 'artists': [{'name': 'A', 'id': 'UC1'}, {'name': 'B', 'id': None}], 'album': {'name': 'L', 'id': 'MPRE1'},
              'duration': '3:05', 'thumbnails': [{'url': 'small', 'width': 60}, {'url': 'big', 'width': 120}]}
         self.assertEqual(music.thing(t), {'kind': 'song', 'source': 'youtube', 'id': 'abc', 'title': 'T', 'artist': 'A, B', 'artistId': 'UC1', 'album': 'L', 'albumId': 'MPRE1', 'art': 'big', 'duration': 185})
+        self.assertEqual(music.thing({'videoId': 'abc', 'title': 'T', 'thumbnail': None})['art'], 'https://i.ytimg.com/vi/abc/mqdefault.jpg')
         self.assertEqual(music.thing({'title': 'Al', 'browseId': 'MPRE2', 'year': '2020', 'type': 'Single'})['detail'], 'Single · 2020')
         self.assertEqual(music.thing({'title': 'Who', 'browseId': 'UCx', 'subscribers': '3M'})['kind'], 'artist')
         self.assertEqual(music.thing({'title': 'P', 'playlistId': 'VLPL1'})['id'], 'PL1')

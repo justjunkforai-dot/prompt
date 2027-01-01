@@ -108,6 +108,16 @@ class MusicListsTest : ScreenTest() {
         assertNull(done { Covers.load(tune.copy(art = "https://art.example/98"), 200) })
         assertNull(done { Covers.load(named("without a cover"), 200) })
 
+        // A cover that can't be had: YouTube's still picture takes its place, the smaller one where there's no large one.
+        val wanted = ArrayList<String>()
+        Covers.stub = { synchronized(wanted) { wanted += it }; if ("mqdefault" in it) MusicSamples.cover(it) else null }
+        assertNotNull(done { Covers.load(tune.copy(key = "gone", art = "https://art.example/97"), 200) })
+        assertEquals(listOf("https://art.example/97", "https://i.ytimg.com/vi/gone/hq720.jpg", "https://i.ytimg.com/vi/gone/mqdefault.jpg"), wanted)
+        assertTrue(Covers.mayExist(named("never had one")))
+        assertNotNull(done { Covers.load(named("never had one"), 48) })
+        assertNull("SoundCloud has no such picture", done { Covers.load(Tune("song", "soundcloud", "9", "Nine"), 48) })
+        assertEquals("https://i.ytimg.com/vi/a/hq720.jpg", named("a").copy(art = "https://i.ytimg.com/vi/a/mqdefault.jpg").cover(400))
+
         // A song that's kept has its cover without internet.
         Covers.stub = MusicSamples::cover
         val kept = tune.copy(key = "kept", art = "https://art.example/21")
