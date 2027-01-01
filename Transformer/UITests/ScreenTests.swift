@@ -791,7 +791,7 @@ extension ScreenTests {
     /// Beside the lyrics the buttons go away after five seconds. Whoever touches one while it fades means that button; later a touch only brings them back.
     func testFadingButtons() throws {
         continueAfterFailure = false
-        start(["-samples"])
+        start(["-samples", "-fade-seconds", "6"])
         XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
         app.buttons["Library"].firstMatch.tap()
         XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
@@ -807,7 +807,7 @@ extension ScreenTests {
         func center(_ name: String) -> XCUICoordinate { let place = app.buttons[name].frame; return origin.withOffset(CGVector(dx: place.midX, dy: place.midY)) }
         let queue = center("now-queue"), lyrics = center("now-lyrics"), words = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
         var opened: [Double: Bool] = [:]
-        for wait in [3.5, 4.6, 4.8, 5.0, 5.1, 5.2, 5.3, 5.4, 9] {
+        for wait in [0.3, 5.5, 6, 13] {
             // To the lyrics, whether the buttons are there or not.
             for _ in 0..<5 where !(app.buttons["now-lyrics"].exists && app.buttons["now-lyrics"].isSelected) { lyrics.tap(); usleep(900_000) }
             sleep(1)
@@ -822,8 +822,10 @@ extension ScreenTests {
             print("CHECKED fading buttons: touched between \(wait) and \(String(format: "%.1f", took)) s: \(isQueue ? "the queue opened" : app.buttons["now-queue"].exists ? "the buttons came back" : "NOTHING")")
             XCTAssert(app.buttons["now-queue"].exists, "after a touch the buttons are there")
         }
-        XCTAssertEqual(opened[3.5], true, "the queue opens")
-        XCTAssertEqual(opened[9], false, "a touch on nothing only brings the buttons back")
+        XCTAssertEqual(opened[0.3], true, "the queue opens")
+        XCTAssertEqual(opened[5.5], true, "while they fade")
+        XCTAssertEqual(opened[6], true, "while they fade")
+        XCTAssertEqual(opened[13], false, "a touch on nothing only brings the buttons back")
     }
 
     /// Everything that moves, one after the other.

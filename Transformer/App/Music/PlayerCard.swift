@@ -152,7 +152,8 @@ struct PlayerCard: View {
             for entry in player.comingUp.prefix(9) where !Task.isCancelled { _ = await Covers.load(entry.tune, 46) }
         }
         .task(id: quiet) {
-            if quiet { try? await Task.sleep(nanoseconds: 450_000_000) }
+            // The robot's touches arrive seconds late, so for it they fade longer.
+            if quiet { try? await Task.sleep(nanoseconds: UInt64(max(0.45, UserDefaults.standard.double(forKey: "fade-seconds")) * 1_000_000_000)) }
             if !Task.isCancelled { gone = quiet }
         }
         .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
