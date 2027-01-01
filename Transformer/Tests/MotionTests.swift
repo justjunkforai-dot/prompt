@@ -49,7 +49,7 @@ final class MotionTests: XCTestCase {
         for (size, insets) in phones {
             for side in [CardState.Side.cover, .lyrics, .queue] {
                 for quiet in [false, true] {
-                    let plan = CardPlan(size, insets, side: side, quiet: quiet, nameHeight: 54), at = "\(size) \(side) \(quiet)"
+                    let plan = CardPlan(size, insets, side: side, quiet: quiet, gone: quiet, nameHeight: 54), at = "\(size) \(side) \(quiet)"
                     let screen = CGRect(origin: .zero, size: size).insetBy(dx: -0.5, dy: -0.5)
                     XCTAssert(screen.contains(plan.cover), "cover \(plan.cover) \(at)")
                     XCTAssert(screen.contains(plan.names), "names \(plan.names) \(at)")

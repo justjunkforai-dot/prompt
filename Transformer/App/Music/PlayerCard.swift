@@ -47,14 +47,16 @@ struct CardPlan {
     var side: CardState.Side
     /// The controls have stepped aside for the lyrics.
     var quiet: Bool
+    /// They're out of sight, and only now they move out of the way.
+    var gone: Bool
     var names: CGRect
     var cover: CGRect
     var stage: CGRect
     var controls: CGRect
     static let controlsHeight: CGFloat = 236
 
-    init(_ size: CGSize, _ insets: EdgeInsets, side: CardState.Side, quiet: Bool, nameHeight: CGFloat) {
-        (self.size, self.insets, self.side, self.quiet) = (size, insets, side, quiet)
+    init(_ size: CGSize, _ insets: EdgeInsets, side: CardState.Side, quiet: Bool, gone: Bool, nameHeight: CGFloat) {
+        (self.size, self.insets, self.side, self.quiet, self.gone) = (size, insets, side, quiet, gone)
         let top = insets.top + 12, bottom = max(insets.bottom, 14)
         if size.width > size.height * 1.05 {
             // Lying down: the cover on the left, the rest on the right.
@@ -85,7 +87,7 @@ struct CardPlan {
             names = CGRect(x: edge + small + 14, y: cover.midY - nameHeight / 2, width: wide - small - 14, height: nameHeight)
             let away = quiet && side == .lyrics
             stage = CGRect(x: edge, y: cover.maxY + 10, width: wide, height: (away ? size.height : controls.minY - 2) - cover.maxY - 10)
-            if away { controls.origin.y = size.height + 30 }
+            if away, gone { controls.origin.y = size.height + 30 }
         }
     }
 }
@@ -98,6 +100,8 @@ struct PlayerCard: View {
     @State private var home = CGRect.zero
     @State private var last: Tune?
     @State private var quiet = false
+    /// A little later than [quiet]: a finger that's on its way means the button it saw.
+    @State private var gone = false
     @State private var equalizer = false
     /// Nothing moves: then the corners can be the screen's own.
     @State private var isResting = false
@@ -147,6 +151,10 @@ struct PlayerCard: View {
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             for entry in player.comingUp.prefix(9) where !Task.isCancelled { _ = await Covers.load(entry.tune, 46) }
         }
+        .task(id: quiet) {
+            if quiet { try? await Task.sleep(nanoseconds: 450_000_000) }
+            if !Task.isCancelled { gone = quiet }
+        }
         .task(id: player.comingUp.first?.tune.id) { if card.isHere, let next = player.comingUp.first?.tune, let image = await Covers.load(next, 360) { await Liquid.prepare(image) } }
     }
 
@@ -156,7 +164,7 @@ struct PlayerCard: View {
         let up = card.isUp, still = UIAccessibility.isReduceMotionEnabled
         let part = min(1, max(0, down) / size.height)
         let whole = CGRect(origin: .zero, size: size), rect = up ? whole.offsetBy(dx: 0, dy: max(0, down)) : still ? whole : home
-        let plan = CardPlan(size, insets, side: card.side, quiet: quiet, nameHeight: min(nameHeight, 80))
+        let plan = CardPlan(size, insets, side: card.side, quiet: quiet, gone: quiet && gone, nameHeight: min(nameHeight, 80))
         let corner: CGFloat = !up ? min(MiniPlayer.radius, rect.height / 2) : isResting && down <= 0 ? 0 : insets.top > 24 || insets.leading > 24 ? 50 : 14
         return ZStack(alignment: .topLeading) {
             Color.black.opacity(up ? 0.55 * (1 - part) : 0).frame(width: size.width, height: size.height).allowsHitTesting(up)

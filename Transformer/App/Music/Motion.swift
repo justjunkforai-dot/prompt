@@ -97,6 +97,7 @@ struct SkipButton: View {
     var back = false
     var size: CGFloat = 30
     var room: CGFloat = 76
+    var touched: () -> Void = {}
     @State private var count = 0
     @State private var winding: Task<Void, Never>?
     @State private var wound = false
@@ -105,6 +106,7 @@ struct SkipButton: View {
         Button {
             guard !wound else { return wound = false }
             count += 1
+            touched()
             Feel.tap()
             if back { Player.shared.previous() } else { Player.shared.next() }
         } label: { SkipGlyph(count: count, size: size, back: back) }
@@ -116,6 +118,7 @@ struct SkipButton: View {
                     try? await Task.sleep(nanoseconds: 550_000_000)
                     while !Task.isCancelled {
                         wound = true
+                        touched()
                         Feel.tick()
                         Player.shared.seek(to: Player.shared.clock.time + (back ? -3 : 3))
                         try? await Task.sleep(nanoseconds: 240_000_000)

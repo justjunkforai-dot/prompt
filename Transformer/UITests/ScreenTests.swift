@@ -788,6 +788,44 @@ extension ScreenTests {
         XCTAssert(lost.isEmpty, "the small player didn't answer: \(lost)")
     }
 
+    /// Beside the lyrics the buttons go away after five seconds. Whoever touches one while it fades means that button; later a touch only brings them back.
+    func testFadingButtons() throws {
+        continueAfterFailure = false
+        start(["-samples"])
+        XCTAssert(app.buttons["music-search"].waitForExistence(timeout: 20))
+        app.buttons["Library"].firstMatch.tap()
+        XCTAssert(app.buttons["library-On this iPhone"].waitForExistence(timeout: 10))
+        app.buttons["library-On this iPhone"].tap()
+        XCTAssert(app.buttons["tune-Harbour"].waitForExistence(timeout: 20))
+        app.buttons["tune-Harbour"].tap()
+        XCTAssert(app.buttons["mini-player"].waitForExistence(timeout: 20))
+        sleep(1)
+        app.buttons["mini-player"].tap()
+        XCTAssert(app.buttons["now-lyrics"].waitForExistence(timeout: 10))
+        sleep(1)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func center(_ name: String) -> XCUICoordinate { let place = app.buttons[name].frame; return origin.withOffset(CGVector(dx: place.midX, dy: place.midY)) }
+        let queue = center("now-queue"), lyrics = center("now-lyrics"), words = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        var opened: [Double: Bool] = [:]
+        for wait in [3.5, 4.6, 4.8, 5.0, 5.1, 5.2, 5.3, 5.4, 9] {
+            // To the lyrics, whether the buttons are there or not.
+            for _ in 0..<5 where !(app.buttons["now-lyrics"].exists && app.buttons["now-lyrics"].isSelected) { lyrics.tap(); usleep(900_000) }
+            sleep(1)
+            words.tap()
+            let began = Date()
+            usleep(UInt32(wait * 1_000_000))
+            queue.tap()
+            let took = Date().timeIntervalSince(began)
+            sleep(1)
+            let isQueue = app.buttons["now-queue"].exists && app.buttons["now-queue"].isSelected
+            opened[wait] = isQueue
+            print("CHECKED fading buttons: touched between \(wait) and \(String(format: "%.1f", took)) s: \(isQueue ? "the queue opened" : app.buttons["now-queue"].exists ? "the buttons came back" : "NOTHING")")
+            XCTAssert(app.buttons["now-queue"].exists, "after a touch the buttons are there")
+        }
+        XCTAssertEqual(opened[3.5], true, "the queue opens")
+        XCTAssertEqual(opened[9], false, "a touch on nothing only brings the buttons back")
+    }
+
     /// Everything that moves, one after the other.
     func testMotion() throws {
         continueAfterFailure = false

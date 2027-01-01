@@ -146,6 +146,8 @@ struct NowPlayingFace: View {
     @State private var touches = 0
 
     private var isLyrics: Bool { card.side == .lyrics }
+    /// While they fade away the buttons still count, at the place where they were.
+    private var isAway: Bool { isLyrics && plan.quiet && plan.gone }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -156,9 +158,10 @@ struct NowPlayingFace: View {
             // These have a fixed place, so the letters can't grow without end.
             names.dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: plan.names.width, height: plan.names.height).offset(x: plan.names.minX, y: plan.names.minY)
             controls.dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: plan.controls.width, height: plan.controls.height)
-                .opacity(quiet && isLyrics ? 0 : 1).allowsHitTesting(!(quiet && isLyrics)).accessibilityHidden(quiet && isLyrics)
+                // What can't be seen at all can't be touched either, so a trace stays until they're gone.
+                .opacity(isAway ? 0 : quiet && isLyrics ? 0.02 : 1).allowsHitTesting(!isAway).accessibilityHidden(isAway)
                 .offset(x: plan.controls.minX, y: plan.controls.minY)
-            if quiet, isLyrics {
+            if isAway {
                 // A touch where the controls were brings them back, and so does pulling there.
                 let lies = plan.size.width > plan.size.height * 1.05
                 let room = lies ? plan.controls : CGRect(x: 0, y: plan.size.height - 150, width: plan.size.width, height: 150)
@@ -174,6 +177,7 @@ struct NowPlayingFace: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled { withAnimation(Motion.swap) { quiet = true } }
         }
+        .onChange(of: touches) { _ in if quiet { withAnimation(Motion.swap) { quiet = false } } }
         .onChange(of: isLyrics && player.isPlaying) { Awake.set("lyrics", $0) }
         .onDisappear { Awake.set("lyrics", false) }
         .onAppear { Awake.set("lyrics", isLyrics && player.isPlaying) }
@@ -209,7 +213,7 @@ struct NowPlayingFace: View {
                 .overlay(alignment: .bottomTrailing) {
                     if !player.isLive {
                         SingControl { touches += 1 }.padding(.trailing, 12).padding(.bottom, 14)
-                            .opacity(quiet ? 0 : 1).allowsHitTesting(!quiet).accessibilityHidden(quiet)
+                            .opacity(isAway ? 0 : quiet ? 0.02 : 1).allowsHitTesting(!isAway).accessibilityHidden(isAway)
                     }
                 }
                 .frame(width: plan.stage.width + 24, height: max(1, plan.stage.height)).offset(x: plan.stage.minX - 12, y: plan.stage.minY)
@@ -252,14 +256,14 @@ struct NowPlayingFace: View {
                 .frame(height: 52)
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                SkipButton(back: true, size: 31).accessibilityIdentifier("now-previous")
+                SkipButton(back: true, size: 31) { touches += 1 }.accessibilityIdentifier("now-previous")
                 Spacer(minLength: 0)
                 Button { touches += 1; Feel.tap(); player.toggle() } label: {
                     ZStack { if player.isBuffering { ProgressView().controlSize(.large).tint(.white) } else { PlayGlyph(isPlaying: player.isPlaying, size: 45) } }
                 }
                 .buttonStyle(GlowButton(size: 88)).accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("now-toggle")
                 Spacer(minLength: 0)
-                SkipButton(size: 31).accessibilityIdentifier("now-next")
+                SkipButton(size: 31) { touches += 1 }.accessibilityIdentifier("now-next")
                 Spacer(minLength: 0)
             }
             .frame(height: 92)
@@ -290,6 +294,7 @@ struct NowPlayingFace: View {
     }
 
     private func feel() {
+        touches += 1
         haptics.isOn.toggle()
         guard haptics.isOn else { return player.say("Music Haptics is off") }
         Feel.success()
