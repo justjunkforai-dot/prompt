@@ -59,12 +59,13 @@ class WidgetWalk : Walk() {
         while (room.parent?.applicationPackage == APP) room = room.parent
         val frame = room.visibleBounds
         sleep(2500); snap("92-record-player")
-        // The label in the middle of the record, which stands on the left, or in the middle when there's no room beside it.
-        val isWide = frame.width() > frame.height() * 1.5
-        val x = if (isWide) frame.left + frame.height() / 2 else frame.centerX(); val y = if (isWide || frame.width() > frame.height() * 0.9) frame.centerY() else frame.top + frame.width() / 2
-        val reach = minOf(frame.width(), frame.height()) / 9
+        // The label in the middle of the record. What the record lies on doesn't turn, so it says where that is.
+        val plate = checkNotNull(phone.findObject(By.res(APP, "plate"))) { "there's a record" }.visibleBounds
+        val x = plate.centerX(); val y = plate.centerY()
+        val reach = minOf(plate.width(), plate.height()) / 9
         val label = Rect(x - reach, y - reach, x + reach, y + reach)
-        say("the widget is ${frame.width()} × ${frame.height()} at ${frame.left}, ${frame.top}")
+        say("the widget is ${frame.width()} × ${frame.height()} at ${frame.left}, ${frame.top}, its record ${plate.width()} × ${plate.height()} at ${plate.left}, ${plate.top}")
+        assertTrue("the record is as large as it can be", plate.height() > frame.height() * 0.7)
         assertTrue("it plays", has(By.pkg(APP).desc("Pause"), 10))
         val turning = changes(label)
         say("while it plays the label changes by ${turning.joinToString { "%.1f".format(it) }}")

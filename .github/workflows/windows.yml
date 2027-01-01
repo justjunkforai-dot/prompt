@@ -7,7 +7,8 @@ permissions:
   contents: read
 # Only the newest version matters.
 concurrency:
-  group: windows-${{ github.ref }}
+  # One that does nothing mustn't stop the one that's running.
+  group: windows-${{ github.ref }}${{ contains(github.event.head_commit.message, '[no pc]') && github.run_id || '' }}
   cancel-in-progress: true
 defaults:
   run: { shell: bash }

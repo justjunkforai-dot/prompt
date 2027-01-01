@@ -166,6 +166,13 @@ class WidgetFaces(private val context: Context) {
         val shape = shape(size)
         if (now == null || look == null || shape == null) return now(board, size)
         val face = views(LAYOUTS.getValue(shape)[look.way.ordinal])
+        // Beside the words the record may have to be a little smaller than the widget is high.
+        val side = if (shape == Shape.wide) beside(size) else h
+        if (shape == Shape.wide) {
+            val above = (h - side) / 2; val margin = if (h < 120) (h - 92) / 2 else 14 + minOf(above, maxOf(0f, h - 150) / 2)
+            fun dots(dp: Float) = (dp * density).roundToInt()
+            face.setViewPadding(R.id.record, dots(above / 2), dots(above), 0, dots(above)); face.setViewPadding(R.id.words, 0, dots(margin), dots(14f), dots(margin))
+        }
         face.setImageViewBitmap(R.id.tint, glow(size, now.song.tint))
         face.setOnClickPendingIntent(android.R.id.background, door("player"))
         face.setImageViewBitmap(R.id.plate, look.plate); face.setImageViewBitmap(R.id.disc, look.disc); face.setImageViewBitmap(R.id.light, look.light)
@@ -182,7 +189,7 @@ class WidgetFaces(private val context: Context) {
         if (now.length > 0) face.setProgressBar(R.id.progress, 1000, part(now), false)
         face.button(R.id.previous, "previous", "Previous song"); face.button(R.id.next, "next", "Next song")
         // What's left of the width when the record, or the title, has what it needs.
-        val rest = if (shape == Shape.wide) w - h else w - 120
+        val rest = if (shape == Shape.wide) w - side else w - 120
         face.show(R.id.previous, rest >= if (shape == Shape.wide) 150 else 130)
         face.setImageViewResource(R.id.like, if (now.isLiked) R.drawable.sign_liked else R.drawable.w_like)
         face.show(R.id.like, rest >= if (shape == Shape.wide) 120 else 175)
@@ -198,7 +205,9 @@ class WidgetFaces(private val context: Context) {
         return face
     }
     /** Nothing when there's no room for a record. */
-    private fun shape(size: SizeF) = if (size.height < 100) null else if (size.width >= size.height * 0.93f + 166) Shape.wide else if (size.height >= 220 && size.width >= 190) Shape.tall else Shape.small
+    private fun shape(size: SizeF) = if (size.height < 100) null else if (beside(size) >= size.height * 0.73f) Shape.wide else if (size.height >= 220 && size.width >= 190) Shape.tall else Shape.small
+    /** How large the record can be when the words have their place beside it. */
+    private fun beside(size: SizeF) = minOf(size.height, (size.width - 166) / 0.93f)
     private fun needle(face: RemoteViews, look: Turntable.Look) {
         if (look.way == Turntable.Way.play || look.way == Turntable.Way.rest) for (n in HANDS.indices) face.show(HANDS[n], n == look.hand)
         face.setImageViewBitmap(ARMS[look.hand], look.arm)

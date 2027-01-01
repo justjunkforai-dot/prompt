@@ -96,6 +96,14 @@ class WidgetPictures {
                 val w = view.width / density; val h = view.height / density
                 assertTrue("$name $size: ${context.resources.getResourceEntryName(view.id)} is $w × $h", w >= 43.5f && h >= 43.5f)
                 assertTrue("$name $size: ${context.resources.getResourceEntryName(view.id)} has no name", !view.contentDescription.isNullOrEmpty())
+                // Nothing it's in may cut it off. Most buttons are only a sign with nothing around it; the one for playing is a whole disc.
+                view.getLocationInWindow(spot); val low = spot[1] + view.height - if (view.id == R.id.toggle) 0 else view.paddingBottom; var around = view.parent
+                while (around is android.view.ViewGroup) {
+                    around.getLocationInWindow(spot)
+                    val edge = spot[1] + around.height - if (around.clipToPadding) around.paddingBottom else 0
+                    assertTrue("$name $size: ${context.resources.getResourceEntryName(view.id)} is cut off by ${(low - edge) / density}", low <= edge + 0.5f * density)
+                    around = around.parent
+                }
             }
             if (view.width > 0 && view.height > 0 && view.parent is View) {
                 view.getLocationInWindow(spot)
@@ -127,6 +135,8 @@ class WidgetPictures {
         val still = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false)))
         val plain = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false, song = Board.Song("x", "A song without a cover", "Nobody", null, Board.TINT))))
         sheet("widget-vinyl", listOf(SizeF(170f, 170f) to still, SizeF(360f, 170f) to still), listOf(SizeF(360f, 380f) to still, SizeF(170f, 220f) to plain), listOf(SizeF(300f, 300f) to plain, SizeF(260f, 120f) to still))
+        // What four by two really is on phones: usually higher than one thinks.
+        sheet("widget-vinyl-4x2", listOf(SizeF(360f, 224f) to still, SizeF(320f, 190f) to still), listOf(SizeF(330f, 224f) to still, SizeF(300f, 224f) to still), listOf(SizeF(250f, 110f) to still, SizeF(360f, 240f) to plain))
     }
     /** At several moments, as a home screen draws it. */
     @Test fun theRecordMoves() {
@@ -226,7 +236,7 @@ class WidgetPictures {
             context.resources.configuration.fontScale = letters
             faces = WidgetFaces(context)
             val record = vinyl(Turntable.Way.still, BOARD.copy(now = BOARD.now!!.copy(isPlaying = false)))
-            for (w in listOf(110f, 150f, 180f, 230f, 300f, 380f, 560f, 800f)) for (h in listOf(56f, 84f, 110f, 130f, 160f, 200f, 260f, 330f, 420f, 560f)) {
+            for (w in listOf(110f, 150f, 180f, 230f, 250f, 265f, 300f, 330f, 360f, 380f, 560f, 800f)) for (h in listOf(56f, 84f, 101f, 110f, 130f, 160f, 190f, 200f, 224f, 260f, 330f, 420f, 560f)) {
                 val size = SizeF(w, h)
                 if (w >= 120) check(view(now(size), size), size, "now")
                 check(view(record(size), size), size, "vinyl")
