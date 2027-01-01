@@ -121,6 +121,7 @@ final class MusicTests: XCTestCase {
             try await Task.sleep(nanoseconds: 1_300_000_000)
             XCTAssertFalse(player.isPlaying, "paused \(wait) ms after it began, it should stay paused")
             XCTAssertEqual(player.engine.timeControlStatus, .paused, "paused \(wait) ms after it began")
+            print("CHECKED paused \(wait) ms after it began: playing \(player.isPlaying), the engine is paused: \(player.engine.timeControlStatus == .paused), \(player.clock.time) s in")
         }
         // The news itself, as if the engine had been slow.
         player.resume()
