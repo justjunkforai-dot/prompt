@@ -68,7 +68,7 @@ extension View {
 struct StepTurn<Content: View>: View {
     let side: CGFloat
     /// An even number. Once around takes two seconds.
-    var steps = 20
+    var steps = 24
     let date: Date
     @ViewBuilder let content: () -> Content
 

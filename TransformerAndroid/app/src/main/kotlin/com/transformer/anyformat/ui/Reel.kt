@@ -139,6 +139,10 @@ import kotlin.math.roundToInt
     var shrink: (() -> Unit)? = null
 }
 
+/** Only a mouse moves without touching anything. */
+internal const val filmHasMouse = false
+@Suppress("UNUSED_PARAMETER") internal fun Modifier.filmMouse(hides: Boolean, stirred: () -> Unit) = this
+
 @Composable internal fun filmStage(reel: Reel, full: Boolean, setFull: (Boolean) -> Unit): FilmStage {
     val activity = LocalActivity.current as? ComponentActivity
     val lies = LocalConfiguration.current.let { it.orientation == Configuration.ORIENTATION_LANDSCAPE && it.screenHeightDp < 500 }

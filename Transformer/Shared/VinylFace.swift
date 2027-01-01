@@ -21,7 +21,7 @@ struct VinylFace: View {
         } else { NothingVinyl(board: board, size: size) }
     }
 
-    private func player(_ now: Board.Now, _ side: CGFloat) -> some View { Turntable(now: now, side: side, pixels: size == .large ? 720 : 480, date: date, isInApp: isInApp) }
+    private func player(_ now: Board.Now, _ side: CGFloat) -> some View { Turntable(now: now, side: side, pixels: size == .large ? 720 : 480, date: date, isInApp: isInApp, inSteps: board?.inSteps == true) }
 
     private func names(_ song: Board.Song, _ title: CGFloat, _ artist: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -110,6 +110,7 @@ struct Turntable: View {
     var pixels = 540
     var date = Date()
     var isInApp = false
+    var inSteps = false
     @Environment(\.accessibilityReduceMotion) private var isCalm
     @Environment(\.widgetRenderingMode) private var mode
 
@@ -142,6 +143,15 @@ struct Turntable: View {
             if isInApp {
                 TimelineView(.animation(paused: !isTurning)) { frame in
                     picture(image).rotationEffect(.degrees((frame.date.timeIntervalSinceReferenceDate / 1.8).truncatingRemainder(dividingBy: 1) * 360))
+                }
+            } else if inSteps {
+                // The vinyl looks the same from everywhere, and the light on it stays where the lamp is. So it's enough when the middle goes around.
+                let width = side * Pressing.label * 2
+                ZStack {
+                    picture(image)
+                    if isTurning, let middle = Pressing.middle(of: image) {
+                        StepTurn(side: width, date: date) { Image(decorative: middle, scale: 1).resizable().widgetAccentedRenderingMode(.fullColor).frame(width: width, height: width) }.transition(.opacity)
+                    }
                 }
             } else {
                 ZStack { if isTurning { picture(image).turns(Spin.record).transition(.opacity) } else { picture(image).transition(.opacity) } }

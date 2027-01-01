@@ -146,6 +146,14 @@ final class WidgetTests: XCTestCase {
             let drawer = ImageRenderer(content: VinylFace(board: .sample, size: size).frame(width: box.width, height: box.height))
             XCTAssertNotNil(drawer.cgImage)
         }
+        // The other way: only the middle goes around, and it's as large as the label. Boards from before don't know it.
+        let middle = try XCTUnwrap(Pressing.middle(of: disc))
+        XCTAssertEqual(middle.width, 160)
+        var board = Board.sample
+        XCTAssertNil(Board.unpack(board.packed())?.inSteps)
+        board.inSteps = true
+        XCTAssertEqual(Board.unpack(board.packed())?.inSteps, true)
+        XCTAssertFalse(board.says(theSameAs: .sample), "the widgets have to hear about it")
     }
 
     func testColoursAreReadable() throws {

@@ -283,12 +283,22 @@ internal object Walk {
         }
         part("film") {
             if (Player.tune == null) { click("side-liked-songs"); click("tune-Harbour"); check("it plays") { Player.isPlaying } }; Player.pause()
-            com.transformer.anyformat.core.Media.ffmpeg(listOf("-filter_complex", "testsrc2=s=1280x720:d=20:r=30[v];sine=d=20[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", File(com.transformer.anyformat.core.Paths.documents, "Clip.mp4").path))
+            com.transformer.anyformat.core.Media.ffmpeg(listOf("-filter_complex", "testsrc2=s=1280x720:d=60:r=30[v];sine=d=60[a]", "-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", File(com.transformer.anyformat.core.Paths.documents, "Clip.mp4").path))
             click("side-files"); find("Clip.mp4"); click("Clip.mp4"); delay(2500); point(Rect(700f, 400f, 720f, 420f)); shot("film")
             press(KeyEvent.VK_F); delay(1200); point(Rect(700f, 420f, 720f, 440f)); delay(500); shot("film on the whole screen")
             check("a film has the whole screen") { Desk.isFull && see("bar") == null && see("side-files") == null && see("Leave full screen") != null }
             press(KeyEvent.VK_ESCAPE); delay(1200); point(Rect(700f, 400f, 720f, 420f)); delay(500); shot("film in the window again")
             check("Escape makes it small again, with everything around it") { val turn = see("Full screen"); val bar = see("bar"); !Desk.isFull && turn != null && bar != null && turn.bottom <= bar.top }
+            // With the mouse: moving it shows the buttons, a click stops and goes on, two clicks turn it.
+            check("the buttons go away by themselves") { see("Full screen") == null }
+            point(Rect(600f, 360f, 620f, 380f)); check("the mouse brings the buttons back") { see("Full screen") != null }
+            suspend fun push() { robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(30); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK) }
+            val spot = Rect(420f, 250f, 440f, 270f); point(spot); push(); delay(500)
+            check("a click stops the film") { nodes().any { it.isCalled("Film") && it.config.getOrNull(SemanticsProperties.StateDescription) == "Paused" } }
+            push(); delay(500); check("another one goes on") { nodes().any { it.isCalled("Film") && it.config.getOrNull(SemanticsProperties.StateDescription) == "Playing" } }
+            push(); delay(90); push(); delay(1200); check("two clicks make it big, and it still plays") { Desk.isFull && nodes().any { it.isCalled("Film") && it.config.getOrNull(SemanticsProperties.StateDescription) == "Playing" } }
+            check("on the whole screen the buttons go away, too") { see("Leave full screen") == null }; shot("film alone")
+            press(KeyEvent.VK_ESCAPE); delay(1000); check("small again, with its buttons") { !Desk.isFull && see("Full screen") != null }
             press(KeyEvent.VK_ALT, KeyEvent.VK_LEFT); delay(600)
         }
         part("tiny") {

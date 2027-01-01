@@ -13,15 +13,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import com.transformer.anyformat.pc.Desk
 import com.transformer.anyformat.pc.Movie
 import com.transformer.anyformat.pc.MovieView
+import java.awt.Toolkit
+import java.awt.image.BufferedImage
 import java.io.File
 import kotlin.math.max
+import kotlinx.coroutines.flow.drop
 
 /** Plays one file. Everything the screens need to know about it can be watched here. */
 @Stable class Reel(context: Context, val file: File, subtitles: List<File>, begins: Boolean = true) {
@@ -84,4 +92,26 @@ import kotlin.math.max
     LaunchedEffect(Unit) { snapshotFlow { Desk.isFull }.drop(1).collect { if (!it) leaves() } }
     stage.turn = setFull
     return stage
+}
+
+internal const val filmHasMouse = true
+private val noPointer by lazy { PointerIcon(runCatching { Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB), java.awt.Point(), "none") }.getOrElse { java.awt.Cursor.getDefaultCursor() }) }
+
+/** Moving the mouse brings the buttons back. When it [hides], the pointer isn't there either. */
+@Composable internal fun Modifier.filmMouse(hides: Boolean, stirred: () -> Unit): Modifier {
+    val stir by rememberUpdatedState(stirred)
+    return pointerInput(Unit) {
+        var last: Offset? = null; var told = 0L
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Move && event.type != PointerEventType.Enter) continue
+                // When something changes under the pointer, that's told as a movement, too.
+                val at = event.changes.first().position; val before = last; val now = System.nanoTime() / 1_000_000
+                if (before != null && (at - before).getDistance() < 1f) continue
+                last = at
+                if (now - told > 150) { told = now; stir() }
+            }
+        }
+    }.then(if (hides) Modifier.pointerHoverIcon(noPointer, overrideDescendants = true) else Modifier)
 }

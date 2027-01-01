@@ -68,6 +68,8 @@ struct Teller: TimelineProvider {
         let start = Date()
         var moments = [Moment(date: start, board: board)]
         if var later = board, let now = later.now, now.isPlaying, let ends = now.ends {
+            // Turning in steps takes many layers, and iOS doesn't give widgets much room.
+            let steps = board?.inSteps == true ? min(steps, 4) : steps
             let left = ends.timeIntervalSince(start), each = max(12, now.length / Double(steps))
             if steps > 1, left > each { for n in 1...Int(left / each) { moments.append(Moment(date: start.addingTimeInterval(Double(n) * each), board: board)) } }
             later.now?.isPlaying = false

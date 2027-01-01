@@ -17,6 +17,7 @@ struct WidgetsPage: View {
 private struct WidgetGallery: View {
     @ObservedObject private var feed = WidgetFeed.shared
     @State private var inUse: Int?
+    @AppStorage(WidgetFeed.stepsKey) private var inSteps = false
 
     private static let areHere: Bool = {
         guard let folder = Bundle.main.builtInPlugInsURL, let inside = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return false }
@@ -48,6 +49,13 @@ private struct WidgetGallery: View {
                 card(364, 170, board.now?.song) { VinylFace(board: board, size: .medium, isInApp: true) }
                 card(364, 382, board.now?.song) { VinylFace(board: board, size: .large, isInApp: true) }
             }
+            Toggle(isOn: $inSteps) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Turn it in small steps").font(.subheadline.weight(.semibold))
+                    Text("If the record stands still on your Home Screen while music plays, switch this on. Not every iOS lets a widget turn smoothly.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .padding(16).pane(18).accessibilityIdentifier("record-in-steps").onChange(of: inSteps) { Feel.tap(); feed.soon() }
             shelf("Now playing", "Play, skip and like without opening the app. The bar moves with the song.") {
                 card(170, 170, board.now?.song) { NowFace(board: board, size: .small) }
                 card(364, 170, board.now?.song) { NowFace(board: board, size: .medium) }

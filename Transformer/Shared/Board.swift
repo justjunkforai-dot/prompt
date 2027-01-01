@@ -47,6 +47,8 @@ struct Board: Codable, Equatable {
     /// The buttons that have something to play.
     var ready: [String] = []
     var haptics = false
+    /// The record turns in small steps. For an iOS in which it stands still otherwise. Older boards don't say anything about it.
+    var inSteps: Bool?
 
     /// Nothing happened between the two except that time went by.
     func says(theSameAs other: Board) -> Bool {

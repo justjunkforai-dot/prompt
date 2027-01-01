@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,6 +168,8 @@ internal object Films {
     LaunchedEffect(reel.isPlaying) { if (!reel.isPlaying) controls = true }
     LaunchedEffect(full, controls, isSmall) { bare(isSmall || full && !controls) }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // Keys that belong to the whole window turn it, too.
+    if (filmHasMouse) LaunchedEffect(full) { controls = true; busy++ }
     DisposableEffect(reel.isPlaying) { Awake.set("video", reel.isPlaying); onDispose { Awake.set("video", false) } }
 
     val aspect = reel.size.takeIf { it.width > 0 }
@@ -178,7 +181,7 @@ internal object Films {
         controls = true
         busy++
         true
-    }, Alignment.Center) {
+    }.filmMouse(full && !controls) { controls = true; busy++ }, Alignment.Center) {
         val poster by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { runCatching { Thumbs.bitmap(file, 720)?.asImageBitmap() }.getOrNull() } }
         val ratio = aspect?.let { it.width.toFloat() / it.height } ?: poster?.let { it.width.toFloat() / it.height } ?: (16f / 9)
         BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
@@ -190,22 +193,37 @@ internal object Films {
                 poster?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = fade }, contentScale = ContentScale.Crop) }
             }
         }
-        if (!isSmall) FilmTouches(reel, { controls = !controls }, { fills = it })
+        if (!isSmall) FilmTouches(reel, { controls = !controls }, { stage.turn(!full) }, { fills = it })
         Cues(reel, if (controls && !isSmall) room.calculateBottomPadding() + 104.dp else if (full || isSmall) 24.dp else room.calculateBottomPadding() + 12.dp, isSmall)
         AnimatedVisibility(controls && !isSmall, Modifier.fillMaxSize(), enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) { FilmControls(reel, full, room, { busy++ }, { stage.turn(!full) }, stage.shrink) }
         if (reel.isWaiting && !isSmall) CircularProgressIndicator(Modifier.size(76.dp), Color.White, 3.dp, Color.Transparent)
     }
 }
 
-/** Once shows and hides the buttons, twice at the side jumps, two fingers fill the screen. */
-@Composable private fun FilmTouches(reel: Reel, tapped: () -> Unit, fill: (Boolean) -> Unit) {
+/**
+ * Once shows and hides the buttons, twice at the side jumps, two fingers fill the screen.
+ * With a mouse, which shows the buttons by moving, once stops and goes on, and twice is for the whole screen.
+ */
+@Composable private fun FilmTouches(reel: Reel, tapped: () -> Unit, turned: () -> Unit, fill: (Boolean) -> Unit) {
     val tap by rememberUpdatedState(tapped)
+    val turn by rememberUpdatedState(turned)
     var way by remember { mutableIntStateOf(0) }
     val flash = remember { Animatable(0f) }
     LaunchedEffect(way) { if (way != 0) { flash.snapTo(1f); flash.animateTo(0f, tween(520)) } }
     Box(Modifier.fillMaxSize().semantics { contentDescription = "Film"; stateDescription = if (reel.isPlaying) "Playing" else "Paused" }
         .pointerInput(reel) {
-            detectTapGestures(onTap = { tap() }, onDoubleTap = { at ->
+            if (filmHasMouse) {
+                // It doesn't wait for a second click. When there is one, the first is taken back.
+                var last = 0L
+                awaitEachGesture {
+                    awaitFirstDown()
+                    // When it was clicked counts, and not when there was time to look at it.
+                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                    up.consume()
+                    reel.toggle()
+                    if (up.uptimeMillis - last < 400) { last = 0; turn() } else last = up.uptimeMillis
+                }
+            } else detectTapGestures(onTap = { tap() }, onDoubleTap = { at ->
                 val side = at.x / size.width
                 if (side < 0.36f) { reel.skip(-10_000); way = -abs(way) - 1 } else if (side > 0.64f) { reel.skip(10_000); way = abs(way) + 1 } else reel.toggle()
                 Feel.tick()

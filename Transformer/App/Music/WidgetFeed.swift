@@ -136,7 +136,7 @@ final class WidgetFeed: ObservableObject {
         let center = WidgetCenter.shared, buttons = new.ready != old.ready
         if isFirst { center.reloadAllTimelines() } else {
             if new.now != old.now || new.next != old.next || buttons { center.reloadTimelines(ofKind: WidgetKind.now) }
-            if new.now != old.now || buttons { center.reloadTimelines(ofKind: WidgetKind.vinyl) }
+            if new.now != old.now || new.inSteps != old.inSteps || buttons { center.reloadTimelines(ofKind: WidgetKind.vinyl) }
             if new.mixes != old.mixes { center.reloadTimelines(ofKind: WidgetKind.mixes) }
             if new.fresh != old.fresh || new.unseen != old.unseen { center.reloadTimelines(ofKind: WidgetKind.fresh) }
             if buttons { center.reloadTimelines(ofKind: WidgetKind.quick); center.reloadTimelines(ofKind: WidgetKind.quickLock) }
@@ -157,6 +157,8 @@ final class WidgetFeed: ObservableObject {
 
     // MARK: What's on the board
 
+    static let stepsKey = "record-in-steps"
+
     private func make() -> Board {
         let player = Player.shared
         var new = board
@@ -173,6 +175,7 @@ final class WidgetFeed: ObservableObject {
         }
         new.next = player.comingUp.prefix(3).map { song($0.tune, 48, id: $0.id.uuidString) }
         new.haptics = MusicHaptics.shared.isOn
+        new.inSteps = UserDefaults.standard.bool(forKey: Self.stepsKey) ? true : nil
         // Until they've been looked through, what was there the last time stays.
         guard let shelves else { return new }
         new.mixes = shelves.mixes.map { shelf in

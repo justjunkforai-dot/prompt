@@ -66,6 +66,17 @@ enum Pressing {
         c.restoreGState()
     }
 
+    /// Only the middle of a record, and small: many of them lie on top of each other when it turns in steps.
+    static func middle(of disc: CGImage, pixels n: Int = 160) -> CGImage? {
+        guard let c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let whole = CGFloat(n) / CGFloat(label * 2), away = (CGFloat(n) - whole) / 2
+        c.addEllipse(in: CGRect(x: 0, y: 0, width: n, height: n))
+        c.clip()
+        c.interpolationQuality = .high
+        c.draw(disc, in: CGRect(x: away, y: away, width: whole, height: whole))
+        return c.makeImage()
+    }
+
     /// The last few, for widgets: a song shows its record again for each step of the needle, and iOS doesn't give them much memory.
     private static let kept: NSCache<NSString, CGImage> = { let kept = NSCache<NSString, CGImage>(); kept.countLimit = 2; return kept }()
     static func disc(from data: Data?, named name: String, pixels: Int) -> CGImage? {
