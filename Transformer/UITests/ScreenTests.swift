@@ -1285,6 +1285,10 @@ extension ScreenTests {
         return Double(zip(one, two).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(one.count)
     }
 
+    private func widgets(on board: XCUIElement) -> [CGRect] {
+        board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }
+    }
+
     /// Which ways to turn something in a widget work on this iOS. It only tells, and never fails for that.
     func testSpinLab() throws {
         guard #available(iOS 18.0, *) else { throw XCTSkip("no widgets here") }
@@ -1296,18 +1300,18 @@ extension ScreenTests {
         let board = home
         addWidget(2)
         sleep(6)
-        snap("95-spin-lab")
-        let boxes = board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { $0.width > 250 && $0.height > 250 && board.frame.contains($0) }
+        snap(ProcessInfo.processInfo.environment["LAB"] == nil ? "95-spin-lab" : "96-spin-lab-old")
+        let boxes = widgets(on: board).filter { $0.width > 250 && $0.height > 250 && board.frame.contains($0) }
         let box = try XCTUnwrap(boxes.first), side: CGFloat = 96, gap: CGFloat = 12
         let middle = CGPoint(x: box.midX, y: box.minY + min(box.width, box.height) / 2)
         func cell(_ n: Int) -> CGRect { CGRect(x: middle.x + CGFloat(n % 3 - 1) * (side + gap) - side / 2, y: middle.y + CGFloat(n / 3 - 1) * (side + gap) - side / 2, width: side, height: side) }
         film("lab")
-        let names = ["hand 1.8", "hand 60", "ideal 1.8", "ideal 60", "shape 1.8", "table", "local 1.8", "timer", "hand 10"]
+        let names = ["hand 1.8", "hand 60", "ideal 1.8", "ideal 60", "shape 1.8", "table", "timer", "blink", "hand 10"], kind = ProcessInfo.processInfo.environment["LAB"] ?? "lab"
         var looks: [[[UInt8]]] = []
         for _ in 0..<7 { looks.append(names.indices.map { look(at: cell($0)) }); usleep(150_000) }
         for (n, name) in names.enumerated() {
             let changes = zip(looks, looks.dropFirst()).map { change($0[n], $1[n]) }
-            print("CHECKED lab \(name): \(changes.map { String(format: "%.1f", $0) }.joined(separator: " "))")
+            print("CHECKED \(kind) \(name): \(changes.map { String(format: "%.1f", $0) }.joined(separator: " "))")
         }
         sleep(3)
         film(nil)
@@ -1442,8 +1446,10 @@ extension ScreenTests {
         let searches = board.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Search")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { !$0.isEmpty && area.contains($0) }
         print("CHECKED widgets: called Search are \(searches)")
         // iOS 27 doesn't tell about each button in a widget any more. The four lie in the four corners of the first widget, and this one comes first.
-        let first = try XCTUnwrap(board.icons.matching(NSPredicate(format: "label ==[c] 'Transformer'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }.filter { $0.width > 120 && $0.width < 200 && area.contains($0) }.min { $0.minY < $1.minY })
-        let highest = searches.filter { $0.midY < area.midY }.min { $0.minY < $1.minY } ?? CGRect(x: first.minX + first.width * 0.27, y: first.minY + first.height * 0.27, width: 0, height: 0)
+        let small = widgets(on: board).filter { $0.width > 120 && $0.width < 200 && area.contains($0) }
+        let first = try XCTUnwrap(small.min { $0.minY < $1.minY })
+        let upper: [CGRect] = searches.filter { $0.midY < area.midY }
+        let highest: CGRect = upper.min { $0.minY < $1.minY } ?? CGRect(x: first.minX + first.width * 0.27, y: first.minY + first.height * 0.27, width: 0, height: 0)
         board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: highest.midX - area.minX, dy: highest.midY - area.minY)).tap()
         XCTAssert(app.wait(for: .runningForeground, timeout: 30), "this one opens the app")
         XCTAssert(app.navigationBars["Search"].waitForExistence(timeout: 20), "at the search")

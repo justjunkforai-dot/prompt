@@ -167,6 +167,31 @@ class WidgetPictures {
         assertTrue(change(rests[0], rests[8]) > 8); assertEquals("it has stopped", 0.0, change(rests[7], rests[8]), 0.01)
         film("next", Turntable.Way.next, listOf(0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1100, 1300, 1400, 1500, 1800))
     }
+    /** For showing it to somebody: with FILM in the environment it makes the pictures of a film, 60 for each second. */
+    @Test fun theRecordAsAFilm() {
+        org.junit.Assume.assumeTrue(System.getenv("FILM") != null)
+        val folder = File(System.getenv("FILM")!!).apply { mkdirs() }
+        val density = context.resources.displayMetrics.density; val size = SizeF(360f, 380f); var n = 0
+        val wide = (size.width * density).roundToInt(); val high = (size.height * density).roundToInt(); val edge = (20 * density).roundToInt()
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        for ((way, long) in listOf(Turntable.Way.play to 5000, Turntable.Way.next to 4500, Turntable.Way.rest to 2200)) {
+            val parent = FrameLayout(activity); activity.setContentView(parent, android.view.ViewGroup.LayoutParams(wide, high))
+            // First another song, then the one it always is.
+            val view = vinyl(way, if (way == Turntable.Way.play) BOARD.copy(now = BOARD.now!!.copy(song = SONGS[1], isLiked = false)) else BOARD)(size).apply(activity, parent)
+            parent.addView(view, FrameLayout.LayoutParams(wide, high)); shadowOf(Looper.getMainLooper()).idle()
+            val info = ReflectionHelpers.getField<Any>(view, "mAttachInfo")
+            for (at in 0 until long * 60 / 1000) {
+                ReflectionHelpers.setField(info, "mDrawingTime", 5000L + at * 1000 / 60)
+                if (at == 0) draw(view).recycle()
+                val picture = draw(view)
+                val whole = Bitmap.createBitmap(wide + edge * 2, high + edge * 2, Bitmap.Config.ARGB_8888); val canvas = Canvas(whole)
+                canvas.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, whole.width.toFloat(), whole.height.toFloat(), intArrayOf(0xFF2B3350.toInt(), 0xFF6A4A78.toInt(), 0xFFD58A6A.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
+                canvas.drawBitmap(picture, edge.toFloat(), edge.toFloat(), null)
+                File(folder, "%04d.jpg".format(n++)).outputStream().use { whole.compress(Bitmap.CompressFormat.JPEG, 93, it) }
+                picture.recycle(); whole.recycle()
+            }
+        }
+    }
     @Test fun theMixes() = sheet("widget-mixes", listOf(SizeF(170f, 170f) to mixes, SizeF(360f, 180f) to mixes), listOf(SizeF(360f, 380f) to mixes, SizeF(170f, 380f) to mixes), listOf(SizeF(600f, 200f) to mixes))
     @Test fun theNewSongs() = sheet("widget-fresh", listOf(SizeF(170f, 170f) to fresh, SizeF(360f, 180f) to fresh), listOf(SizeF(360f, 380f) to fresh, SizeF(250f, 180f) to fresh))
     @Test fun theButtons() = sheet("widget-quick", listOf(SizeF(360f, 90f) to quick, SizeF(170f, 170f) to quick), listOf(SizeF(360f, 180f) to quick, SizeF(76f, 76f) to one, SizeF(170f, 76f) to quick))

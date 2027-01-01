@@ -45,17 +45,21 @@ struct FaceCover: View {
 @available(iOS 18.0, *)
 struct FaceBackground: View {
     var song: Board.Song?
+    /// The light wanders while there's music.
+    var isAlive = false
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [Face.charcoal, Face.ink], startPoint: .top, endPoint: .bottom)
             if let song {
                 let color = Face.color(song.tint)
-                RadialGradient(colors: [color.opacity(0.85), color.opacity(0)], center: UnitPoint(x: 0.1, y: 0), startRadius: 0, endRadius: 300)
-                RadialGradient(colors: [color.opacity(0.45), color.opacity(0)], center: UnitPoint(x: 1, y: 1), startRadius: 0, endRadius: 240)
+                RadialGradient(colors: [color.opacity(isAlive ? 0.45 : 0.85), color.opacity(0)], center: UnitPoint(x: 0.1, y: 0), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [color.opacity(isAlive ? 0.25 : 0.45), color.opacity(0)], center: UnitPoint(x: 1, y: 1), startRadius: 0, endRadius: 240)
+                if isAlive { FaceDrift(color: color).transition(.opacity) }
                 LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.42)], startPoint: .top, endPoint: .bottom)
             } else {
                 RadialGradient(colors: [.white.opacity(0.12), .clear], center: UnitPoint(x: 0.12, y: 0.02), startRadius: 0, endRadius: 220)
+                if isAlive { FaceDrift(color: .white.opacity(0.16)).transition(.opacity) }
             }
         }
     }
@@ -163,10 +167,21 @@ struct NowFace: View {
         .id(song.id).transition(.push(from: .bottom))
     }
 
+    /// The cover, with the bars in its corner while there's music.
+    private func cover(_ now: Board.Now, _ radius: CGFloat, _ bars: CGFloat) -> some View {
+        FaceCover(song: now.song, radius: radius).id(now.song.id).transition(.push(from: .trailing))
+            .overlay(alignment: .bottomTrailing) {
+                if now.isMoving {
+                    FaceBars(high: bars).padding(bars * 0.45).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: bars * 0.55, style: .continuous)).padding(bars * 0.4)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+    }
+
     private func small(_ now: Board.Now) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                FaceCover(song: now.song, radius: 12).frame(width: 66, height: 66).id(now.song.id).transition(.push(from: .trailing))
+                cover(now, 12, 11).frame(width: 66, height: 66)
                 Spacer(minLength: 4)
                 PlayToggle(isPlaying: now.isPlaying, side: 42)
             }
@@ -179,7 +194,7 @@ struct NowFace: View {
 
     private func medium(_ now: Board.Now) -> some View {
         HStack(spacing: 14) {
-            FaceCover(song: now.song, radius: 14).id(now.song.id).transition(.push(from: .trailing))
+            cover(now, 14, 15).aspectRatio(1, contentMode: .fit)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 4) {
                     names(now.song, .system(size: 17, weight: .semibold), .system(size: 14))
@@ -209,7 +224,7 @@ struct NowFace: View {
     private func large(_ now: Board.Now) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                FaceCover(song: now.song, radius: 14).frame(width: 96, height: 96).id(now.song.id).transition(.push(from: .trailing))
+                cover(now, 14, 14).frame(width: 96, height: 96)
                 names(now.song, .system(size: 20, weight: .bold), .system(size: 15))
                 Spacer(minLength: 0)
                 LikeToggle(isLiked: now.isLiked, side: 38)

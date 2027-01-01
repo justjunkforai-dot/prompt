@@ -101,7 +101,7 @@ private struct VinylRoom: View {
 
     var body: some View {
         face
-            .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song) }
+            .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song, isAlive: moment.board?.now?.isMoving == true) }
             .widgetURL(Face.door("player"))
     }
 
@@ -137,7 +137,7 @@ private struct NowRoom: View {
             LockSongFace(board: moment.board).containerBackground(.clear, for: .widget).widgetURL(Face.door("player"))
         default:
             NowFace(board: moment.board, size: family.face)
-                .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song) }
+                .containerBackground(for: .widget) { FaceBackground(song: moment.board?.now?.song, isAlive: moment.board?.now?.isMoving == true) }
                 .widgetURL(Face.door("player"))
         }
     }
@@ -165,7 +165,7 @@ private struct MixesRoom: View {
 
     var body: some View {
         MixesFace(board: moment.board, size: family.face)
-            .containerBackground(for: .widget) { FaceBackground() }.widgetURL(Face.door("music"))
+            .containerBackground(for: .widget) { FaceBackground(isAlive: moment.board?.now?.isMoving == true) }.widgetURL(Face.door("music"))
     }
 }
 
@@ -185,7 +185,7 @@ private struct FreshRoom: View {
 
     var body: some View {
         FreshFace(board: moment.board, size: family.face)
-            .containerBackground(for: .widget) { FaceBackground(song: moment.board?.fresh.first) }.widgetURL(Face.door("show:fresh"))
+            .containerBackground(for: .widget) { FaceBackground(song: moment.board?.fresh.first, isAlive: moment.board?.now?.isMoving == true) }.widgetURL(Face.door("show:fresh"))
     }
 }
 
@@ -242,7 +242,7 @@ private struct QuickRoom: View {
 
     var body: some View {
         QuickFace(board: moment.board, size: family.face, chosen: moment.chosen)
-            .containerBackground(for: .widget) { FaceBackground() }
+            .containerBackground(for: .widget) { FaceBackground(isAlive: moment.board?.now?.isMoving == true) }
     }
 }
 

@@ -99,6 +99,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+        UIAppFonts: [Blink.ttf]
     entitlements:
       path: build/Widgets.entitlements
       properties: { com.apple.security.application-groups: [group.com.transformer.anyformat] }

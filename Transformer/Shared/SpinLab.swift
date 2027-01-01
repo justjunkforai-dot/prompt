@@ -23,7 +23,7 @@ struct SpinLab: View {
     static var isOpen: Bool { door.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     static func open(_ on: Bool) { if let door { if on { try? Data().write(to: door) } else { try? FileManager.default.removeItem(at: door) } } }
 
-    static let names = ["hand 1.8", "hand 60", "ideal 1.8", "ideal 60", "shape 1.8", "table", "local 1.8", "timer", "hand 10"]
+    static let names = ["hand 1.8", "hand 60", "ideal 1.8", "ideal 60", "shape 1.8", "table", "timer", "blink", "hand 10"]
     private static let side: CGFloat = 96
     private static let picture: CGImage? = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { page in
         UIColor.darkGray.setFill()
@@ -46,11 +46,11 @@ struct SpinLab: View {
         case 3: plain.turns(try? Spin.hand(every: 60, ideal: true))
         case 4: ZStack(alignment: .top) { Circle().fill(.gray); Rectangle().fill(.yellow).frame(width: 12, height: 40) }.turns(try? Spin.hand(every: 1.8))
         case 5: if let now { Turntable(now: now, side: Self.side, pixels: 300) }
-        case 6: plain.turns(try? Spin.hand(every: 1.8, zone: .current))
-        case 7: Text(Date(), style: .timer).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center)
+        case 6: Text(Date(), style: .timer).font(.system(size: 30, weight: .bold)).multilineTextAlignment(.center)
+        case 7: StepTurn(side: Self.side, steps: 10, date: Date()) { plain }
         default: plain.turns(try? Spin.hand(every: 10))
         }
     }
-    @ViewBuilder private var plain: some View { if let picture = Self.picture { Image(decorative: picture, scale: 1) } }
+    @ViewBuilder private var plain: some View { if let picture = Self.picture { Image(decorative: picture, scale: 1).resizable().frame(width: Self.side, height: Self.side) } }
 }
 #endif

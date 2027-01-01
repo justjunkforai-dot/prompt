@@ -100,7 +100,7 @@ private struct WidgetGallery: View {
     /// As large as on the Home Screen. Only a picture: its buttons work there, not here.
     private func card(_ width: CGFloat, _ height: CGFloat, _ song: Board.Song?, @ViewBuilder _ face: () -> some View) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        return face().frame(width: width, height: height).background { FaceBackground(song: song) }.clipShape(shape)
+        return face().frame(width: width, height: height).background { FaceBackground(song: song, isAlive: song != nil && song?.id == board.now?.song.id && board.now?.isMoving == true) }.clipShape(shape)
             .overlay { shape.strokeBorder(Theme.edge, lineWidth: 0.7) }.shadow(color: .black.opacity(0.35), radius: 12, y: 6)
             .allowsHitTesting(false).accessibilityHidden(true)
     }

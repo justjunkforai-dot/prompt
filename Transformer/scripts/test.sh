@@ -96,6 +96,17 @@ xcodebuild test -project Transformer.xcodeproj -scheme Transformer -destination 
   ${FAST[@]+"${FAST[@]}"} ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 | tee /tmp/results/xcodebuild.log \
   | grep --line-buffered -E "error:|Undefined symbols|duplicate symbol|^ld:|CHECKED|Test Case .*(started|passed|failed)|Executed|has crashed|Fatal|exceeded|Timeout \(|^  File \"|^Python: |TEST (BUILD )?(SUCCEEDED|FAILED)" | cut -c1-1500
 status=${PIPESTATUS[0]}
+# What iOS lets widgets do also depends on which iOS they say they were made for. "[older widgets too]" looks at the bench once more with widgets that say iOS 26.
+if [[ "${COMMIT_MESSAGE:-}" == *"[older widgets too]"* ]] && [[ "${SDK_VERSION%%.*}" -ge 27 ]]; then
+  bundle=build/simulator/Build/Products/Debug-iphonesimulator/Transformer.app; widgets=$bundle/PlugIns/TransformerWidgets.appex
+  for one in "$widgets" "$bundle"; do codesign -d --entitlements "$STAGE/$(basename "$one").plist" --xml "$one" 2>/dev/null; done
+  xcrun vtool -show-build "$widgets/TransformerWidgets" | grep -E "platform|sdk|minos" | tr '\n' ' '; echo
+  xcrun vtool -set-build-version iossim 18.0 26.0 -replace -output "$STAGE/older" "$widgets/TransformerWidgets" && cp "$STAGE/older" "$widgets/TransformerWidgets" && chmod +x "$widgets/TransformerWidgets"
+  for one in "$widgets" "$bundle"; do codesign -f -s - --entitlements "$STAGE/$(basename "$one").plist" "$one" 2>&1 | tail -1; done
+  echo "CHECKED older widgets: $(xcrun vtool -show-build "$widgets/TransformerWidgets" | grep -E "sdk|minos" | tr -s ' \n' ' ')"
+  TEST_RUNNER_LAB=older xcodebuild test-without-building -project Transformer.xcodeproj -scheme Transformer -destination "id=$DEVICE" -derivedDataPath build/simulator -only-testing:TransformerUITests/ScreenTests/testSpinLab \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 420 2>&1 | grep --line-buffered -E "error:|CHECKED|Test Case .*(started|passed|failed)" | cut -c1-1500
+fi
 rm -f /tmp/results/film; sleep 3  # lets the camera finish
 # What the app told its widgets, and what they asked.
 [ ! -f /tmp/results/feed.txt ] || tail -n 120 /tmp/results/feed.txt | cut -c1-300 | sed 's/^/FEED /'
