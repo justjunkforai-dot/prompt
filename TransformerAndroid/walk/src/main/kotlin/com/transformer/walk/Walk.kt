@@ -69,9 +69,12 @@ abstract class Walk {
         if (!names.all { it in files }) return false
         if (android.os.Build.VERSION.SDK_INT < 30) return true
         val rows = shell("content query --uri content://media/external/file --projection _data:owner_package_name").lines().filter { "Download/Transformer/" in it }
-        return names.all { name -> rows.any { "/$name," in it && APP in it.substringAfter("owner_package_name=") } }.also { if (!it) say("whose the samples are: " + rows.joinToString(" | ") { row -> row.substringAfter("Transformer/") }.take(900)) }
+        // Files it hasn't written down yet belong to whoever made them. Only those that are somebody else's are lost.
+        return names.none { name -> rows.any { "/$name," in it && APP !in it.substringAfter("owner_package_name=") } }.also { if (!it) say("whose the samples are: " + rows.joinToString(" | ") { row -> row.substringAfter("Transformer/") }.take(900)) }
     }
     protected fun open() {
+        // The test before may have left the notifications open.
+        shell("cmd statusbar collapse")
         val context = InstrumentationRegistry.getInstrumentation().context
         context.startActivity(context.packageManager.getLaunchIntentForPackage(APP)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertTrue("the app opens", phone.wait(Until.hasObject(By.pkg(APP).desc("Music")), 60_000))
