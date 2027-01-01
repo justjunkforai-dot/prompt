@@ -239,7 +239,7 @@ class MusicWalk : Walk() {
     /** Very large letters, and the phone lying on its side: everything can still be reached. */
     @Test fun bigLettersAndLyingDown() {
         shell("settings put system font_scale 1.5")
-        start()
+        start("samples loop")
         songs()
         tap(tag("tune-Harbour"))
         find(tag("mini-player"))
