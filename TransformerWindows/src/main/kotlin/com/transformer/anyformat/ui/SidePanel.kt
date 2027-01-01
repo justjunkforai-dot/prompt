@@ -35,7 +35,7 @@ internal object Unpulled : NestedScrollConnection
 
 @Composable internal fun Panel(kind: SidePanel.Kind, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
-    Column(modifier.width(SidePanel.WIDE).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).testTag("panel")
+    Column(modifier.width(SidePanel.WIDE).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).keepsClicks().testTag("panel")
         .takesSongs("panel", "Add to the queue") { Put.last(it) }) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Segments(listOf(SidePanel.Kind.queue to "Up next", SidePanel.Kind.lyrics to "Lyrics"), kind, Modifier.weight(1f)) { SidePanel.show(it) }

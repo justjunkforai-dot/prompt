@@ -80,7 +80,7 @@ private fun isHere(route: MusicRoute?) = Library.tab == Library.Tab.music && (if
     val all = MusicStore.all
     val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 800.dp
     val list = rememberLazyListState()
-    CompositionLocalProvider(LocalLine provides if (isLow) 32.dp else 38.dp) { Column(modifier.width(width).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).testTag("side")) {
+    CompositionLocalProvider(LocalLine provides if (isLow) 32.dp else 38.dp) { Column(modifier.width(width).fillMaxHeight().dropShadow(shape, Shadow(30.dp, Color.Black, offset = DpOffset(0.dp, 10.dp), alpha = 0.35f)).glass(20.dp).keepsClicks().testTag("side")) {
         Head(isSlim)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().fadesOut(list), list, contentPadding = PaddingValues(start = 9.dp, end = 9.dp, bottom = 10.dp)) {
             item { Line("Home", Icons.Rounded.Home, isHere(null), isSlim) { open(null) } }

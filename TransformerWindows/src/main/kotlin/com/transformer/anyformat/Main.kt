@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
+@file:OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.transformer.anyformat
 
@@ -63,7 +63,7 @@ fun main(args: Array<String>) {
             }
             // Windows does this by itself, see ShellWindow. Everywhere else the window has to ask.
             if (!Shell.isThere) LaunchedEffect(Desk.isFull) { state.placement = if (Desk.isFull) WindowPlacement.Fullscreen else if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else state.placement }
-            Dressed { Root(); Mend.Trial() }
+            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides com.transformer.anyformat.ui.StaysWhenClicked) { Dressed { Root(); Mend.Trial() } }
         } } }
         key(Mend.turn) { CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides Mend) { MiniPlayerWindow { content -> Dressed(content) } } }
     }

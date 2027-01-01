@@ -53,7 +53,7 @@ internal object BarCover { var rect by mutableStateOf(Rect.Zero); val SIDE = 54.
     last[0] = tune
     val shape = RoundedCornerShape(24.dp)
     val isNarrow = room < 780.dp
-    Box(modifier.fillMaxWidth().height(78.dp).dropShadow(shape, Shadow(34.dp, Color.Black, offset = DpOffset(0.dp, 12.dp), alpha = 0.45f)).glass(24.dp, smoked = true).testTag("bar")
+    Box(modifier.fillMaxWidth().height(78.dp).dropShadow(shape, Shadow(34.dp, Color.Black, offset = DpOffset(0.dp, 12.dp), alpha = 0.45f)).glass(24.dp, smoked = true).keepsClicks().testTag("bar")
         .takesSongs("bar", "Play next") { Put.next(it) }) {
         val lit by animateFloatAsState(if (SongDrag.over == "bar") 0.10f else 0f, label = "drop")
         if (lit > 0f) Spacer(Modifier.fillMaxSize().background(Color.White.copy(lit)))

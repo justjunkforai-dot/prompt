@@ -36,7 +36,7 @@ import com.transformer.anyformat.pc.Back
     BoxWithConstraints(Modifier.fillMaxSize().background(Theme.ink)
         // The two buttons at the side of the mouse.
         .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
-            Keys.isWalking = false
+            Keys.isWalking = false; Keys.byMouse = true
             if (Clicks.isSecond()) return@onPointerEvent event.changes.forEach { it.consume() }
             when (event.button) { PointerButton.Back -> Back.go(); PointerButton.Forward -> if (!Player.isOpen && Library.tool == null) Trail.forward(); else -> return@onPointerEvent }
             event.changes.forEach { it.consume() }
@@ -98,8 +98,8 @@ object Settings { var isOpen by mutableStateOf(false) }
             if (kind != null) last[0] = kind
             if (there > 0.002f) Panel(last[0], Modifier.align(Alignment.TopEnd).padding(top = 42.dp, bottom = maxOf(under, edge), end = edge).graphicsLayer { translationX = (1 - there) * (SidePanel.WIDE + edge * 2).toPx(); alpha = (there * 1.4f).coerceIn(0f, 1f) })
             Column(Modifier.align(Alignment.BottomEnd).padding(start = left).onSizeChanged { bars = it.height }.padding(horizontal = edge), horizontalAlignment = Alignment.End) {
-                Notice(!Player.isOpen, Modifier.padding(bottom = 10.dp), Modifier.align(Alignment.CenterHorizontally))
-                Box(Modifier.widthIn(max = 420.dp).padding(bottom = if (Library.active.isNotEmpty() || Library.result != null) 10.dp else 0.dp)) { ActivityBar() }
+                Notice(!Player.isOpen, Modifier.padding(bottom = 10.dp).keepsClicks(), Modifier.align(Alignment.CenterHorizontally))
+                Box(Modifier.widthIn(max = 420.dp).padding(bottom = if (Library.active.isNotEmpty() || Library.result != null) 10.dp else 0.dp).keepsClicks()) { ActivityBar() }
                 if (Player.tune != null) PlayerBar(wide - left - edge * 2, Modifier.padding(bottom = edge))
             }
         }

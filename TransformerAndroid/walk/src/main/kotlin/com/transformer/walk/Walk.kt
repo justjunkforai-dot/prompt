@@ -57,20 +57,29 @@ abstract class Walk {
         open()
         // Or it only forgets whose they are, and then the app can't see them any more. The app makes them again whenever it starts. Emptying it again would only bring the system back.
         if ("samples" in wishes) for (n in 1..6) {
-            sleep(1500); if (samplesAreThere()) { sleep(1500); if (samplesAreThere()) break }
+            if (samplesStay()) break
             say("the system took the samples away, once more")
             shell("am force-stop $APP"); shell("rm -rf /sdcard/Download/Transformer"); sleep(1500); open()
         }
         tab?.let { tap(By.desc(it)) }
     }
-    private fun samplesAreThere(): Boolean {
-        val names = listOf("Budget.csv", "Holiday.zip", "Notes.txt", "Photo.jpg", "Report.docx", "Harbour.wav", "Morning Light.wav", "Night Train.wav")
-        val files = shell("ls -R /sdcard/Download/Transformer")
-        if (!names.all { it in files }) return false
+    /** The system writes new files down when it has time, and only then it may take them away: that's worth waiting for, but not forever. */
+    private fun samplesStay(): Boolean {
+        var fine = 0
+        repeat(12) { sleep(1500); when (samplesAreThere()) { false -> return false; true -> if (++fine == 2) return true; null -> fine = 0 } }
+        return areMade()
+    }
+    private val samples = listOf("Budget.csv", "Holiday.zip", "Notes.txt", "Photo.jpg", "Report.docx", "Harbour.wav", "Morning Light.wav", "Night Train.wav")
+    private fun areMade(): Boolean { val files = shell("ls -R /sdcard/Download/Transformer"); return samples.all { it in files } }
+    /** Nothing when the app hasn't made or the system hasn't written down all of them yet. */
+    private fun samplesAreThere(): Boolean? {
+        if (!areMade()) return null
         if (android.os.Build.VERSION.SDK_INT < 30) return true
         val rows = shell("content query --uri content://media/external/file --projection _data:owner_package_name").lines().filter { "Download/Transformer/" in it }
         // Files it hasn't written down yet belong to whoever made them. Only those that are somebody else's are lost.
-        return names.none { name -> rows.any { "/$name," in it && APP !in it.substringAfter("owner_package_name=") } }.also { if (!it) say("whose the samples are: " + rows.joinToString(" | ") { row -> row.substringAfter("Transformer/") }.take(900)) }
+        val areTheirs = samples.any { name -> rows.any { "/$name," in it && APP !in it.substringAfter("owner_package_name=") } }
+        if (!areTheirs) return if (samples.all { name -> rows.any { "/$name," in it } }) true else null
+        return false.also { say("whose the samples are: " + rows.joinToString(" | ") { row -> row.substringAfter("Transformer/") }.take(900)) }
     }
     protected fun open() {
         // The test before may have left the notifications open.

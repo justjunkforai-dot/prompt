@@ -62,10 +62,12 @@ fun Modifier.carries(tune: Tune, with: () -> List<Tune> = { emptyList() }): Modi
             val first = awaitFirstDown(requireUnconsumed = false)
             if (first.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             var isOn = false
+            // Seen from the window: a page that scrolls under a hand that's still isn't a pull.
+            val from = place.inWindow(first.position)
             try {
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
-                    if (!isOn && !change.isConsumed && (change.position - first.position).getDistance() > 9.dp.toPx()) { isOn = true; place.inWindow(change.position)?.let { SongDrag.begin(tune, it, with()) } }
+                    if (!isOn && !change.isConsumed && from != null && (place.inWindow(change.position)?.let { (it - from).getDistance() } ?: 0f) > 9.dp.toPx()) { isOn = true; place.inWindow(change.position)?.let { SongDrag.begin(tune, it, with()) } }
                     if (isOn) { place.inWindow(change.position)?.let(SongDrag::move); change.consume() }
                     if (!change.pressed) { if (isOn) SongDrag.end(true); isOn = false; break }
                 }

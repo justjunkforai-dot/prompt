@@ -15,6 +15,8 @@ import com.transformer.anyformat.pc.Desk
 object Keys {
     /** Somebody goes from button to button with Tab or the arrows. Then one sees which one it is. */
     var isWalking by mutableStateOf(false)
+    /** The last thing that happened was a click, not a key. */
+    var byMouse = false
     /** How many fields are being typed into. There the letters are letters, see [Typed]. */
     var typing by mutableIntStateOf(0); private set
     /** Every field in here says by itself when somebody types into it: it asks the system for letters then. */
@@ -54,6 +56,7 @@ object Keys {
     /** True when it was meant for the app. Comes before whatever has the focus. */
     fun press(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        byMouse = false
         val key = event.key
         // AltGr writes a letter on many keyboards, and Windows calls it Ctrl and Alt.
         if (typing > 0 && event.isCtrlPressed && event.isAltPressed) return false

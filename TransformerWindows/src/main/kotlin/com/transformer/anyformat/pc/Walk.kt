@@ -144,6 +144,21 @@ internal object Walk {
             repeat(18) { robot.mouseWheel(-3); delay(60) }; delay(2500); shot("front again"); blank().let { if (it.isNotEmpty()) { problems += "covers that didn't come back: $it"; println("WRONG covers that didn't come back: $it") } } }
         part("album") { Library.music = listOf(MusicRoute.Page(MusicSamples.album(4))); delay(2200); shot("album") }
         part("artist") { Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); delay(2200); shot("artist") }
+        part("under") {
+            // What's half under the bar opens like everything else, and what's under it stays closed.
+            Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); if (Player.tune == null) Player.play(LocalMusic.known.values.toList()); val bar = find("bar"); delay(2200)
+            fun cut() = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("card-") == true }.map { Rect(it.positionInWindow, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }.firstOrNull { it.width > 40 && it.top < bar.top - 14 * scale && it.bottom > bar.bottom + 4 * scale }
+            suspend fun press(up: Float): Pair<Int, Int> { point(Rect(700f, 400f, 710f, 410f)); for (n in 0 until 12) { if (cut() != null) break; robot.mouseWheel(1); delay(1100) }
+                val card = cut() ?: throw IllegalStateException("no card is half under the bar $bar: " + nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("card-") == true }.map { it.boundsInWindow }); val before = Player.queue.size
+                point(Rect(card.left, bar.top, card.right, bar.top), 0.4f).let { val at = java.awt.MouseInfo.getPointerInfo().location; robot.mouseMove(at.x, at.y - up.toInt()); delay(200) }
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(250); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(1500); return Library.music.size to Player.queue.size - before }
+            press(-5f).let { (pages, more) -> shot("clicked on the bar"); if (pages != 1 || more != 0) { problems += "a click on the bar went through it: $pages pages, $more more songs"; println("WRONG a click on the bar went through it: $pages pages, $more more songs") } }
+            Library.music = emptyList(); delay(900); Library.music = listOf(MusicRoute.Page(MusicSamples.artist(1))); delay(2200)
+            press(8f).let { (pages, more) -> shot("clicked right above the bar"); if (pages != 2 || more != 0) { problems += "a click right above the bar: $pages pages, $more more songs"; println("WRONG a click right above the bar: $pages pages, $more more songs") } }
+            // Whoever walks with the keys afterwards still sees where they are.
+            Library.music = listOf(MusicRoute.Liked); delay(1500); click("side-liked-songs"); val first = find("tune-Morning Light").top; repeat(90) { robot.keyPress(KeyEvent.VK_TAB); robot.keyRelease(KeyEvent.VK_TAB); delay(25) }; delay(900); shot("walked with keys")
+            check("keys bring into sight what they're on") { nodes().filter { it.config.getOrNull(SemanticsProperties.Focused) == true && it.size.height < 200 * scale }.any { it.positionInWindow.y >= 0 && it.positionInWindow.y + it.size.height <= window.contentPane.height * scale } && see("tune-Morning Light")?.let { it.top < first - 20 } != false }
+        }
         part("looking") { click("side-search"); delay(900); shot("search"); type("mila"); press(KeyEvent.VK_ENTER); delay(1800); shot("found")
             val row = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tune-") == true }.map { it.boundsInWindow }.filter { it.height > 1 }.minBy { it.top }
             point(row, 0.3f); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); check("a click on a song leaves the field") { Player.tune != null && Keys.typing == 0 }; shot("a song from the search") }

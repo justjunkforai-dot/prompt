@@ -1,6 +1,8 @@
 package com.transformer.anyformat.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,12 +12,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 
 // A mouse hits what it points at. What fingers need, see the same file for Android, is nothing here.
 
 @Composable fun Fingers(content: @Composable () -> Unit) = content()
 fun Modifier.shield(): Modifier = this
+/** For bars that float over a page: what's under them can't be clicked through the places between their buttons. */
+fun Modifier.keepsClicks(): Modifier = pointerInput(Unit) {}
+/** Who points at something already sees it. A page that moves under the mouse, to show all of what was clicked, takes the click away from it. Keys still bring everything into sight. */
+@OptIn(ExperimentalFoundationApi::class) internal object StaysWhenClicked : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = if (Keys.byMouse) 0f else super.calculateScrollDistance(offset, size, containerSize)
+}
 @Suppress("UNUSED_PARAMETER") @Composable fun rememberGlide(list: LazyListState): FlingBehavior = ScrollableDefaults.flingBehavior()
 
 /** A click. What a long press does on a phone, the right button does here. */
