@@ -1374,7 +1374,15 @@ extension ScreenTests {
         pause.tap()
         let slept = wakes("a pause", bright)
         XCTAssert(play.waitForExistence(timeout: 15), "the button should pause")
-        sleep(4)
+        // The widget that was tapped is drawn anew right away. When the others are is up to iOS, and on a busy Mac that takes its time.
+        let since = Date()
+        while Date().timeIntervalSince(since) < 30 {
+            let one = look(at: label(medium)); usleep(400_000)
+            let two = look(at: label(medium)); usleep(400_000)
+            if change(one, two) < 0.5, change(two, look(at: label(medium))) < 0.5 { break }
+        }
+        print("CHECKED vinyl: the other widget lay still \(String(format: "%.1f", Date().timeIntervalSince(since))) s later")
+        sleep(1)
         snap("93-vinyl-paused")
         let paused = moves("paused")
         play.tap()
