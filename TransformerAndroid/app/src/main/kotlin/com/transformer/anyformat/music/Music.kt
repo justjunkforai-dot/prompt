@@ -66,15 +66,15 @@ object Music {
     val stopped: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     @Serializable data class Step(val way: String, val seconds: Double = 0.0, val format: String? = null, val begins: Double? = null, @SerialName("goes on") val goesOn: Double? = null, val error: String? = null)
-    @Serializable data class Checkup(val steps: List<Step>, val signed: Boolean = false, val engine: String = "") {
-        val told: String get() = (if (signed) "Signed in to YouTube." else "Not signed in to YouTube.") + "\n\n" + steps.joinToString("\n\n") { step ->
+    @Serializable data class Checkup(val steps: List<Step>, val signed: Boolean = false, val engine: String = "", val title: String? = null) {
+        val told: String get() = (if (signed) "Signed in to YouTube." else "Not signed in to YouTube.") + (title?.let { "\nTested with “$it”." } ?: "") + "\n\n" + steps.joinToString("\n\n") { step ->
             val name = when (step.way) { "quick" -> "Quick way"; "member" -> "Quick, with your account"; "account" -> "Slow, with your account"; else -> "Slow way" }
             val sound = if (step.begins != null) listOfNotNull("first sound after ${step.begins} s", step.goesOn?.let { "the rest after $it s" }).joinToString(", ") else null
             listOfNotNull("$name: ${step.seconds} s", step.format, sound, step.error?.let { "Didn't work: $it" }).joinToString("\n")
         } + "\n\nEngine $engine"
     }
     /** Tries every way to a song, and how long each takes. */
-    suspend fun checkup(): Checkup = ask("checkup", 12) { signIns(12) }
+    suspend fun checkup(tune: Tune? = null): Checkup = ask("checkup", 12) { tune?.let { put("item", plain(it)) }; signIns(12) }
 
     /** Fetches a whole song for later. */
     suspend fun stock(tune: Tune, folder: File): Ready {

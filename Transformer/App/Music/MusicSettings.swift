@@ -86,7 +86,7 @@ struct MusicSettings: View {
         testing = true
         Task {
             defer { testing = false }
-            do { message = try await Music.checkup().told } catch { message = error.localizedDescription }
+            do { message = try await Music.checkup(Player.shared.tune).told } catch { message = error.localizedDescription }
         }
     }
 

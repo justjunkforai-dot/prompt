@@ -1124,7 +1124,7 @@ class Ways:
     account: the full way as somebody who's signed in.
 
     A way that was refused goes to the end of the line for a while, so that the next songs don't wait for the same no."""
-    REST = 1800  # seconds
+    REST = 900  # seconds
 
     def __init__(self):
         self.refused = {}  # way: when
@@ -1178,7 +1178,7 @@ def look_up(item, who, way=''):
 
 
 def visitor_number():
-    """The number this phone has as a visitor. Songs are more likely to play with one, but they don't wait for it long."""
+    """The number this phone has as a visitor. Songs are more likely to play with one. The first page of the day brings it, so it's nearly always here."""
     try:
         return catalogue({}).headers.get('X-Goog-Visitor-Id')
     except Cancelled:
@@ -1239,7 +1239,9 @@ def is_member(who):
 def checkup(arg):
     """Tries every way to one song and says how long each took, for whoever wonders why it's slow. arg: item"""
     import yt_dlp.version
-    item = arg.get('item') or {'kind': 'video', 'source': 'youtube', 'id': 'dQw4w9WgXcQ', 'title': 'Test'}
+    item = arg.get('item') or {}
+    if item.get('source') != 'youtube':  # not one of the few that YouTube shows to everybody, whoever asks
+        item = {'kind': 'video', 'source': 'youtube', 'id': 'fJ9rUzIMcZQ', 'title': 'Bohemian Rhapsody'}
     signed = grab.account(arg, address(item)) if arg.get('cookies') else {}
     member, steps = is_member(signed), []
     for way in Ways().line(bool(signed), member):
@@ -1266,7 +1268,7 @@ def checkup(arg):
             step['error'] = re.sub(r'https?://\S+', '…', re.sub(r'\x1b\[[0-9;]*m', '', str(e))).removeprefix('ERROR: ')[:200]
         steps.append(step)
         check()
-    return {'steps': steps, 'signed': member, 'engine': yt_dlp.version.__version__}
+    return {'steps': steps, 'title': item.get('title'), 'signed': member, 'engine': yt_dlp.version.__version__}
 
 
 def codec_of(f):

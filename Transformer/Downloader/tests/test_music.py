@@ -332,7 +332,7 @@ class Finding_a_way(unittest.TestCase):
         self.no['quick'] = 'Sign in to confirm you’re not a bot'
         self.assertEqual((self.read(True), self.tried), ('member', ['quick', 'member']))
         self.assertEqual((self.read(True), self.tried), ('member', ['member']))
-        self.ways.refused['quick'] -= 3600
+        self.ways.refused['quick'] -= music.Ways.REST
         self.no.clear()
         self.assertEqual((self.read(True), self.tried), ('quick', ['quick']), 'after a while it is asked again')
 

@@ -246,7 +246,7 @@ import kotlinx.coroutines.withContext
     Line()
     var isTesting by remember { mutableStateOf(false) }
     SettingRow("Test YouTube", Modifier.testTag("test-youtube"), "How fast songs come here, and what's wrong when they don't", icon = Icons.Rounded.Speed, onTap = {
-        if (!isTesting) scope.launch { isTesting = true; try { tell(Music.checkup().told) } catch (e: CancellationException) { throw e } catch (e: Throwable) { tell(e.told) } finally { isTesting = false } }
+        if (!isTesting) scope.launch { isTesting = true; try { tell(Music.checkup(Player.tune).told) } catch (e: CancellationException) { throw e } catch (e: Throwable) { tell(e.told) } finally { isTesting = false } }
     }) { if (isTesting) CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) }
 }
 

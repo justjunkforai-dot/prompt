@@ -204,7 +204,7 @@ enum Music {
             var way: String, seconds: Double?, format: String?, begins: Double?, rest: Double?, error: String?
             enum CodingKeys: String, CodingKey { case way, seconds, format, begins, rest = "goes on", error }
         }
-        var steps: [Step], signed: Bool, engine: String
+        var steps: [Step], signed: Bool, engine: String, title: String?
 
         var told: String {
             let names = ["quick": "Quick way", "member": "Quick, with your account", "account": "Slow, with your account"]
@@ -212,11 +212,15 @@ enum Music {
                 let sound = [step.begins.map { "first sound after \($0) s" }, step.rest.map { "the rest after \($0) s" }].compactMap { $0 }.joined(separator: ", ")
                 return ["\(names[step.way] ?? "Slow way"): \(step.seconds ?? 0) s", step.format, sound.isEmpty ? nil : sound, step.error.map { "Didn't work: \($0)" }].compactMap { $0 }.joined(separator: "\n")
             }
-            return ([signed ? "Signed in to YouTube." : "Not signed in to YouTube."] + parts + ["Engine \(engine)"]).joined(separator: "\n\n")
+            return ([signed ? "Signed in to YouTube." : "Not signed in to YouTube.", title.map { "Tested with “\($0)”." }].compactMap { $0 } + parts + ["Engine \(engine)"]).joined(separator: "\n\n")
         }
     }
     /// Tries every way to a song, and how long each takes.
-    static func checkup() async throws -> Checkup { try await ask(Checkup.self, "checkup", try await Downloader.signIns(slot: 12), slot: 12) }
+    static func checkup(_ tune: Tune?) async throws -> Checkup {
+        var argument = try await Downloader.signIns(slot: 12)
+        if let tune { argument["item"] = try plain(tune) }
+        return try await ask(Checkup.self, "checkup", argument, slot: 12)
+    }
 
     /// `ahead`: for the song after the one that plays. `whole`: fetch it all first, for sites that cut streams off.
     @MainActor static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false, tap: Bool = false) async throws -> Ready {
