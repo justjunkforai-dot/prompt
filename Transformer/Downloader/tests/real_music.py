@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import time
+from unittest import mock
 
 import fakehost
 
@@ -64,7 +65,7 @@ def puzzle():
             ie = y.get_info_extractor('Youtube')
             ie.initialize()
             config = ie._download_ytcfg('tv_downgraded', 'dQw4w9WgXcQ')
-            player = ie._construct_player_url(player_id=ie._extract_player_info(config['PLAYER_JS_URL']), variant=ie._DEFAULT_PLAYER_JS_VARIANT_BY_STS_SUFFIX['001'], client='tv_downgraded', video_id='dQw4w9WgXcQ')
+            player = ie._construct_player_url(player_id=ie._extract_player_info(ie._extract_player_url(config, raw=True)), variant=ie._DEFAULT_PLAYER_JS_VARIANT_BY_STS_SUFFIX['001'], client='tv_downgraded', video_id='dQw4w9WgXcQ')
             stamp = ie._extract_signature_timestamp('dQw4w9WgXcQ', player)
             found = time.time()
             answers = [(a.type, dict(a.output.results)) for _, a in ie._jsc_director.bulk_solve([JsChallengeRequest(JsChallengeType.N, NChallengeInput(player, ['ZdZIqFPQK-Ty8wId']), 'dQw4w9WgXcQ')])]
@@ -75,6 +76,25 @@ try:
     puzzle()
 except Exception as e:
     print('MUSIC player   FAILED', repr(e)[:400])
+
+
+def door(key, name, number):
+    """One song through the quick way, as a visitor with a number or without."""
+    started = time.time()
+    try:
+        with mock.patch.object(music, 'visitor_number', lambda: number):
+            f = music.choose(music.look_up({'source': 'youtube', 'kind': 'song', 'id': key}, {}, 'quick'), 'original')
+        said = music.label(f)
+    except Exception as e:
+        said = 'FAILED ' + str(e)[:160]
+    print('MUSIC door     %s %-28s [%.1fs] %s' % (key, name, time.time() - started, said), flush=True)
+
+
+NUMBER = music.visitor_number()
+print('       the number:', str(NUMBER)[:6], len(NUMBER or ''))
+for key in ('dQw4w9WgXcQ', '4D7u5KF7SP8', '5NV6Rdv1a3I', 'fJ9rUzIMcZQ', '4NRXx6U8ABQ', 'kJQP7kiw5Fk'):
+    door(key, 'with a number', NUMBER)
+    door(key, 'without', None)
 for step in ask('checkup').get('steps') or []:
     print('      ', step)
 print('      suggestions:', ask('suggest', text='daft pu').get('words'))
