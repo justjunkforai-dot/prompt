@@ -29,6 +29,9 @@ object Browser {
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$main.0.0.0 Safari/537.36 Edg/$main.0.0.0"
     }
 
+    /** Whether somebody was signed in to YouTube when the browser was last used. */
+    fun isMember(): Boolean = export()?.lineSequence().orEmpty().filter { it.substringBefore('\t').endsWith("youtube.com") }.map { it.split('\t').getOrElse(5) { "" } }.toSet().let { "LOGIN_INFO" in it && it.any { name -> name.endsWith("SAPISID") } }
+
     /** Only phones have to remember every site: here the engine tells all cookies at once. */
     fun visited(@Suppress("UNUSED_PARAMETER") host: String) {}
 

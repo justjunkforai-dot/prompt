@@ -204,10 +204,15 @@ fun addressOf(text: String): String {
                 }
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.url.scheme?.startsWith("http") == true) return false
+                if (request.url.scheme?.startsWith("http") == true) {
+                    // Another name can only be told before a page is asked for.
+                    if (!request.isForMainFrame || view.settings.userAgentString == Browser.agentFor(request.url.toString())) return false
+                    load(request.url.toString(), mapOf("Referer" to (view.url ?: "")).filterValues { it.startsWith("http") })
+                    return true
+                }
                 // Addresses for apps. Pages often name a page for those who don't have the app.
                 val instead = runCatching { Intent.parseUri(request.url.toString(), Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url") }.getOrNull()
-                if (request.isForMainFrame && instead?.startsWith("http") == true) view.loadUrl(instead)
+                if (request.isForMainFrame && instead?.startsWith("http") == true) load(instead)
                 return true
             }
             /** Not on the main thread. Sign-ins often live on other hosts than the page, so every frame counts. */
@@ -228,7 +233,7 @@ fun addressOf(text: String): String {
                 helper.settings.userAgentString = Browser.agent
                 helper.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(small: WebView, request: WebResourceRequest): Boolean {
-                        if (request.url.scheme?.startsWith("http") == true) web.loadUrl(request.url.toString())
+                        if (request.url.scheme?.startsWith("http") == true) load(request.url.toString())
                         small.post { small.destroy() }
                         return true
                     }
@@ -257,7 +262,11 @@ fun addressOf(text: String): String {
         wanted = addressOf(text)
         problem = null
         address = wanted
-        web.loadUrl(wanted)
+        load(wanted)
+    }
+    private fun load(url: String, headers: Map<String, String> = emptyMap()) {
+        Browser.agentFor(url).let { if (web.settings.userAgentString != it) web.settings.userAgentString = it }
+        web.loadUrl(url, headers)
     }
     fun leaveFilm() { filmEnds?.onCustomViewHidden(); film = null }
     /** (address, media the page loaded, page title) */

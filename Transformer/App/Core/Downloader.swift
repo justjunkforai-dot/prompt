@@ -284,10 +284,16 @@ enum Browser {
         return url
     }
 
+    /// Whether somebody is signed in to YouTube here.
+    @MainActor static func isMember() async -> Bool {
+        let names = Set((await cookies(fresh: true) ?? []).filter { $0.domain.hasSuffix("youtube.com") }.map(\.name))
+        return names.contains("LOGIN_INFO") && names.contains { $0.hasSuffix("SAPISID") }
+    }
+
     /// WebKit answers from a program of its own, which can be slow to start, or put to sleep by iOS while music plays with the
     /// screen off. Then what it said last has to do. Nil when it never said anything.
     @MainActor static func cookies(fresh: Bool) async -> [HTTPCookie]? {
-        let began = Date(), patience: Double = fresh ? 10 : known != nil || isSlow ? 1 : 4
+        let began = Date(), patience: Double = fresh ? 10 : known != nil || isSlow ? 0.4 : 1
         let answer: [HTTPCookie]? = await withCheckedContinuation { done in
             let reply = Reply(done)
             ask { list in known = list; isSlow = false; reply.give(list) }

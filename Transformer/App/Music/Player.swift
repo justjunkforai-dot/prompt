@@ -925,6 +925,7 @@ final class Player: NSObject, ObservableObject {
     private func broke(_ error: Error?) {
         guard let entry, item != nil else { return }
         let time = clock.time
+        if source?.file == nil, entry.tune.source != "file" { Music.stopped.insert(entry.tune.id) }
         SongCache.forget(entry.tune, SoundQuality.chosen)
         if showsVideo {
             showsVideo = false

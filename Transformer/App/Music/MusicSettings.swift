@@ -16,6 +16,8 @@ struct MusicSettings: View {
     @State private var signingIn = false
     @State private var updating = false
     @State private var message: String?
+    @State private var testing = false
+    @AppStorage("patient-original") private var patient = false
 
     var body: some View {
         NavigationStack {
@@ -31,6 +33,9 @@ struct MusicSettings: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("quality-" + choice.rawValue)
+                    }
+                    if quality == SoundQuality.original.rawValue {
+                        Toggle(isOn: $patient) { VStack(alignment: .leading, spacing: 3) { Text("Wait for the original"); Text("Also songs you tap start only once the original is here. Takes a few seconds.").font(.footnote).foregroundStyle(.secondary) } }.accessibilityIdentifier("patient-original")
                     }
                 } header: { Text("Sound quality") } footer: { Text("Nothing is ever compressed again on the way. The player shows the format you're hearing.") }
                 OfflineSettings()
@@ -62,6 +67,7 @@ struct MusicSettings: View {
                 Section {
                     Button { signingIn = true } label: { Label("Sign in to YouTube", systemImage: "person.crop.circle") }
                     Button { update() } label: { HStack { Label("Update the music engine", systemImage: "arrow.triangle.2.circlepath"); Spacer(); if updating { ProgressView() } } }.disabled(updating)
+                    Button { test() } label: { HStack { Label("Test YouTube", systemImage: "speedometer"); Spacer(); if testing { ProgressView() } } }.disabled(testing).accessibilityIdentifier("test-youtube")
                 } header: { Text("When songs stop playing") } footer: { Text("Sites change now and then. Update the engine first; it's the same one the downloader uses. Sign in only if YouTube asks whether you're human.") }
             }
             .scrollContentBackground(.hidden).background(Backdrop())
@@ -73,6 +79,14 @@ struct MusicSettings: View {
             }
             .fullScreenCover(isPresented: $signingIn) { BrowserView(start: Music.signInPage) { _, _, _ in signingIn = false } }
             .alert("Music", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK", role: .cancel) {} } message: { Text(message ?? "") }
+        }
+    }
+
+    private func test() {
+        testing = true
+        Task {
+            defer { testing = false }
+            do { message = try await Music.checkup().told } catch { message = error.localizedDescription }
         }
     }
 

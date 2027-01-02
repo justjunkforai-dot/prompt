@@ -8,6 +8,7 @@ import com.transformer.anyformat.core.json
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -59,8 +60,22 @@ object Music {
     /** [ahead]: for the song after the one that plays. [whole]: fetch it all first, for sites that cut streams off. */
     suspend fun prepare(tune: Tune, quality: SoundQuality, folder: File, ahead: Boolean, whole: Boolean = false): Ready {
         val slot = if (ahead) 7 else 3
-        return ask(if (ahead) "ahead" else "prepare", slot) { put("item", plain(tune)); put("quality", quality.name); put("folder", folder.path); put("whole", whole); put("tap", false); signIns(slot) }
+        return ask(if (ahead) "ahead" else "prepare", slot) { put("item", plain(tune)); if (stopped.remove(tune.id)) put("again", true); put("quality", quality.name); put("folder", folder.path); put("whole", whole); put("tap", false); signIns(slot) }
     }
+    /** Songs whose address stopped working while they played. The next one comes another way. */
+    val stopped: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    @Serializable data class Step(val way: String, val seconds: Double = 0.0, val format: String? = null, val begins: Double? = null, @SerialName("goes on") val goesOn: Double? = null, val error: String? = null)
+    @Serializable data class Checkup(val steps: List<Step>, val signed: Boolean = false, val engine: String = "") {
+        val told: String get() = (if (signed) "Signed in to YouTube." else "Not signed in to YouTube.") + "\n\n" + steps.joinToString("\n\n") { step ->
+            val name = when (step.way) { "quick" -> "Quick way"; "member" -> "Quick, with your account"; "account" -> "Slow, with your account"; else -> "Slow way" }
+            val sound = if (step.begins != null) listOfNotNull("first sound after ${step.begins} s", step.goesOn?.let { "the rest after $it s" }).joinToString(", ") else null
+            listOfNotNull("$name: ${step.seconds} s", step.format, sound, step.error?.let { "Didn't work: $it" }).joinToString("\n")
+        } + "\n\nEngine $engine"
+    }
+    /** Tries every way to a song, and how long each takes. */
+    suspend fun checkup(): Checkup = ask("checkup", 12) { signIns(12) }
+
     /** Fetches a whole song for later. */
     suspend fun stock(tune: Tune, folder: File): Ready {
         val ready = ask<Ready>("stock", 10) { put("item", plain(tune)); put("quality", "original"); put("folder", folder.path); put("whole", true); put("tap", false); signIns(10) }

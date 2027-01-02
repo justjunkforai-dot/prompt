@@ -125,7 +125,7 @@ enum SoundQuality: String, CaseIterable, Identifiable {
     var name: String { self == .original ? "Original" : self == .quick ? "Fast start" : "Data saver" }
     var about: String {
         switch self {
-        case .original: return "The best version the site has, exactly as it is. The first song can take a few seconds."
+        case .original: return "The best version the site has, exactly as it is. A song you tap starts at once in the best version iPhones can play right away; the ones after it are the original."
         case .quick: return "The best version that can start right away. Usually AAC, a little below the original."
         case .small: return "A small version for slow or expensive connections."
         }
@@ -196,10 +196,35 @@ enum Music {
         return try await ask(Result.self, "next", ["item": try plain(tune)], slot: 5).items
     }
 
+    /// Songs whose address stopped working while they played. The next one comes another way.
+    @MainActor static var stopped = Set<String>()
+
+    struct Checkup: Decodable {
+        struct Step: Decodable {
+            var way: String, seconds: Double?, format: String?, begins: Double?, rest: Double?, error: String?
+            enum CodingKeys: String, CodingKey { case way, seconds, format, begins, rest = "goes on", error }
+        }
+        var steps: [Step], signed: Bool, engine: String
+
+        var told: String {
+            let names = ["quick": "Quick way", "member": "Quick, with your account", "account": "Slow, with your account"]
+            let parts = steps.map { step -> String in
+                let sound = [step.begins.map { "first sound after \($0) s" }, step.rest.map { "the rest after \($0) s" }].compactMap { $0 }.joined(separator: ", ")
+                return ["\(names[step.way] ?? "Slow way"): \(step.seconds ?? 0) s", step.format, sound.isEmpty ? nil : sound, step.error.map { "Didn't work: \($0)" }].compactMap { $0 }.joined(separator: "\n")
+            }
+            return ([signed ? "Signed in to YouTube." : "Not signed in to YouTube."] + parts + ["Engine \(engine)"]).joined(separator: "\n\n")
+        }
+    }
+    /// Tries every way to a song, and how long each takes.
+    static func checkup() async throws -> Checkup { try await ask(Checkup.self, "checkup", try await Downloader.signIns(slot: 12), slot: 12) }
+
     /// `ahead`: for the song after the one that plays. `whole`: fetch it all first, for sites that cut streams off.
-    static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false, tap: Bool = false) async throws -> Ready {
+    @MainActor static func prepare(_ tune: Tune, _ quality: SoundQuality, into folder: URL, ahead: Bool, whole: Bool = false, tap: Bool = false) async throws -> Ready {
         let slot = ahead ? 7 : 3
-        var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole, "tap": tap]
+        // Opus has to be here from beginning to end before an iPhone plays it. Whoever tapped a song doesn't wait for that, unless they want to.
+        let now = !ahead && !UserDefaults.standard.bool(forKey: "patient-original")
+        var argument: [String: Any] = ["item": try plain(tune), "quality": quality.rawValue, "folder": folder.path, "whole": whole, "tap": tap, "now": now]
+        if stopped.remove(tune.id) != nil { argument["again"] = true }
         argument.merge(try await Downloader.signIns(slot: slot)) { $1 }
         return try await ask(Ready.self, ahead ? "ahead" : "prepare", argument, slot: slot)
     }

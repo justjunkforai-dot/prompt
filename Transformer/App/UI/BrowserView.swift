@@ -56,6 +56,19 @@ struct BrowserView: View {
         }
         .preferredColorScheme(.dark).tint(.white)
         .onAppear { if model.web.url == nil { address = start.absoluteString; model.open(start) } }
+        .task {
+            // Google's page doesn't say that it's over, and nobody should have to guess.
+            guard start == Music.signInPage, !(await Browser.isMember()) else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard await Browser.isMember() else { continue }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)  // the last of it is still arriving
+                guard !Task.isCancelled else { return }
+                _ = await Browser.cookies(fresh: true)
+                Player.shared.say("You're signed in to YouTube.")
+                return dismiss()
+            }
+        }
         .onChange(of: model.address) { new in if !typing, !new.isEmpty { address = new } }
     }
 }

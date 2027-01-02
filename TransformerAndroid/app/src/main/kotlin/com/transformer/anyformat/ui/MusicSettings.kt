@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
@@ -84,6 +85,7 @@ import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Equalizer
 import com.transformer.anyformat.music.Flow
 import com.transformer.anyformat.music.ForYou
+import com.transformer.anyformat.music.Music
 import com.transformer.anyformat.music.MusicHaptics
 import com.transformer.anyformat.music.MusicStore
 import com.transformer.anyformat.music.Player
@@ -241,6 +243,11 @@ import kotlinx.coroutines.withContext
     }) { if (isUpdating) CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) }
     Line()
     SettingRow("Sign in to YouTube", Modifier.testTag("sign-in"), icon = Icons.Rounded.AccountCircle, onTap = signIn) { Onward() }
+    Line()
+    var isTesting by remember { mutableStateOf(false) }
+    SettingRow("Test YouTube", Modifier.testTag("test-youtube"), "How fast songs come here, and what's wrong when they don't", icon = Icons.Rounded.Speed, onTap = {
+        if (!isTesting) scope.launch { isTesting = true; try { tell(Music.checkup().told) } catch (e: CancellationException) { throw e } catch (e: Throwable) { tell(e.told) } finally { isTesting = false } }
+    }) { if (isTesting) CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp) }
 }
 
 // MARK: Equalizer

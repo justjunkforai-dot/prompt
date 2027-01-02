@@ -15,6 +15,18 @@ object Browser {
         own.replace("; wv", "").replace(Regex(" Version/[\\d.]+"), "").replace(Regex("; Android ([\\d.]+);[^)]*\\)"), "; Android 10; K)")
     }
 
+    /** What the phone's web view calls itself when nobody tells it otherwise. */
+    private val own: String? by lazy { runCatching { WebSettings.getDefaultUserAgent(App.context) }.getOrNull() }
+    private val strict = setOf("google", "youtube", "youtu", "googleusercontent")
+    /** Google looks closely at who is asking and doesn't let anybody sign in whose name doesn't fit the rest. There the web view says what it is. */
+    fun agentFor(url: String): String {
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return agent
+        return if (host.split('.').dropLast(1).takeLast(2).any { it in strict }) own ?: agent else agent
+    }
+
+    /** Whether somebody is signed in to YouTube here. */
+    fun isMember(): Boolean = App.hasPhone && runCatching { CookieManager.getInstance().getCookie("https://www.youtube.com/") }.getOrNull().orEmpty().let { "LOGIN_INFO=" in it && "SAPISID=" in it }
+
     /** Android only tells the cookies of a site one asks for, so the browser notes every site it was on. */
     fun visited(host: String) {
         val known = Prefs.texts("browser-sites")

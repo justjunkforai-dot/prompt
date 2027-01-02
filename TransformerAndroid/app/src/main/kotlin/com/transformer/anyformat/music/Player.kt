@@ -769,7 +769,7 @@ object Player {
         val quality = SoundQuality.chosen
         val asked = if (tune.source == "match") ready.item else tune
         val folder = SongCache.folder(asked, quality)
-        val stream = Stream.of(address, ready.headers, folder) { withContext(Dispatchers.Main) { askForSong(asked, quality, folder, true, false).also { SongCache.remember(it, asked, quality) } } }
+        val stream = Stream.of(address, ready.headers, folder) { withContext(Dispatchers.Main) { Music.stopped += asked.id; askForSong(asked, quality, folder, true, false).also { SongCache.remember(it, asked, quality) } } }
         val disc = Disc(ready, tune, stream)
         stream.whenWhole = { file -> task { arrivedWhole(disc, file, asked, quality) } }
         return disc
@@ -1003,6 +1003,7 @@ object Player {
         if (!isLive && tries < most) {
             repairs[entry.id] = tries + 1
             val whole = tries > 0
+            if (old.ready.file == null) Music.stopped += entry.tune.id
             // A file that can't be played is no use, and neither is half of one.
             if (whole || old.ready.file != null) SongCache.forget(entry.tune, SoundQuality.chosen)
             return reload(time, whole = whole, anew = true)

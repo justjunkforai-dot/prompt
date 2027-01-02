@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,11 +35,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.transformer.anyformat.core.Browser
 import com.transformer.anyformat.core.Downloader
 import com.transformer.anyformat.core.told
 import com.transformer.anyformat.music.Player
 import com.transformer.anyformat.music.Tune
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Where signing in begins. */
 const val SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
@@ -101,7 +106,17 @@ fun Modifier.recedes(list: LazyListState, place: Int): Modifier = graphicsLayer 
     if (isSigningIn) SignIn { isSigningIn = false; retry() }
 }
 /** Over everything. */
-@Composable fun SignIn(done: () -> Unit) = Dialog(done, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Fingers { BrowserScreen(SIGN_IN, done) } }
+@Composable fun SignIn(done: () -> Unit) = Dialog(done, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Fingers { BrowserScreen(SIGN_IN, done) }
+    // The page doesn't say that it's over, and nobody should have to guess.
+    LaunchedEffect(Unit) {
+        if (withContext(Dispatchers.IO) { Browser.isMember() }) return@LaunchedEffect
+        while (!withContext(Dispatchers.IO) { Browser.isMember() }) delay(1000)
+        delay(1500)  // the last of it is still arriving
+        Player.say("You're signed in to YouTube.")
+        done()
+    }
+}
 
 /** Something quiet in the middle of an empty page. */
 @Composable fun EmptyText(text: String, modifier: Modifier = Modifier) = Text(text, modifier.fillMaxWidth().padding(40.dp), style = Type.body, color = Theme.second, textAlign = TextAlign.Center)

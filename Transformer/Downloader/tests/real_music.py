@@ -55,6 +55,28 @@ def play(name, item, **arg):
     return got
 
 
+def puzzle():
+    """YouTube's real player, taken apart once and then from what was kept."""
+    from yt_dlp.extractor.youtube.jsc.provider import JsChallengeRequest, JsChallengeType, NChallengeInput
+    for turn in ('for the first time', 'again'):
+        started = time.time()
+        with music.ytdl({}) as y:
+            ie = y.get_info_extractor('Youtube')
+            ie.initialize()
+            config = ie._download_ytcfg('tv_downgraded', 'dQw4w9WgXcQ')
+            player = ie._construct_player_url(player_id=ie._extract_player_info(config['PLAYER_JS_URL']), variant=ie._DEFAULT_PLAYER_JS_VARIANT_BY_STS_SUFFIX['001'], client='tv_downgraded', video_id='dQw4w9WgXcQ')
+            stamp = ie._extract_signature_timestamp('dQw4w9WgXcQ', player)
+            found = time.time()
+            answers = [(a.type, dict(a.output.results)) for _, a in ie._jsc_director.bulk_solve([JsChallengeRequest(JsChallengeType.N, NChallengeInput(player, ['ZdZIqFPQK-Ty8wId']), 'dQw4w9WgXcQ')])]
+            print('MUSIC player   %s: %.1fs to find it, %.1fs to solve it · %s · %s' % (turn, found - started, time.time() - found, stamp, answers), flush=True)
+
+
+try:
+    puzzle()
+except Exception as e:
+    print('MUSIC player   FAILED', repr(e)[:400])
+for step in ask('checkup').get('steps') or []:
+    print('      ', step)
 print('      suggestions:', ask('suggest', text='daft pu').get('words'))
 show(ask('home', country='US'), 2)
 everything = show(ask('search', text='daft punk get lucky'))

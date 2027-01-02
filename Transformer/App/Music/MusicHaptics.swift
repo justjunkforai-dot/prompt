@@ -385,13 +385,16 @@ final class MusicHaptics: ObservableObject {
     func prepare() {
         fetching?.cancel()
         looking?.cancel()
-        guard isOn, let tune = Player.shared.tune, !tune.isLive else { return }
+        guard let tune = Player.shared.tune, !tune.isLive else { return }
+        // A song that had to start at once isn't the original yet. Next time it is.
+        let isBetter = SoundQuality.chosen == .original && !SoundQuality.isMobile
+        guard isOn || isBetter else { return }
         // Without its file nobody knows what's in a song. It's fetched on the side, unless data is to be saved.
         let quality = SoundQuality.chosen
-        if Self.isPossible, tune.source != "file", quality != .small, quality == .original || !SoundQuality.isMobile {
+        if isOn && Self.isPossible || isBetter, tune.source != "file", quality != .small, quality == .original || !SoundQuality.isMobile {
             fetching = Task {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard !Task.isCancelled, Beat.shared.isDeaf, !Player.shared.showsVideo, !Offline.shared.isOn, SongCache.find(tune, quality)?.file == nil else { return }
+                guard !Task.isCancelled, Beat.shared.isDeaf || isBetter, !Player.shared.showsVideo, !Offline.shared.isOn, SongCache.find(tune, quality)?.file == nil else { return }
                 if let ready = try? await Music.stock(tune, into: SongCache.folder(tune, quality)) {
                     SongCache.remember(ready, as: tune, quality)
                     Task.detached(priority: .background) { SongCache.prune(keeping: [SongCache.folder(tune, quality)]) }
@@ -399,7 +402,7 @@ final class MusicHaptics: ObservableObject {
             }
         }
         // Apple's own haptics go by the number of the recording. They go on when the screen is locked.
-        guard Self.isOnInControlCenter, codes[tune.id] == nil else { return }
+        guard isOn, Self.isOnInControlCenter, codes[tune.id] == nil else { return }
         looking = Task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled, let code = await Recording.code(of: tune, Player.shared.clock.length), !Task.isCancelled else { return }

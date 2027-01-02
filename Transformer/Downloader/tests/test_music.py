@@ -189,7 +189,7 @@ class Early(unittest.TestCase):
 
     def setUp(self):
         self.start, self.reads, self.hold, self.works = music.HeadStart(), [], threading.Event(), True
-        self.start.pause = 0.05
+        self.start.pause, self.start.FIRST = 0.05, 1
         self.hold.set()
 
         def read(arg, item):
@@ -220,6 +220,27 @@ class Early(unittest.TestCase):
         self.assertEqual(self.reads, ['a'])
         music.extract({}, self.song('a'))
         self.assertEqual(self.reads, ['a', 'a'], 'when it did not play, it is read anew')
+
+    def test_the_first_three_while_it_is_quick(self):
+        self.start.FIRST = 3
+        with mock.patch.object(music, 'ways', music.Ways()):
+            self.start.want([self.song(key) for key in 'abcd'])
+            self.settle()
+            self.assertEqual(self.reads, ['a', 'b', 'c'])
+            music.ways.refuse('quick')
+            self.start.want([self.song(key) for key in 'efg'])
+            self.settle()
+            self.assertEqual(self.reads, ['a', 'b', 'c', 'e'])
+
+    def test_it_borrows_the_account(self):
+        file = os.path.join(folder(), 'cookies-3.txt')
+        with open(file, 'w') as f:
+            f.write('x')
+        self.start.borrow({'cookies': file, 'agent': 'phone'})
+        self.assertEqual(os.path.basename(self.start.signed['cookies']), 'cookies-15.txt')
+        self.assertTrue(os.path.exists(self.start.signed['cookies']))
+        self.start.borrow({})
+        self.assertEqual(self.start.signed, {})
 
     def test_whoever_wants_it_sooner_waits_for_the_same_one(self):
         self.hold.clear()
@@ -261,7 +282,7 @@ class Early(unittest.TestCase):
         for n in range(music.HeadStart.MOST + 5):
             self.start.want([self.song(str(n))])
             self.settle()
-        self.assertEqual((len(self.reads), len(self.start.known)), (music.HeadStart.MOST, 5))
+        self.assertEqual((len(self.reads), len(self.start.known)), (music.HeadStart.MOST, 8))
 
     def test_which_pages_ask_for_it(self):
         asked_early.clear()
@@ -272,6 +293,88 @@ class Early(unittest.TestCase):
             call('open', item={'kind': 'artist', 'source': 'youtube', 'id': 'x'})
             call('home')
         self.assertEqual(asked_early, [[self.song('a')], [self.song('a')], []])
+
+
+class Finding_a_way(unittest.TestCase):
+    """The quick way to YouTube comes first, and a way that was refused isn't asked by every song again."""
+    SONG = {'kind': 'song', 'source': 'youtube', 'id': 'a', 'title': 'A'}
+
+    def setUp(self):
+        self.ways, self.tried, self.no = music.Ways(), [], {}
+        self.cookies = os.path.join(tempfile.mkdtemp(), 'cookies.txt')
+        self.sign_in('LOGIN_INFO', 'SAPISID')
+
+        def look_up(item, who, way=''):
+            self.tried.append(way)
+            self.assertEqual(bool(who), way in ('member', 'account'))
+            self.assertNotIn('agent', who, 'YouTube sends phones another page')
+            if way in self.no:
+                raise Exception(self.no[way])
+            return {'id': item['id'], 'way': way}
+
+        for what in (mock.patch.object(music, 'look_up', look_up), mock.patch.object(music, 'ways', self.ways), mock.patch.object(music, 'stranger', lambda: None)):
+            what.start()
+            self.addCleanup(what.stop)
+
+    def sign_in(self, *names):
+        with open(self.cookies, 'w') as f:
+            f.write('# Netscape HTTP Cookie File\n' + ''.join('.youtube.com\tTRUE\t/\tTRUE\t\t%s\tx\n' % n for n in names))
+
+    def read(self, signed=False):
+        self.tried.clear()
+        return music.read({'cookies': self.cookies, 'agent': 'phone'} if signed else {}, self.SONG)[0]['way']
+
+    def test_quick_first(self):
+        self.assertEqual((self.read(), self.tried), ('quick', ['quick']))
+        self.assertEqual((self.read(True), self.tried), ('quick', ['quick']), 'the account is for when it is needed')
+
+    def test_a_refusal_is_remembered(self):
+        self.no['quick'] = 'Sign in to confirm you’re not a bot'
+        self.assertEqual((self.read(True), self.tried), ('member', ['quick', 'member']))
+        self.assertEqual((self.read(True), self.tried), ('member', ['member']))
+        self.ways.refused['quick'] -= 3600
+        self.no.clear()
+        self.assertEqual((self.read(True), self.tried), ('quick', ['quick']), 'after a while it is asked again')
+
+    def test_one_song_that_is_gone_says_nothing_about_the_way(self):
+        self.no = {'quick': 'Video unavailable'}
+        self.assertEqual((self.read(), self.tried), ('full', ['quick', 'full']))
+        self.assertEqual(self.ways.refused, {})
+
+    def test_visitors_are_no_members(self):
+        self.sign_in('VISITOR_INFO1_LIVE')
+        self.no = {'quick': 'not a bot'}
+        self.assertEqual((self.read(True), self.tried), ('account', ['quick', 'account']))
+
+    def test_all_say_no(self):
+        self.no = {'quick': 'not a bot', 'member': 'This is private', 'account': 'This is private', 'full': 'not a bot'}
+        with self.assertRaisesRegex(Exception, 'private'):
+            self.read(True)
+
+    def test_what_stopped_comes_another_way(self):
+        self.read()
+        with mock.patch.object(music, 'choose', lambda info, quality: {'url': 'https://x/' + info['way'], 'protocol': 'https', 'ext': 'm4a', 'acodec': 'mp4a', 'vcodec': 'none'}):
+            self.assertEqual(call('prepare', item=self.SONG, folder='/nowhere')['url'], 'https://x/quick')
+            self.assertEqual(call('prepare', item=self.SONG, folder='/nowhere', again=True)['url'], 'https://x/full')
+
+    def test_first_sound_at_once(self):
+        sounds = {'original': {'url': 'https://x/opus', 'protocol': 'https', 'ext': 'webm', 'acodec': 'opus', 'vcodec': 'none', 'format_id': '251'},
+                  'quick': {'url': 'https://x/aac', 'protocol': 'https', 'ext': 'm4a', 'acodec': 'mp4a', 'vcodec': 'none'}}
+        with mock.patch.object(music, 'choose', lambda info, quality: sounds[quality]), mock.patch.object(music, 'fetch', lambda *a: '/song.webm'), mock.patch.object(music, 'playable', lambda *a: '/song.caf'), mock.patch.object(music, 'streamable', lambda f: f['ext'] == 'm4a'):
+            self.assertEqual(call('prepare', item=self.SONG, folder='/nowhere', now=True)['url'], 'https://x/aac')
+            self.assertEqual(call('ahead', item=self.SONG, folder='/nowhere')['file'], '/song.caf', 'there is time for the original')
+
+    def test_checkup(self):
+        self.no = {'quick': 'refused at https://secret/address'}
+        good = {'url': 'https://x', 'protocol': 'https', 'ext': 'm4a', 'acodec': 'mp4a', 'vcodec': 'none', 'abr': 128}
+        answer = mock.MagicMock()
+        answer.__enter__.return_value.iter_content.return_value = iter([b'x'])
+        with mock.patch.object(music, 'choose', lambda *a: good), mock.patch.object(grab, 'session', lambda arg: mock.Mock(get=lambda *a, **k: answer)):
+            got = call('checkup')
+        self.assertEqual([s['way'] for s in got['steps']], ['quick', 'full'])
+        self.assertEqual(got['steps'][0]['error'], 'refused at …')
+        self.assertIn('goes on', got['steps'][1])
+        self.assertFalse(got['signed'])
 
 
 class Keeping(unittest.TestCase):

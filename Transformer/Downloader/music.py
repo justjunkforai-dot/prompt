@@ -17,6 +17,7 @@ import html
 import json
 import os
 import re
+import shutil
 import struct
 import threading
 import time
@@ -1012,39 +1013,56 @@ class HeadStart:
     """Reading a song's page takes longer than everything else between a touch and the first sound. So the song that will most likely
     be touched is read while somebody still looks at the list. In the background, one at a time, and nobody hears about it when it fails."""
     SLOT = 15
-    MOST = 40  # an hour, so that it doesn't look like a machine
+    FIRST = 3  # songs of a page, while the quick way works. Otherwise one
+    MOST = 80  # an hour, so that it doesn't look like a machine
     KEPT = 1200  # seconds. The addresses in it last for hours
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.wanted = self.reading = self.done = self.worker = None  # wanted: an item. reading: its address, and done tells when that's over
+        self.wanted = self.reading = self.done = self.worker = None  # wanted: items. reading: its address, and done tells when that's over
         self.known = collections.OrderedDict()  # address: (when, info, who)
         self.begun = collections.deque(maxlen=self.MOST)
         self.failed = 0
+        self.signed = {}
         self.pause = 0.4  # whoever is still typing or going from page to page doesn't look at this one
 
     def want(self, items):
-        """The first song of a page. Without one, everything that's needed for reading is at least loaded."""
-        item = next((i for i in items if i.get('kind') in ('song', 'video') and i.get('source') == 'youtube'), {})
+        """The first songs of a page. Without one, everything that's needed for reading is at least loaded."""
+        songs = [i for i in items if i.get('kind') in ('song', 'video') and i.get('source') == 'youtube']
         with self.lock:
-            self.wanted = item
+            self.wanted = songs[:1 if ways.line()[0] != 'quick' else self.FIRST] or [{}]
             if self.worker is None:
                 self.worker = threading.Thread(target=self.work, name='head start', daemon=True)
                 self.worker.start()
 
+    def borrow(self, who):
+        """Whoever plays a song is signed in like this. The file is copied, because yt-dlp writes into it."""
+        if not who.get('cookies'):
+            self.signed = {}
+            return
+        try:
+            target = os.path.join(os.path.dirname(who['cookies']), 'cookies-%d.txt' % self.SLOT)
+            if self.reading is None:
+                shutil.copyfile(who['cookies'], target)
+            self.signed = {**who, 'cookies': target}
+        except OSError:
+            pass
+
     def work(self):
         grab._here.slot = self.SLOT
+        last = None
         while True:
             with self.lock:
-                item = self.wanted
-                if item is None:
-                    self.worker = None
+                items = self.wanted
+                if not items:
+                    self.wanted = self.worker = None
                     return
-            time.sleep(self.pause)
+            if items is not last:
+                time.sleep(self.pause)
             with self.lock:
-                if item is not self.wanted:
+                if items is not self.wanted:
                     continue
-                self.wanted = None
+                last, item = items, items.pop(0)
                 key = item and address(item)
                 now = time.time()
                 if key and (key in self.known and 0 <= now - self.known[key][0] < self.KEPT or self.failed > 1 and self.begun and 0 <= now - self.begun[-1] < 3600
@@ -1056,7 +1074,7 @@ class HeadStart:
             found = None
             try:
                 if key:
-                    found = read({}, item)
+                    found = read(self.signed, item)
                 else:
                     with ytdl({}) as y:
                         y.get_info_extractor('Youtube')
@@ -1067,7 +1085,7 @@ class HeadStart:
                     self.failed = 0 if found else self.failed + 1
                     if found:
                         self.known[key] = (time.time(), *found)
-                        while len(self.known) > 5:
+                        while len(self.known) > 8:
                             self.known.popitem(last=False)
                     self.reading = None
                     self.done.set()
@@ -1097,17 +1115,86 @@ def extract(arg, item, anew=False):
     return not anew and head_start.take(address(item)) or read(arg, item)
 
 
+class Ways:
+    """The ways to a song on YouTube, and which of them works here.
+
+    quick: one small request, without the website and without its scripts. Takes as long as the site needs to answer.
+    full: everything yt-dlp does by itself. The website and its scripts are megabytes, so this takes many times as long.
+    member: one small request as somebody who's signed in. It needs the site's player, which is kept: see grab.remember_player.
+    account: the full way as somebody who's signed in.
+
+    A way that was refused goes to the end of the line for a while, so that the next songs don't wait for the same no."""
+    REST = 1800  # seconds
+
+    def __init__(self):
+        self.refused = {}  # way: when
+        self.gave = collections.OrderedDict()  # song: the way its address came
+
+    def line(self, cookies=False, member=False):
+        """In the order to try them. Cookies alone, without an account, still help some people."""
+        ways = ['quick', 'member', 'account', 'full'] if member else ['quick', 'account', 'full'] if cookies else ['quick', 'full']
+        now = time.time()
+        return sorted(ways, key=lambda way: 0 <= now - self.refused.get(way, -self.REST) < self.REST)  # the order stays among equals
+
+    def refuse(self, way):
+        self.refused[way] = time.time()
+
+    def worked(self, way, key):
+        self.refused.pop(way, None)
+        self.gave.pop(key, None)
+        self.gave[key] = (way, time.time())
+        while len(self.gave) > 50:
+            self.gave.popitem(last=False)
+
+    def stopped(self, key):
+        """The address that came this way played for a moment, or not at all. The next one has to come another way."""
+        way, when = self.gave.pop(key, (None, 0))
+        if way and 0 <= time.time() - when < 900:  # later it's only that addresses don't last
+            self.refuse(way)
+
+
+ways = Ways()
+
+# One question to YouTube's player, asked the way yt-dlp asks it when there's no JavaScript around.
+QUICK = {'player_client': ['visionos'], 'player_skip': ['webpage', 'configs', 'js', 'initial_data'], 'skip': ['hls', 'dash', 'translated_subs']}
+
+MEMBER = {'player_client': ['tv_downgraded'], 'player_skip': ['webpage', 'initial_data'], 'skip': QUICK['skip']}
+
+
+def look_up(item, who, way=''):
+    options = {}
+    if way == 'quick':
+        number = visitor_number()
+        known = {'visitor_data': [number]} if number else {}
+        options = {'extractor_args': {'youtube': {**QUICK, **known}, 'youtubetab': {'skip': ['webpage'], **known}}, 'socket_timeout': 8, 'retries': 1, 'extractor_retries': 0}
+    elif way == 'member':
+        options = {'extractor_args': {'youtube': MEMBER, 'youtubetab': {'skip': ['webpage']}}, 'socket_timeout': 10, 'retries': 1, 'extractor_retries': 0}
+    with ytdl(who, format='ba/b', extract_flat=False, **options) as y:
+        info = y.sanitize_info(y.extract_info(address(item), download=False))
+    if info.get('entries') is not None:
+        parts = [e for e in info['entries'] if e]
+        info = next((e for e in parts if str(e.get('id')) == item.get('part')), parts[0])
+    return info
+
+
+def visitor_number():
+    """The number this phone has as a visitor. Songs are more likely to play with one, but they don't wait for it long."""
+    try:
+        return catalogue({}).headers.get('X-Goog-Visitor-Id')
+    except Cancelled:
+        raise
+    except Exception:
+        return None
+
+
 def read(arg, item):
     """An account is only used where there's no way without."""
-    signed = {k: arg[k] for k in ('cookies', 'agent') if arg.get(k)}
+    signed = grab.account(arg, address(item)) if arg.get('cookies') else {}
+    if item['source'] == 'youtube':
+        return read_youtube(signed, item)
     for attempt, who in enumerate([{}, signed] if signed else [{}, {}]):
         try:
-            with ytdl(who, format='ba/b', extract_flat=False) as y:
-                info = y.sanitize_info(y.extract_info(address(item), download=False))
-            if info.get('entries') is not None:
-                parts = [e for e in info['entries'] if e]
-                info = next((e for e in parts if str(e.get('id')) == item.get('part')), parts[0])
-            return info, who
+            return look_up(item, who), who
         except Cancelled:
             raise
         except Exception as e:
@@ -1115,6 +1202,71 @@ def read(arg, item):
             if attempt or not again:
                 raise
         check()
+
+
+def read_youtube(signed, item):
+    told = None
+    for way in ways.line(bool(signed), is_member(signed)):
+        who = signed if way in ('member', 'account') else {}
+        try:
+            info = look_up(item, who, way)
+            ways.worked(way, item['id'])
+            return info, who
+        except Cancelled:
+            raise
+        except Exception as e:
+            if 'not a bot' in str(e).lower() or '429' in str(e):
+                ways.refuse(way)
+                if way not in ('member', 'account'):
+                    stranger()
+            # What the account was told counts more: it's about the song, and not about who's asking.
+            if told is None or way in ('member', 'account'):
+                told = e
+        check()
+    raise told
+
+
+def is_member(who):
+    """Whether the cookies are those of somebody who's signed in to YouTube, and not only of a visitor."""
+    try:
+        with open(who['cookies'], encoding='utf-8') as f:
+            names = {part[5] for part in (row.split('\t') for row in f) if len(part) > 6 and part[0].endswith('youtube.com')}
+    except (KeyError, OSError, ValueError):
+        return False
+    return 'LOGIN_INFO' in names and bool(names & {'SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID'})
+
+
+def checkup(arg):
+    """Tries every way to one song and says how long each took, for whoever wonders why it's slow. arg: item"""
+    import yt_dlp.version
+    item = arg.get('item') or {'kind': 'video', 'source': 'youtube', 'id': 'dQw4w9WgXcQ', 'title': 'Test'}
+    signed = grab.account(arg, address(item)) if arg.get('cookies') else {}
+    member, steps = is_member(signed), []
+    for way in Ways().line(bool(signed), member):
+        host.progress(-1, 'Trying “%s”…' % way)
+        start, step = time.monotonic(), {'way': way}
+        try:
+            f = choose(look_up(item, signed if way in ('member', 'account') else {}, way), 'quick')
+            step.update(seconds=round(time.monotonic() - start, 1), format=label(f))
+            # The beginning, and a piece from further in: some addresses stop working there.
+            size = int(f.get('filesize') or 0)
+            for name, at in (('begins', 0), ('goes on', 1_500_000)):
+                if at and size and at + 65536 > size:
+                    break
+                begin = time.monotonic()
+                with grab.session({}).get(f['url'], headers={**(f.get('http_headers') or {}), 'Range': 'bytes=%d-%d' % (at, at + 65535)}, timeout=10, stream=True) as r:
+                    r.raise_for_status()
+                    next(r.iter_content(65536), None)
+                step[name] = round(time.monotonic() - begin, 1)
+        except Cancelled:
+            raise
+        except Exception as e:
+            step.setdefault('seconds', round(time.monotonic() - start, 1))
+            # An address says who it was made for, and this may end up in a picture.
+            step['error'] = re.sub(r'https?://\S+', '…', re.sub(r'\x1b\[[0-9;]*m', '', str(e))).removeprefix('ERROR: ')[:200]
+        steps.append(step)
+        check()
+    return {'steps': steps, 'signed': member, 'engine': yt_dlp.version.__version__}
 
 
 def codec_of(f):
@@ -1170,14 +1322,21 @@ def facts(item, info):
 
 def prepare(arg):
     """Gets a song ready to play. arg: item, quality, folder (for what can't be played from its address),
-    whole (fetch it even if it could be), tap (the equalizer is on, which can't reach into HLS streams)."""
+    now (it has to start at once, even if it isn't the very best version), again (what it gave last time stopped playing), whole (fetch it even if it could be), tap (the equalizer is on, which can't reach into HLS streams)."""
     item = arg['item']
     if item['source'] == 'radio':
         return {'url': item['url'], 'headers': {}, 'live': True, 'item': item, 'format': (item.get('detail') or '').rsplit(' · ', 1)[-1]}
     if item['source'] == 'match':
         item = {**find_match(arg, item)}
-    info, who = extract(arg, item, arg.get('whole'))
+    if arg.get('again') and item['source'] == 'youtube':
+        ways.stopped(item['id'])
+    head_start.borrow({k: arg[k] for k in ('cookies', 'agent') if arg.get(k)})
+    info, who = extract(arg, item, arg.get('whole') or arg.get('again'))
     f = choose(info, arg.get('quality') or 'original')
+    if arg.get('now') and not arg.get('whole') and not streamable(f):
+        # Somebody is waiting for the first sound, and this one would have to be here from beginning to end before it plays.
+        quick = choose(info, 'quick')
+        f = quick if streamable(quick) else f
     result = {'item': facts(item, info), 'format': label(f), 'length': float(info.get('duration') or 0), 'live': bool(info.get('is_live'))}
     whole = arg.get('whole') or arg.get('tap') and str(f.get('protocol')).startswith('m3u8')
     if info.get('is_live') or streamable(f) and not whole:
@@ -1452,6 +1611,7 @@ CALLS = {
     'music-follow': (9, related),  # for the queue, which can't wait for the mixes
     'music-match': (11, matches),  # names from other services
     'music-arrivals': (12, arrivals),  # looks for new songs by itself
+    'music-checkup': (12, checkup),
     'music-related': (8, related), 'music-releases': (8, releases), 'music-starters': (8, starters),
 }
 

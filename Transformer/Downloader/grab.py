@@ -374,6 +374,7 @@ def apple_javascript():
     with _javascript_lock:  # a song can be prepared while something else downloads
         if not getattr(apple_javascript, 'done', False):
             register_javascript()
+            remember_player()
             apple_javascript.done = True
 
 
@@ -390,9 +391,25 @@ def register_javascript():
         class JavaScriptCoreJCP(EJSBaseJCP, BuiltinIEContentProvider):
             PROVIDER_NAME = 'javascriptcore'
             JS_RUNTIME_NAME = 'javascriptcore'
+            # Taking YouTube's player apart is most of the work, and the same for every song until there's a new player.
+            _ENABLE_PREPROCESSED_PLAYER_CACHE = True
 
             def is_available(self, /):
                 return self._available
+
+            def _real_bulk_solve(self, /, requests):
+                answers = []
+                try:
+                    answers = list(super()._real_bulk_solve(requests))
+                except Cancelled:
+                    raise
+                except Exception:
+                    pass
+                if not answers or any(a.error for a in answers):  # perhaps what was kept is no good
+                    forget_players(self.ie.cache, 0)
+                    answers = list(super()._real_bulk_solve(requests))
+                forget_players(self.ie.cache, 3)
+                yield from answers
 
             def _run_js_runtime(self, stdin, /):
                 return host.js(stdin)
@@ -404,6 +421,67 @@ def register_javascript():
         traceback.print_exc()  # YouTube then offers fewer formats; everything else still works
 
 
+def forget_players(cache, most):
+    """Every player that was taken apart is a file of megabytes: only the newest stay."""
+    folder = os.path.dirname(cache._get_cache_fn('challenge-solver', 'x', 'json'))
+    try:
+        files = sorted((f for f in os.scandir(folder) if f.name.startswith('player')), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in files[most:]:
+            os.remove(f.path)
+    except OSError:
+        pass
+
+
+def remember_player():
+    """YouTube's player is a program of megabytes, the same one for every video and for days. yt-dlp gets it, and asks where it is, for each
+    video again. Here it's kept: in memory while the app runs, and what's needed from it also for the next time."""
+    try:
+        from yt_dlp.extractor.youtube import YoutubeIE
+        begin, config, stamp = YoutubeIE.__init__, YoutubeIE._download_ytcfg, YoutubeIE._extract_signature_timestamp
+        codes = {}
+
+        def __init__(self, *args, **options):
+            begin(self, *args, **options)
+            while len(codes) > 2:
+                codes.pop(next(iter(codes)), None)
+            self._code_cache = codes
+
+        def _download_ytcfg(self, client, video_id):
+            # Only for clients that take nothing from it but the address of the player.
+            if not self._get_default_ytcfg(client).get('DISCARD_FETCHED_CONFIG'):
+                return config(self, client, video_id)
+            kept = self.cache.load('transformer', 'player-' + client) or {}
+            if kept.get('url') and 0 <= time.time() - kept.get('date', 0) < 6 * 3600:
+                return {'PLAYER_JS_URL': kept['url']}
+            found = config(self, client, video_id)
+            address = self._extract_player_url(found, raw=True)
+            if address:
+                self.cache.store('transformer', 'player-' + client, {'url': address, 'date': time.time()})
+            return found
+
+        def _extract_signature_timestamp(self, video_id, player_url, ytcfg=None, fatal=False):
+            if not player_url or (ytcfg or {}).get('STS'):
+                return stamp(self, video_id, player_url, ytcfg, fatal)
+            name = 'stamp-' + self._player_js_cache_key(player_url)
+            kept = self.cache.load('transformer', name)
+            if not kept:
+                kept = stamp(self, video_id, player_url, ytcfg, fatal)
+                if kept:
+                    self.cache.store('transformer', name, kept)
+            return kept
+
+        YoutubeIE.__init__, YoutubeIE._download_ytcfg, YoutubeIE._extract_signature_timestamp = __init__, _download_ytcfg, _extract_signature_timestamp
+    except Exception:
+        traceback.print_exc()  # only slower
+
+
+def account(arg, url):
+    """Who somebody is signed in as. YouTube sends phones another page than the one yt-dlp reads, so there it isn't told that this is one."""
+    host_name = (urllib.parse.urlsplit(url).hostname or '').lower()
+    youtube = host_name == 'youtu.be' or host_name.endswith(('youtube.com', 'youtube-nocookie.com'))
+    return {k: arg[k] for k in (('cookies',) if youtube else ('cookies', 'agent')) if arg.get(k)}
+
+
 def ytdl_site(url):
     from yt_dlp.extractor import gen_extractor_classes
     return any(ie.IE_NAME != 'generic' and ie.suitable(url) for ie in gen_extractor_classes())
@@ -413,7 +491,7 @@ def from_ytdl(arg, plan, url=None, headers=None):
     options = {'http_headers': headers} if headers else {}
     for attempt in (1, 2):
         try:
-            with ytdl(arg, **options) as y:
+            with ytdl(account(arg, url or arg['url']), **options) as y:
                 info = y.sanitize_info(y.extract_info(url or arg['url'], download=False))
             break
         except Exception as e:
